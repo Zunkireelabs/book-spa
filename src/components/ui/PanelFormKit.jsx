@@ -97,17 +97,17 @@ export const SelectField = ({ value, onChange, options, placeholder, disabled })
 
 // Light pill segmented control: white selected pill on grey, same as the calendar's Zoom / 12h-24h toggles (Individual / Group etc.).
 // iconOnly: each option shows its icon; the label shows as a tooltip on hover (and stays the button's accessible name).
-export const Segmented = ({ options, value, onChange, disabled, iconOnly = false }) => (
+export const Segmented = ({ options, value, onChange, disabled, iconOnly = false, fit = false }) => ( // fit: as wide as its labels, not the full row
   <SegmentedControl
     aria-label="Options"
     isDisabled={disabled}
     selectedKeys={[String(value)]}
     onSelectionChange={(keys) => { const k = [...keys][0]; const o = options.find(([val]) => String(val) === k); if (o) onChange(o[0]); }}
-    className={iconOnly ? '' : 'w-full'}
+    className={iconOnly || fit ? '' : 'w-full'}
   >
     {options.map(([val, label, iconName]) => (
       <Tooltip key={String(val)} label={iconOnly ? label : null} className="contents">
-        <SegmentedControlItem id={String(val)} aria-label={iconOnly ? label : undefined} className={`gap-1.5 ${iconOnly ? '' : 'flex-1'}`}>
+        <SegmentedControlItem id={String(val)} aria-label={iconOnly ? label : undefined} className={`gap-1.5 ${iconOnly || fit ? '' : 'flex-1'}`}>
           {iconName && (typeof iconName === 'string' ? <Icon name={iconName} size={18} className="shrink-0" /> : iconName)}
           {!iconOnly && label}
         </SegmentedControlItem>

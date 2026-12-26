@@ -43,7 +43,7 @@ beforeAll(() => {
 afterEach(() => { cleanup(); precheckMock.value = { blocked: false, warn: false }; orgMock.multi = false; });
 
 // A new booking's services are saved (Save below the last service card) before Confirm turns on; some tests start with one already picked.
-const saveServices = () => { const b = screen.queryByRole('button', { name: 'Save' }); if (b) fireEvent.click(b); };
+const saveServices = () => screen.queryAllByRole('button', { name: 'Save service' }).forEach((b) => fireEvent.click(b));
 describe('QuickCreatePanel smoke', () => {
   it('renders closed without crashing', () => {
     expect(() => render(<QuickCreatePanel {...props} slotInfo={null} />)).not.toThrow();
@@ -174,6 +174,7 @@ describe('QuickCreatePanel smoke', () => {
     expect(card).toBeTruthy();
     expect(card.textContent).toMatch(/Every room is taken 12:00pm–1:00pm\./);
     expect(card.textContent).toMatch(/Book at 2:00pm/);
+    saveServices();
     expect(screen.getByRole('button', { name: /^(confirm|create booking)/i }).disabled).toBe(true);
     fireEvent.click(screen.getByText('Book at 2:00pm'));
     expect(container.ownerDocument.querySelector('[data-guide-card="ROOMS_FULL"]')).toBeNull();
@@ -237,6 +238,7 @@ describe('QuickCreatePanel smoke', () => {
     expect(card.textContent).toMatch(/Tara Gurung is already booked 12:30pm–1:30pm/);
     expect(card.textContent).toMatch(/Book at 1:30pm/);
     expect(card.textContent).toMatch(/Give it to Asha/);
+    saveServices();
     expect(screen.getByRole('button', { name: /^(confirm|create booking)/i }).disabled).toBe(true);
   });
   // ZNLY-791: a combo is created by choosing only the ORDER of its steps: they run back to back, unassigned, no staff
@@ -314,9 +316,9 @@ describe('QuickCreatePanel smoke', () => {
     expect(screen.getByLabelText('Search services')).toBeTruthy(); // the list is open
     fireEvent.click(screen.getByRole('button', { name: /Massage/ }));
     expect(screen.queryByLabelText('Search services')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Confirm booking' }).disabled).toBe(true); // unsaved: a dot, Confirm off
+    expect(screen.queryByRole('button', { name: 'Confirm booking' })).toBeNull(); // unsaved: the tick saves, it does not confirm
     expect(screen.getByRole('img', { name: 'Not saved yet' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    screen.getAllByRole('button', { name: 'Save service' }).forEach((b) => fireEvent.click(b));
     expect(screen.queryByRole('img', { name: 'Not saved yet' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Confirm booking' }).disabled).toBe(false);
   });
@@ -329,7 +331,7 @@ describe('QuickCreatePanel smoke', () => {
     const two = { ...props, services: [...props.services, { id: 's2', name: 'Facial', duration_minutes: 45, requires_therapist: true }] };
     render(<QuickCreatePanel {...two} slotInfo={slot} />);
     fireEvent.click(screen.getByRole('button', { name: /Massage/ }));
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    screen.getAllByRole('button', { name: 'Save service' }).forEach((b) => fireEvent.click(b));
     expect(screen.queryByRole('img', { name: 'Not saved yet' })).toBeNull();
     expect(document.querySelectorAll('[data-qc-row-state="saved"]')).toHaveLength(1); // saved, not confirmed: the tick is yellow (text-warning)
     expect(document.querySelector('[data-qc-row-state="saved"] button').className).toMatch(/text-warning/);
@@ -337,10 +339,10 @@ describe('QuickCreatePanel smoke', () => {
     fireEvent.click(screen.getByRole('button', { name: /Facial/ }));
     expect(screen.getAllByRole('img', { name: 'Not saved yet' })).toHaveLength(1); // only the new service
     expect(document.querySelectorAll('[data-qc-row-state="saved"]')).toHaveLength(1); // Service 1 keeps its saved tick
-    expect(screen.getByRole('button', { name: 'Save' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.getAllByRole('button', { name: 'Save service' })).toHaveLength(1); // only the new service has its own Save tick
+    screen.getAllByRole('button', { name: 'Save service' }).forEach((b) => fireEvent.click(b));
     expect(screen.queryByRole('img', { name: 'Not saved yet' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Save service' })).toBeNull();
     expect(document.querySelector('[data-add-service]')).toBeTruthy(); // Add service is offered again
   });
   it('two services added together without saving: both carry the dot and one Save saves both', () => {
@@ -355,7 +357,7 @@ describe('QuickCreatePanel smoke', () => {
     fireEvent.click(document.querySelector('[data-add-service]'));
     fireEvent.click(screen.getByRole('button', { name: /Facial/ }));
     expect(screen.getAllByRole('img', { name: 'Not saved yet' })).toHaveLength(2);
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    screen.getAllByRole('button', { name: 'Save service' }).forEach((b) => fireEvent.click(b));
     expect(screen.queryByRole('img', { name: 'Not saved yet' })).toBeNull();
     expect(document.querySelectorAll('[data-qc-row-state="saved"]')).toHaveLength(2);
   });
@@ -365,7 +367,7 @@ describe('QuickCreatePanel smoke', () => {
       prefill: { fullName: 'Hema Devi', phone: '+9779841000000' },
     });
     render(<QuickCreatePanel {...props} slotInfo={slot} />);
-    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Save service' })).toBeNull();
   });
   it('a new customer: Save appears when the details are filled and folds the form; the services stay on screen, and Confirm only after a service', () => {
     render(<QuickCreatePanel {...props} slotInfo={{ day: '2026-11-20', hour: 17, minute: 20, colType: 'therapist', colId: 't1', dragMinutes: 0 }} />);
@@ -379,7 +381,7 @@ describe('QuickCreatePanel smoke', () => {
     expect(screen.queryByPlaceholderText('Enter customer name')).toBeNull(); // the form folded into the customer line
     expect(screen.getByLabelText('Search services')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /Massage/ }));
-    fireEvent.click(screen.getByRole('button', { name: 'Save' })); // the services are saved before Confirm
+    screen.getAllByRole('button', { name: 'Save service' }).forEach((b) => fireEvent.click(b)); // the services are saved before Confirm
     expect(screen.getByRole('button', { name: 'Confirm booking' })).toBeTruthy();
   });
   it('Edit customer keeps the picked services on screen (and editable) below the customer picker', () => {
@@ -402,9 +404,29 @@ describe('QuickCreatePanel smoke', () => {
     render(<QuickCreatePanel {...props} onSubmit={onSubmit} slotInfo={slot} />);
     fireEvent.click(screen.getByRole('button', { name: /Massage/ }));
     expect(document.querySelector('[data-qc-review]')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    screen.getAllByRole('button', { name: 'Save service' }).forEach((b) => fireEvent.click(b));
     fireEvent.click(screen.getByRole('button', { name: 'Confirm booking' }));
     await vi.waitFor(() => expect(onSubmit).toHaveBeenCalled());
+  });
+  it('with two services, a row\'s own Confirm saves both and confirms only that one', async () => {
+    orgMock.multi = true;
+    const onSubmit = vi.fn(async () => null);
+    const slot = newBookingSlot({
+      today: '2026-11-20', nowHM: '17:20', branchHours: { openTime: '09:00:00', closeTime: '21:00:00' },
+      prefill: { fullName: 'Hema Devi', phone: '+9779841000000' },
+    });
+    const two = { ...props, onSubmit, services: [...props.services, { id: 's2', name: 'Facial', duration_minutes: 45, requires_therapist: true }] };
+    render(<QuickCreatePanel {...two} slotInfo={slot} />);
+    fireEvent.click(screen.getByRole('button', { name: /Massage/ }));
+    fireEvent.click(document.querySelector('[data-add-service]'));
+    fireEvent.click(screen.getByRole('button', { name: /Facial/ }));
+    screen.getAllByRole('button', { name: 'Save service' }).forEach((b) => fireEvent.click(b));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Confirm booking' })[0]);
+    await vi.waitFor(() => expect(onSubmit).toHaveBeenCalled());
+    const payload = onSubmit.mock.calls[0][0];
+    expect(payload.serviceId).toBe('s1');
+    expect(payload.multiServices).toHaveLength(2); // both services are saved; the second stays waiting
+    expect(payload.confirmOnly).toBe(0); // only the first is confirmed
   });
   it('birthday and notes open from the buttons beside the drawer', () => {
     const slot = newBookingSlot({

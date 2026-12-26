@@ -18,10 +18,10 @@ const CustomerHeader = ({ data, readOnly, isAdmin, showMessages, onBack, onNewBo
   return (
     <div className="space-y-4">
       <HeaderSlot><div className="flex items-center justify-between gap-3 w-full lg:pb-3 lg:border-b lg:border-border">
-        <PageCrumbs title={c?.fullName || '…'} />
+        <div className="max-sm:hidden"><PageCrumbs title={c?.fullName || '…'} /></div>
         {c?.notes && <div className="ms-auto hidden min-w-0 items-center gap-3 rounded-2lg bg-status-yellow-background px-3 py-1.5 sm:flex"><Icon name="History" size={16} className="shrink-0 text-warning" /><p className="min-w-0 truncate text-body-2-regular text-text-secondary"><b className="text-body-medium text-text-primary">Note · </b>{c.notes}</p>{!viewOnly && <Button variant="secondary" size="sm" className="shrink-0" onClick={onEditNote}>Edit note</Button>}</div>}
-        <div className="flex items-center gap-2">
-          {!readOnly && <Button iconName="Plus" className="hidden sm:inline-flex" onClick={onNewBooking} disabled={!c}>New booking</Button>}
+        <div className="flex items-center gap-2 max-sm:ms-auto">
+          {!readOnly && <Button iconName="Plus" onClick={onNewBooking} disabled={!c}>New<span className="max-sm:hidden">&nbsp;booking</span></Button>}
           {/* Edit lives on the profile card; messages and the rest of the actions are in this menu. */}
           {(!viewOnly || showMessages) && <div>
             <Menu title="More" trigger={(open, toggle) => <Button variant="secondary" iconOnly iconName="MoreVertical" aria-haspopup="menu" aria-expanded={open} onClick={toggle} disabled={!c} aria-label="More" />}>
@@ -37,7 +37,6 @@ const CustomerHeader = ({ data, readOnly, isAdmin, showMessages, onBack, onNewBo
           </div>}
         </div>
       </div></HeaderSlot>
-      {!readOnly && <Button fullWidth iconName="Plus" className="sm:hidden" onClick={onNewBooking} disabled={!c}>New booking</Button>}
     </div>
   );
 };

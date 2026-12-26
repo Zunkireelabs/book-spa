@@ -69,4 +69,22 @@ describe('Settings home on a phone', () => {
     expect(screen.queryByTestId('settings-home')).toBeNull();
     expect(screen.getByTestId('where').textContent).toBe('?view=rooms');
   });
+  it('desktop groups related pages into one menu entry with tabs', () => {
+    state.belowLg = false;
+    render(
+      <MemoryRouter initialEntries={['/org/dashboard?view=categories']}>
+        <SettingsLayout view="categories" renderSetting={(v) => <div>page:{v}</div>} />
+      </MemoryRouter>
+    );
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Services', 'Categories', 'Price Tiers']);
+    expect(screen.getByText('page:categories')).toBeTruthy();
+    expect(within(screen.getByRole('navigation', { name: 'Settings' })).getAllByRole('button')).toHaveLength(7);
+  });
+  it('Find a setting reaches a page that sits behind a tab', () => {
+    state.belowLg = false;
+    mount();
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Find a setting' }), { target: { value: 'holiday' } });
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Settings' })).getByRole('button', { name: /Closed Dates/ }));
+    expect(screen.getByTestId('where').textContent).toBe('?view=closed-dates');
+  });
 });

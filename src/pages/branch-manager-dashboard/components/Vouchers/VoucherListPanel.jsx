@@ -45,6 +45,10 @@ const VoucherListPanel = ({ vouchers, types, matches, today, error, onRetry, onC
   const isSm = useMinWidth(640);
   const isMd = useMinWidth(768);
   const isLg = useMinWidth(1024);
+  // Phone: every column shows (same as desktop) and the table scrolls sideways (BoardUI).
+  const wSm = true;
+  const wMd = isMd || !isSm;
+  const wLg = isLg || !isSm;
 
   // ── URL state ────────────────────────────────────────────────────────────────────────────────────
   const seg = segmentById(sp.get('seg')) ? sp.get('seg') : null; // default: everything, sorted by Needs attention
@@ -207,11 +211,11 @@ const VoucherListPanel = ({ vouchers, types, matches, today, error, onRetry, onC
         <div className="flex flex-wrap items-center gap-2.5 sm:ml-auto">{chips}{sortMenu}{searchBox}</div>
       </div>
     )
-    : <div className="pt-2.5 pb-2">{searchBox}</div>;
+    : <div className="pt-3 pb-1"><ListTotal count={loading || error ? null : filtered.length} noun={filtered.length === 1 ? 'voucher' : 'vouchers'} /></div>;
 
-  const showFor = isLg;
-  const showValid = isMd;
-  const colCount = 2 + (showFor ? 1 : 0) + (showValid ? 1 : 0) + (isSm ? 1 : 0) + 1 + 1;
+  const showFor = wLg;
+  const showValid = wMd;
+  const colCount = 2 + (showFor ? 1 : 0) + (showValid ? 1 : 0) + (wSm ? 1 : 0) + 1 + 1;
   const th = stickyThClass(stuck);
   const thTop = { top: stickyTop + blockH - 6 }; // 6px under the sticky block: no see-through seam while scrolling
   const anyFilter = !!(query || filters.type || filters.kind || filters.at || need || matchOnly);
@@ -296,7 +300,7 @@ const VoucherListPanel = ({ vouchers, types, matches, today, error, onRetry, onC
               </div>
             </TableCell>
           )}
-          {isSm && <TableCell><span className={fade}><StatusPill status={status} config={STATUS} /></span></TableCell>}
+          {wSm && <TableCell><span className={fade}><StatusPill status={status} config={STATUS} /></span></TableCell>}
           {actionCell(<RowMenu label={v.voucherCode} items={[
             { label: 'Open', icon: 'ExternalLink', onClick: () => onOpen(v.id) },
             action && { label: action.label, icon: action.icon || (action.label === 'Check' ? 'ClipboardCheck' : 'Check'),
@@ -311,23 +315,23 @@ const VoucherListPanel = ({ vouchers, types, matches, today, error, onRetry, onC
     <div>
       
       {!loading && !error && needs.length > 0 && (
-        <div className="mt-3 -mb-3"><NeedsYouNow items={needs} active={needActive} onPick={onNeed} quietTail /></div>
+        <div className="mt-3"><NeedsYouNow items={needs} active={needActive} onPick={onNeed} quietTail /></div>
       )}
       <div ref={sentinelRef} aria-hidden="true" className="h-px mt-0.5" />
       <div ref={blockRef} className={`sticky z-sticky-filter bg-white ${CARD_TOP}`} style={{ top: stickyTop }}>{toolbar}</div>
-      {!isSm && <ScrollRow className="pb-2" wrapperClassName="pb-0">{chips}{sortMenu}</ScrollRow>}
+      {!isSm && <ScrollRow className="pb-2 px-3" wrapperClassName="py-0 border-x border-border" search={searchBox}>{chips}{sortMenu}</ScrollRow>}
 
       <div className={CARD_BODY}>
       {error ? <ErrorBlock error={error} onRetry={onRetry} /> : (
         <><BulkBar sel={sel} tableRef={tableRef} name="vouchers" />
-        <Table ref={tableRef} {...sel.props} disabledBehavior="selection" aria-label="Vouchers" size="sm" containerClassName="overflow-visible">
+        <Table ref={tableRef} {...sel.props} disabledBehavior="selection" aria-label="Vouchers" size="sm" containerClassName="overflow-visible max-sm:overflow-x-auto" className="max-sm:min-w-[720px]">
           <TableHeader>
               {selectColumn(th)}
               <TableColumn id="c1" isRowHeader className={`${th}`} style={thTop}>Voucher</TableColumn>
               {showFor && <TableColumn id="c2" className={`${th}`} style={thTop}>For</TableColumn>}
               <TableColumn id="c3" className={`${th} `} style={thTop}>Value left</TableColumn>
               {showValid && <TableColumn id="c4" className={`${th}`} style={thTop}>Valid until</TableColumn>}
-              {isSm && <TableColumn id="c5" className={`${th}`} style={thTop}>Status</TableColumn>}
+              {wSm && <TableColumn id="c5" className={`${th}`} style={thTop}>Status</TableColumn>}
               {actionColumn(th)}
             </TableHeader>
           <TableBody>{body}</TableBody>

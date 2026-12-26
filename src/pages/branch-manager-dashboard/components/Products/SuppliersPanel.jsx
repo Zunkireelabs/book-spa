@@ -10,6 +10,9 @@ import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from 
 const SuppliersPanel = ({ catalog, rows, today, isOverall, canManage, stickyTop, registerExport, onOpen, onNew, refreshKey, error, onRetry }) => {
   const isSm = useMinWidth(640);
   const isMd = useMinWidth(768);
+  // Phone: every column shows (same as desktop) and the table scrolls sideways (BoardUI).
+  const wSm = true;
+  const wMd = isMd || !isSm;
   const [query, setQuery] = useState('');
   const [last, setLast] = useState(null);
   const searchRef = useRef(null);
@@ -61,13 +64,13 @@ const SuppliersPanel = ({ catalog, rows, today, isOverall, canManage, stickyTop,
       <div className={CARD_BODY}>
       {error ? <ErrorBlock error={error} onRetry={onRetry} /> : (
         <><BulkBar sel={sel} tableRef={tableRef} name="suppliers" />
-        <Table ref={tableRef} {...sel.props} aria-label="Suppliers" size="sm" containerClassName="overflow-visible">
+        <Table ref={tableRef} {...sel.props} aria-label="Suppliers" size="sm" containerClassName="overflow-visible max-sm:overflow-x-auto" className="max-sm:min-w-[720px]">
           <TableHeader>
               {selectColumn(th)}
               <TableColumn id="c1" isRowHeader className={`${th}`} style={thTop}>Supplier</TableColumn>
-              {isSm && <TableColumn id="c2" className={`${th} text-end `} style={thTop}>Products</TableColumn>}
-              {isMd && <TableColumn id="c3" className={`${th} text-end `} style={thTop}>Stock {isOverall ? '' : 'here, '}at cost</TableColumn>}
-              {isMd && <TableColumn id="c4" className={`${th} text-end `} style={thTop}>Last received</TableColumn>}
+              {wSm && <TableColumn id="c2" className={`${th} text-end `} style={thTop}>Products</TableColumn>}
+              {wMd && <TableColumn id="c3" className={`${th} text-end `} style={thTop}>Stock {isOverall ? '' : 'here, '}at cost</TableColumn>}
+              {wMd && <TableColumn id="c4" className={`${th} text-end `} style={thTop}>Last received</TableColumn>}
               {actionColumn(th)}
             </TableHeader>
           <TableBody>
@@ -84,9 +87,9 @@ const SuppliersPanel = ({ catalog, rows, today, isOverall, canManage, stickyTop,
                     </div>
                   </div>
                 </TableCell>
-                {isSm && <TableCell className="text-end tabular-nums">{s.products}</TableCell>}
-                {isMd && <TableCell className="text-end tabular-nums">{s.products ? npr(s.value) : '—'}</TableCell>}
-                {isMd && <TableCell className="text-text-secondary text-end tabular-nums">{s.lastReceived ? shortDate(s.lastReceived, today) : '—'}</TableCell>}
+                {wSm && <TableCell className="text-end tabular-nums">{s.products}</TableCell>}
+                {wMd && <TableCell className="text-end tabular-nums">{s.products ? npr(s.value) : '—'}</TableCell>}
+                {wMd && <TableCell className="text-text-secondary text-end tabular-nums">{s.lastReceived ? shortDate(s.lastReceived, today) : '—'}</TableCell>}
                 {actionCell(<RowMenu label={s.name} items={[{ label: 'Open', icon: 'ExternalLink', onClick: () => onOpen(s.id) }]} />)}
               </TableRow>
             ))}

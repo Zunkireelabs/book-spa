@@ -16,19 +16,19 @@ const MoreIcon = glyph('MoreHorizontal');
 const DeskButtons = ({ onNew, onWalkIn, onGo, extras = false }) => {
   const { profile } = useAuth();
   const money = viewerAccess(profile).canViewPrices; // ZNLY-235: no money buttons for a no-prices login
-  // One primary, the two everyday lookups beside it, the rest in "More" (was six equal buttons that clipped on a phone).
+  // One primary, the two everyday lookups beside it, the rest in "More" (was six equal buttons that clipped on a phone). On a phone: "Collect" and an icon-only More, so the row fits 360px.
   const more = [
     { icon: 'DoorOpen', label: 'Walk-in', run: onWalkIn },
     ...(extras && money && MEMBERSHIP_ENABLED ? [{ icon: 'CreditCard', label: 'New membership', run: () => onGo('new-membership') }] : []),
     ...(extras && money && VOUCHER_ENABLED ? [{ icon: 'Ticket', label: 'New voucher', run: () => onGo('new-voucher') }] : []),
   ];
   return (
-    <div className="flex flex-wrap items-center gap-2">
+    <div className="flex flex-wrap items-center gap-2 max-sm:flex-nowrap">
       <ButtonGroup size="small" aria-label="Front desk lookups">
-        <ButtonGroupItem size="small" leadingIcon={SearchIcon} onClick={() => onGo('check-booking')}>Check booking</ButtonGroupItem>
-        {money && <ButtonGroupItem size="small" leadingIcon={CollectIcon} onClick={() => onGo('collect-payment')}>Collect payment</ButtonGroupItem>}
+        <ButtonGroupItem size="small" leadingIcon={SearchIcon} onClick={() => onGo('check-booking')}>Check<span className="max-sm:hidden">&nbsp;booking</span></ButtonGroupItem>
+        {money && <ButtonGroupItem size="small" leadingIcon={CollectIcon} onClick={() => onGo('collect-payment')}>Collect<span className="max-sm:hidden">&nbsp;payment</span></ButtonGroupItem>}
         <Menu title="More" trigger={(open, toggle) => (
-          <ButtonGroupItem size="small" onClick={toggle} aria-haspopup="menu" aria-expanded={open} leadingIcon={MoreIcon}>More</ButtonGroupItem>)}>
+          <ButtonGroupItem size="small" onClick={toggle} aria-haspopup="menu" aria-expanded={open} aria-label="More" leadingIcon={MoreIcon}><span className="max-sm:hidden">More</span></ButtonGroupItem>)}>
           {(close) => more.map((m) => (
             <Button key={m.label} variant="ghost" size="sm" fullWidth iconName={m.icon} role="menuitem" className="justify-start" onClick={() => { m.run(); close(); }}>{m.label}</Button>
           ))}

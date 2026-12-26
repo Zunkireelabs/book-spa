@@ -1,3 +1,5 @@
+import { SettingsError, settingsCard } from '../Settings/SettingsKit';
+import { Menu, MenuItem } from 'components/ui/ListToolbarKit';
 import { friendlyError } from '../../../../utils/friendlyError';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
@@ -15,7 +17,6 @@ import {
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { HOLD_CONSTRAINT, MouseOnlyPointerSensor } from '../calendar/touchAwareSensor';
-import Icon from '../../../../components/AppIcon';
 import Button from '../../../../components/ui/Button';
 import SidePanel from '../../../../components/ui/SidePanel';
 import ConfirmDialog from '../../../../components/ui/ConfirmDialog';
@@ -31,7 +32,6 @@ import {
   fetchTherapistsForTierAssignment,
   assignTherapistTier,
 } from '../../../../services/api';
-import Tooltip from 'components/ui/Tooltip';
 
 
 const SortableTierRow = ({ tier, staffCount, staffWord, onRename, onOpenAssign, onDelete, readOnly }) => {
@@ -49,7 +49,7 @@ const SortableTierRow = ({ tier, staffCount, staffWord, onRename, onOpenAssign, 
   };
 
   return (
-    <div ref={setNodeRef} style={style} className="flex items-center gap-2.5 px-3.5 py-2.5 border-b border-border last:border-b-0 bg-surface" data-tier-row>
+    <div ref={setNodeRef} style={style} className="flex items-center gap-2.5 px-3.5 py-2.5 border-b border-separator-border last:border-b-0 bg-background-primary-default first:rounded-t-2xl" data-tier-row>
       {!readOnly && (
         <Button variant="ghost" size="sm" iconOnly iconName="GripVertical" {...attributes} {...listeners} aria-label={`Drag to reorder ${tier.name}`} className="-ml-1 cursor-grab active:cursor-grabbing" />
       )}
@@ -64,15 +64,21 @@ const SortableTierRow = ({ tier, staffCount, staffWord, onRename, onOpenAssign, 
           className="flex-1 h-9 px-2.5 text-body-2-regular border border-primary rounded-spa bg-surface focus:outline-hidden"
         />
       ) : (
-        <span className="flex-1 min-w-0 truncate font-body font-body-medium text-body-2-regular text-text-primary">{tier.name}</span>
+        <span className="flex-1 min-w-0">
+          <span className="block truncate text-body-medium text-text-primary">{tier.name}</span>
+          <span className="block text-caption-1-medium text-text-secondary">{staffCount} {staffCount === 1 ? staffWord.one : staffWord.many}</span>
+        </span>
       )}
-      <span className="inline-flex items-center h-[22px] px-[9px] rounded-full bg-[#F3F4F1] text-caption-1-regular text-[#3A3A3C] whitespace-nowrap">{staffCount} {staffCount === 1 ? staffWord.one : staffWord.many}</span>
-      <Button variant="secondary" size="sm" onClick={() => onOpenAssign(tier)}>{readOnly ? 'View' : 'Assign'}</Button>
+      <Button variant="secondary" size="sm" onClick={() => onOpenAssign(tier)}>{readOnly ? 'View' : 'Assign staff'}</Button>
       {!readOnly && (
-        <>
-          <Tooltip label="Rename" className="contents"><Button variant="ghost" size="sm" iconOnly iconName="Pencil" onClick={() => setEditing(true)} aria-label={`Rename ${tier.name}`} /></Tooltip>
-          <Tooltip label="Delete" className="contents"><Button variant="ghost" size="sm" iconOnly iconName="Trash2" onClick={() => onDelete(tier)} aria-label={`Delete ${tier.name}`} /></Tooltip>
-        </>
+        <Menu title={`Actions for ${tier.name}`} trigger={(open, toggle) => <Button variant="ghost" size="sm" iconOnly iconName="MoreVertical" aria-label={`Actions for ${tier.name}`} aria-expanded={open} onClick={toggle} />}>
+            {(close) => (
+              <>
+                <MenuItem onClick={() => { close(); setEditing(true); }}>Rename</MenuItem>
+                <MenuItem danger onClick={() => { close(); onDelete(tier); }}>Delete</MenuItem>
+              </>
+            )}
+          </Menu>
       )}
     </div>
   );
@@ -215,17 +221,16 @@ const PriceTiersPanel = ({ readOnly = false }) => {
   );
 
   return (
-    <div className="space-y-4 max-w-3xl">
+    <div className="space-y-4">
       {error && (
-        <div role="alert" className="flex items-center gap-2 p-3 bg-error/10 border border-error/20 rounded-spa text-error text-body-2-regular">
-          <Icon name="AlertCircle" size={16} />
-          <span>Couldn't save the change. Nothing was changed. <span className="text-text-tertiary">({error})</span></span>
+        <SettingsError>
+          Couldn't save the change. Nothing was changed. <span className="text-text-tertiary">({error})</span>
           <Button variant="ghost" size="sm" onClick={() => { setError(null); load(); }}>Try again</Button>
-        </div>
+        </SettingsError>
       )}
 
       {tiers.length === 0 ? (
-        <div className="bg-surface border border-border rounded-spa-lg p-[18px] space-y-2" data-tiers-empty>
+        <div className={`${settingsCard} p-4 space-y-2`} data-tiers-empty>
           <p className="font-heading font-heading-semibold text-body-regular text-text-primary">No price tiers yet</p>
           <p className="text-caption-1-regular text-text-secondary leading-relaxed">Use tiers when the same service costs more with a senior {staffWord.one}. Skip them if every service has one price.</p>
           {!readOnly && (
@@ -236,10 +241,7 @@ const PriceTiersPanel = ({ readOnly = false }) => {
           )}
         </div>
       ) : (
-        <div className="bg-surface border border-border rounded-spa-lg overflow-hidden">
-          <div className="px-3.5 pt-3.5 pb-1">
-            <p className="mt-0.5 text-caption-1-regular text-text-secondary">Named groups of {staffWord.many} that a service can price differently. Not the same as job title.</p>
-          </div>
+        <div className={settingsCard}>
           <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
             <SortableContext items={tiers.map((t) => t.id)} strategy={verticalListSortingStrategy}>
               {tiers.map((tier) => (
@@ -257,7 +259,7 @@ const PriceTiersPanel = ({ readOnly = false }) => {
             </SortableContext>
           </DndContext>
           {!readOnly && (
-            <div className="flex gap-2 px-3.5 py-2.5 bg-background border-t border-border">
+            <div className="flex gap-2 p-3 border-t border-separator-border">
               <TextInput value={newTierName} onChange={(e) => setNewTierName(e.target.value)} placeholder="New tier name" aria-label="New tier name" onKeyDown={(e) => { if (e.key === 'Enter') handleCreate(); }} />
               <Button variant="primary" size="sm" onClick={handleCreate} loading={creating} className="shrink-0">Add tier</Button>
             </div>
@@ -277,10 +279,10 @@ const PriceTiersPanel = ({ readOnly = false }) => {
               {assignMatches.map((t) => {
                 const currentName = tiers.find((x) => x.id === t.price_tier_id)?.name;
                 return (
-                  <label key={t.id} className="flex items-center gap-2.5 px-3 py-2 border-b border-[#F0F0EE] last:border-b-0 cursor-pointer text-body-2-regular">
+                  <label key={t.id} className="flex items-center gap-2.5 px-3 py-2 border-b border-separator-border last:border-b-0 cursor-pointer text-body-2-regular">
                     <input type="checkbox" className="accent-primary w-4 h-4" checked={t.price_tier_id === assignTier.id} disabled={readOnly || assigning === t.id} onChange={() => handleToggleAssign(t)} />
                     <span className="flex-1 min-w-0 truncate">{t.name}</span>
-                    <span className={`inline-flex items-center h-[22px] px-[9px] rounded-full text-caption-1-regular ${t.price_tier_id === assignTier.id ? 'bg-[#E6EFE4] text-primary' : 'bg-[#F3F4F1] text-[#3A3A3C]'} ${currentName ? '' : 'text-text-tertiary'}`}>{currentName || 'No tier'}</span>
+                    <span className={`inline-flex items-center h-[22px] px-[9px] rounded-full text-caption-1-regular ${t.price_tier_id === assignTier.id ? 'bg-accent-50 text-accent-700' : 'bg-background-secondary-default text-text-secondary'} ${currentName ? '' : 'text-text-tertiary'}`}>{currentName || 'No tier'}</span>
                   </label>
                 );
               })}

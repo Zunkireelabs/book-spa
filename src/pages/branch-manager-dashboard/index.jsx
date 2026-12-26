@@ -241,7 +241,7 @@ const BranchManagerDashboard = () => {
           );
 
           // Online bookings (created_by IS NULL) get the NotificationsProvider pop-up card instead.
-          if (!isToday && newBooking.date && newBooking.created_by != null) {
+          if (!isToday && newBooking.date && newBooking.created_by != null && newBooking.created_by !== user?.id) { // not for a booking this user just made
             const bookingDate = new Date(newBooking.date);
             const formattedDate = bookingDate.toLocaleDateString('en-GB', {
               weekday: 'short',

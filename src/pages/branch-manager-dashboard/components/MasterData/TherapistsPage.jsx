@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useParams, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../../../contexts/AuthContext';
 import { useBranch } from '../../../../contexts/BranchContext';
 import { useIndustry } from '../../../../hooks/useIndustry';
@@ -8,6 +8,7 @@ import { fetchTherapistsOverview, fetchAllBranches, fetchStaffTransfers } from '
 import { nepalNow } from '../../../../utils/customerDirectory';
 import { friendlyError } from '../../../../utils/friendlyError';
 import { ListPageShell, useToast, useExportSlot, ExportButton, PrimaryButton, leadNodes } from '../Area/listKit';
+import AddStaffDrawer from '../../../staff-detail/components/AddStaffDrawer';
 import TherapistManagementPanel from './TherapistManagementPanel';
 import LinkConflictsNotice from './LinkConflictsNotice';
 import TherapistPositionsPanel from './TherapistPositionsPanel';
@@ -25,7 +26,6 @@ const TherapistsPage = ({ view }) => {
   const { profile } = useAuth();
   const { branchId, branchName, isOverall, isAdmin, branches: ctxBranches } = useBranch();
   const { staffLabel, staffLabelPlural } = useIndustry();
-  const navigate = useNavigate();
   const { orgSlug } = useParams();
   const [sp, setSp] = useSearchParams();
   const role = profile?.role;
@@ -40,6 +40,7 @@ const TherapistsPage = ({ view }) => {
   const { notify, toastNode } = useToast();
   const { registerExport, runExport, exportReady } = useExportSlot();
   const isList = LIST_VIEWS.includes(view);
+  const [adding, setAdding] = useState(false);
 
   const load = useCallback(async () => {
     const t = nepalNow();
@@ -90,7 +91,7 @@ const TherapistsPage = ({ view }) => {
   const header = (
     <>
       {isList && <ExportButton onClick={runExport} disabled={!exportReady} />}
-      {canManage && <PrimaryButton onClick={() => navigate(`/${orgSlug}/staff/new`)} data-add-therapist>{`Add ${staffLabel.toLowerCase()}`}</PrimaryButton>}
+      {canManage && <PrimaryButton onClick={() => setAdding(true)} data-add-therapist>{`Add ${staffLabel.toLowerCase()}`}</PrimaryButton>}
     </>
   );
 
@@ -111,6 +112,7 @@ const TherapistsPage = ({ view }) => {
           {view === 'therapists-transfers' && <TherapistTransferLogPanel inline log={transfers} staffLabel={staffLabel} />}
           {view === 'roster' && <RosterPanel branchId={branchId} />}
           {toastNode}
+          {canManage && <AddStaffDrawer isOpen={adding} onOpenChange={setAdding} onCreated={load} />}
         </>
       )}
     </ListPageShell>

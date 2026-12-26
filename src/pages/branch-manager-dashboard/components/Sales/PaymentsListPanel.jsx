@@ -88,7 +88,8 @@ const PaymentsListPanel = ({ branchIds, isOverall, branches, stickyTop, register
     </>
   );
 
-  const showBranch = isOverall && isLg; const showCustomer = isMd; const showBy = isLg; const showRef = isSm;
+  const scrollCols = !isSm; // phone: the same columns as desktop, the table scrolls sideways (BoardUI)
+  const showBranch = isOverall && (isLg || scrollCols); const showCustomer = isMd || scrollCols; const showBy = isLg || scrollCols; const showRef = isSm || scrollCols;
   const colCount = 1 + (showRef ? 1 : 0) + (showCustomer ? 1 : 0) + (showBy ? 1 : 0) + (showBranch ? 1 : 0) + 2 + 2; // + checkbox and ⋯ columns
   const th = stickyThClass(stuck);
   const sel = useRowSelection(useMemo(() => rows.map((r) => `${r.kind}-${r.id}`), [rows]));
@@ -132,25 +133,7 @@ const PaymentsListPanel = ({ branchIds, isOverall, branches, stickyTop, register
     });
   }
 
-  // Phone: each payment is a card (customer + amount on top; ref · time + method / tag below).
-  const phoneList = (
-    <div className={fetching && !loading ? 'opacity-60 transition-opacity' : ''} data-phone-list>
-      {loading ? Array.from({ length: 6 }).map((_, i) => <div key={i} className="py-3 border-b border-[#F1F1EF]"><div className="h-10 rounded-sm bg-[#F1F1EF] animate-pulse" /></div>) : rows.map((r) => {
-        const w = whenLabel(r.at, today);
-        const target = r.kind === 'tip' ? rowTarget('booking', r.ref_id) : rowTarget(r.ref_kind, r.ref_id);
-        const tag = payTag(r);
-        return (
-          <div key={`${r.kind}-${r.id}`} data-pay-id={r.id} role={target ? 'button' : undefined} tabIndex={target ? 0 : undefined} onClick={target ? () => onOpen(target) : undefined}
-            className={`py-3 border-b border-[#F1F1EF] min-h-[64px] ${target ? 'cursor-pointer active:bg-[#FAFAF9]' : ''}`}>
-            <div className="flex items-baseline justify-between gap-3"><span className="text-body-medium text-text-primary truncate">{r.customer_name || 'Walk-in'}</span>
-              <b className={`text-body-regular tabular-nums whitespace-nowrap ${r.amount < 0 ? 'text-error' : r.kind === 'tip' || r.prepaid ? 'text-text-tertiary' : ''}`}>{r.amount < 0 ? `− ${amt(-r.amount)}` : amt(r.amount)}</b></div>
-            <div className="flex items-center justify-between gap-3 mt-1 text-caption-1-regular text-text-tertiary"><span className="truncate"><span className="font-data">{r.ref}</span> · {w.day} {w.time}{isOverall ? ` · ${r.branch_name}` : ''}</span>
-              <span className="whitespace-nowrap">{payMethod(r)}{tag ? ` · ${tag}` : ''}</span></div>
-          </div>
-        );
-      })}
-    </div>
-  );
+  const searchBox = <SearchBox ref={searchRef} value={searchText} onChange={setSearchText} placeholder="Ref # or customer" ariaLabel="Search payments" className="w-full sm:w-[280px]" />;
 
   return (
     <div>
@@ -160,21 +143,21 @@ const PaymentsListPanel = ({ branchIds, isOverall, branches, stickyTop, register
       <p className="text-caption-1-regular text-text-tertiary mt-2">Tap a card to filter the list to it. Same numbers as Daily summary for the same day.</p>
       <div ref={sentinelRef} aria-hidden="true" className="h-px" />
       <div ref={blockRef} className={`sticky z-sticky-filter bg-white ${CARD_TOP}`} style={{ top: stickyTop }}>
-        <div className="flex items-center gap-2 pt-3 pb-3 flex-wrap">
+        <div className="flex items-center gap-2 pt-2.5 pb-2 md:pt-3 md:pb-3 flex-wrap">
           <ListTotal count={loading || error ? null : (data?.n ?? rows.length)} noun="payments" />
-          <DateNavigator range={range} today={today} onChange={onRange} past max={today} />
-          <div className="flex flex-wrap items-center gap-2.5 sm:ml-auto">
+          {isMd && <DateNavigator range={range} today={today} onChange={onRange} past max={today} />}
+          <div className="flex flex-wrap items-center gap-2.5 sm:ml-auto max-sm:w-full">
             {isMd && chips}
             {isMd && <SortMenu sorts={PAY_SORTS} value={sort} onChange={(v) => patch({ sort: v === 'date_desc' ? '' : v })} />}
-            <SearchBox ref={searchRef} value={searchText} onChange={setSearchText} placeholder="Ref # or customer" ariaLabel="Search payments" className="w-full sm:w-[280px]" />
+            {isMd && searchBox}
           </div>
         </div>
       </div>
-      {!isMd && <ScrollRow className="py-2.5" wrapperClassName="py-0">{chips}<span className="sm:ml-auto"><SortMenu sorts={PAY_SORTS} value={sort} onChange={(v) => patch({ sort: v === 'date_desc' ? '' : v })} /></span></ScrollRow>}
+      {!isMd && <ScrollRow className="pb-2 px-3" wrapperClassName="py-0 border-x border-border" search={searchBox}><DateNavigator range={range} today={today} onChange={onRange} past max={today} />{chips}<span className="sm:ml-auto"><SortMenu sorts={PAY_SORTS} value={sort} onChange={(v) => patch({ sort: v === 'date_desc' ? '' : v })} /></span></ScrollRow>}
       <div className={CARD_BODY}>
-      {isDenied(error) ? <EmptyBlock icon="Lock" title="You can't see money figures" hint='Ask an admin to turn on "Can view prices" for your login.' /> : error ? <ErrorBlock error={friendlyError(error, "Couldn't load payments")} onRetry={retry} /> : !isSm ? phoneList : (
+      {isDenied(error) ? <EmptyBlock icon="Lock" title="You can't see money figures" hint='Ask an admin to turn on "Can view prices" for your login.' /> : error ? <ErrorBlock error={friendlyError(error, "Couldn't load payments")} onRetry={retry} /> : (
         <><BulkBar sel={sel} tableRef={tableRef} name="payments" />
-        <Table ref={tableRef} {...sel.props} disabledBehavior="selection" aria-label="Payments" size="sm" className={`${fetching && !loading ? 'opacity-60 transition-opacity' : ''}`} containerClassName="mt-1 overflow-visible">
+        <Table ref={tableRef} {...sel.props} disabledBehavior="selection" aria-label="Payments" size="sm" className={`${fetching && !loading ? 'opacity-60 transition-opacity' : ''} max-sm:min-w-[720px]`} containerClassName="mt-1 overflow-visible max-sm:overflow-x-auto">
           <TableHeader>
               {React.cloneElement(selectColumn(th), { style: thTop })}
               <TableColumn id="c1" isRowHeader className={`${th}`} style={thTop}>Date / time</TableColumn>

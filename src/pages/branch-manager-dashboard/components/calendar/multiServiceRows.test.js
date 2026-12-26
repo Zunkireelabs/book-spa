@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { rowTimes, bookingTotal, rowsIncompleteReason, toGroupServices, newRow, ownOverlaps } from './multiServiceRows';
+import { rowTimes, bookingTotal, rowsIncompleteReason, toGroupServices, newRow, ownOverlaps, stackGuestStarts } from './multiServiceRows';
 
 const svc = [
   { id: 'a', name: 'Manicure', duration_minutes: 45, price_npr: 1500 },

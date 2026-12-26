@@ -12,7 +12,7 @@ import { Panel, Inner } from './ProfileDashboard';
 // per-column shading (see calendar/CalendarGrid's roster overlay, resolved via
 // services/rosterSchedule), but they are still NOT read by booking-slot
 // availability or conflict checks — a booking can be made outside them.
-const WorkingHoursSection = ({ rows, onChange, readOnly = false, changedDays = [] }) => {
+const WorkingHoursSection = ({ rows, onChange, readOnly = false, changedDays = [], compact }) => {
   const updateRow = (dayOfWeek, patch) => {
     onChange(rows.map(r => r.dayOfWeek === dayOfWeek ? { ...r, ...patch } : r));
   };
@@ -53,14 +53,19 @@ const WorkingHoursSection = ({ rows, onChange, readOnly = false, changedDays = [
     });
   };
 
+  const total = formatMinutes(weekWorkingMinutes(rows));
+  const n = rows.filter((r) => !r.isDayOff).length;
+  const days = `${n} working day${n === 1 ? '' : 's'}`;
+
   return (
-    <fieldset disabled={readOnly} className={readOnly ? 'opacity-80' : ''}>
-      <Panel label="Weekly hours" headline={formatMinutes(weekWorkingMinutes(rows))} sub={`${rows.filter((r) => !r.isDayOff).length} working day${rows.filter((r) => !r.isDayOff).length === 1 ? '' : 's'} · breaks taken off`}>
+    <fieldset disabled={readOnly} className={readOnly ? 'min-w-0 opacity-80' : 'min-w-0'}>
+      {/* compact (the Add drawer): the total sits in the title line, all one size. */}
+      <Panel {...(compact ? { label: `Weekly hours · ${total} · ${days}` } : { label: 'Weekly hours', headline: total, sub: `${days} · breaks taken off` })}>
         {rows.map(row => {
           const working = !row.isDayOff;
           const breaks = row.breaks || [];
           return (
-            <Inner key={row.dayOfWeek} className="items-start">
+            <Inner key={row.dayOfWeek} className="items-start max-sm:flex-wrap">
               <Tooltip label={working ? 'Mark as not working' : 'Mark as working'} className="contents"><Switch
                 className="mt-1.5 shrink-0" size="sm"
                 aria-label={`${row.dayLabel}: ${working ? 'working' : 'day off'}`}
@@ -69,11 +74,11 @@ const WorkingHoursSection = ({ rows, onChange, readOnly = false, changedDays = [
               /></Tooltip>
               <span className="w-24 shrink-0 pt-1.5 text-body-medium text-text-primary">{row.dayLabel}</span>
               {working ? (
-                <div key={`${row.dayOfWeek}-on`} className="min-w-0 flex-1 space-y-2">
+                <div key={`${row.dayOfWeek}-on`} className="min-w-0 flex-1 space-y-2 max-sm:order-last max-sm:basis-full">
                   <div className="flex flex-wrap items-center gap-2">
-                    <TimeBoxInput value={row.startTime} onChange={(v) => updateRow(row.dayOfWeek, { startTime: v })} />
+                    <TimeBoxInput className="w-36 max-sm:w-30" value={row.startTime} onChange={(v) => updateRow(row.dayOfWeek, { startTime: v })} />
                     <span className="text-caption-1-regular text-text-tertiary">to</span>
-                    <TimeBoxInput value={row.endTime} onChange={(v) => updateRow(row.dayOfWeek, { endTime: v })} />
+                    <TimeBoxInput className="w-36 max-sm:w-30" value={row.endTime} onChange={(v) => updateRow(row.dayOfWeek, { endTime: v })} />
                     <Button variant="ghost" size="xs" onClick={() => addBreak(row)}>+ break</Button>
                   </div>
                   {breaks.map((brk, index) => (

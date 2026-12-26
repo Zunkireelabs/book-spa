@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Preview · New location page on the installed BoardUI parts</title>
+<link rel="stylesheet" href="/docs/mockups/mock.css">
+<style>
+  body{background:#fff}
+  /* Token gap: this repo's theme.css defines no values for BoardUI's status-* / avatar-neutral colours, so the real Chip/Avatar would render uncoloured. Defined here ONLY for the preview. */
+  :root{
+    --color-status-yellow-background:#FEF3C7; --color-status-yellow-text:#92400E;
+    --color-status-lime-background:#ECFCCB;   --color-status-lime-text:#3F6212;
+    --color-status-cyan-background:#CFFAFE;   --color-status-cyan-text:#155E75;
+    --color-status-rose-background:#FFE4E6;   --color-status-rose-text:#9F1239;
+    --color-avatar-neutral-background:#E7E7E7;
+  }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="module" src="/docs/mockups/new-location.tsx"></script>
+</body>
+</html>

@@ -360,7 +360,7 @@ const TherapistManagementPanel = ({
   const sortMenu = <SortMenu sorts={sorts} value={sort} onChange={(id) => patch({ sort: id === (isOverall ? 'branch' : 'calendar') ? '' : id })} />;
   const toolbar = isSm
     ? <div className="flex items-center gap-2 pt-3.5 pb-2 flex-wrap"><ListTotal count={loading || error ? null : filtered.length} noun={(filtered.length === 1 ? staffLabel : staffLabelPlural).toLowerCase()} />{chips}<div className="flex flex-wrap items-center gap-2.5 sm:ml-auto">{sortMenu}{searchBox}</div></div>
-    : <div className="pt-2.5 pb-2">{searchBox}</div>;
+    : <div className="pt-3 pb-1"><ListTotal count={loading || error ? null : filtered.length} noun={(filtered.length === 1 ? staffLabel : staffLabelPlural).toLowerCase()} /></div>;
 
   const peekT = openId ? (all.find((t) => t.id === openId) || (ov?.visitors || []).find((t) => t.id === openId)) : null;
 
@@ -385,13 +385,13 @@ const TherapistManagementPanel = ({
           onPick={(id, on) => patch({ seg: on ? '' : id }, { push: true })} />
       )}
       {needs && (
-        <div className="mt-3 -mb-3">
+        <div className="mt-3">
           <NeedsYouNow items={[{ id: 'attendance', text: isMd ? needs.text : needs.short, action: isMd ? 'Open attendance' : 'Open', dot: '#F59E0B' }]} active="" onPick={() => navigate({ search: '?view=attendance' })} tailText="Everyone else is on time" />
         </div>
       )}
       <div ref={sentinelRef} aria-hidden="true" className="h-px mt-0.5" />
       <div ref={blockRef} className={`sticky z-sticky-filter bg-white ${CARD_TOP}`} style={{ top: stickyTop }}>{toolbar}</div>
-      {!isSm && <ScrollRow className="pb-2" wrapperClassName="pb-0">{chips}{sortMenu}</ScrollRow>}
+      {!isSm && <ScrollRow className="pb-2 px-3" wrapperClassName="py-0 border-x border-border" search={searchBox}>{chips}{sortMenu}</ScrollRow>}
 
       {rowError && (
         <div className="flex items-center gap-2 p-3 mb-2 bg-error/10 border border-error/20 rounded-spa text-error text-sm" role="alert">
@@ -403,7 +403,7 @@ const TherapistManagementPanel = ({
       <div className={CARD_BODY}>
       {error ? <ErrorBlock error={error} onRetry={onRetry} /> : (
         <div ref={wrapRef}>
-          <Table aria-label={staffLabelPlural} size="sm" className="table-fixed" containerClassName="overflow-visible" dragAndDropHooks={sortable ? dragAndDropHooks : undefined}>
+          <Table aria-label={staffLabelPlural} size="sm" className="table-fixed max-sm:min-w-[720px]" containerClassName="overflow-visible max-sm:overflow-x-auto" dragAndDropHooks={sortable ? dragAndDropHooks : undefined}>
             <TableHeader>
               <TableColumn id="grip" className={th} style={{ ...thTop, width: 28 }}><span className="sr-only">Reorder</span></TableColumn>
               <TableColumn id="name" isRowHeader className={th} style={thTop}>Name</TableColumn>
@@ -428,10 +428,12 @@ const TherapistManagementPanel = ({
         : <EmptyBlock icon="Users" title={`No ${staffLabelPlural.toLowerCase()} match`} hint="Try a different search or clear a filter." action={{ label: 'Clear filters', run: clearAll }} />)}
       </div>
       {!loading && !error && filtered.length > 0 ? (
-        <div className={`flex items-center h-[52px] text-caption-1-regular text-text-tertiary tabular-nums ${CARD_FOOT}`}>
-          {anyFilter ? `${filtered.length} of ${tabList.length}` : filtered.length} {(filtered.length === 1 ? staffLabel : staffLabelPlural).toLowerCase()}
-          {sortable && <span className="ml-1">· Drag a row's grip to change the order they appear on the Calendar.</span>}
-          {active && !sortable && canManage && !isOverall && (anyFilter || sort !== 'calendar') && <span className="ml-1">· Reordering is available in Calendar order with no filters.</span>}
+        <div className="border-x border-b border-border rounded-b-2xl px-3">
+          <div className="flex min-h-[52px] flex-wrap items-center gap-x-1 gap-y-0.5 border-t border-separator-border py-2 text-caption-1-regular text-text-tertiary tabular-nums">
+            <span className="whitespace-nowrap">{anyFilter ? `${filtered.length} of ${tabList.length}` : filtered.length} {(filtered.length === 1 ? staffLabel : staffLabelPlural).toLowerCase()}</span>
+            {sortable && <span>· Drag a row's grip to change the order they appear on the Calendar.</span>}
+            {active && !sortable && canManage && !isOverall && (anyFilter || sort !== 'calendar') && <span>· Reordering is available in Calendar order with no filters.</span>}
+          </div>
         </div>
       ) : <CardBottom />}
 

@@ -33,6 +33,11 @@ const ProductListPanel = ({
   const isMd = useMinWidth(768);
   const isLg = useMinWidth(1024);
   const isXl = useMinWidth(1280);
+  // Phone: every column shows (same as desktop) and the table scrolls sideways (BoardUI).
+  const wSm = true;
+  const wMd = isMd || !isSm;
+  const wLg = isLg || !isSm;
+  const wXl = isXl || !isSm;
   const here = isOverall ? `in all ${wordBranches()}` : `here`;
 
   const seg = segmentById(sp.get('seg')) ? sp.get('seg') : null;
@@ -156,13 +161,13 @@ const ProductListPanel = ({
   const searchBox = <SearchBox ref={searchRef} value={searchText} onChange={setSearchText} placeholder="Search product, brand or SKU" ariaLabel="Search products" />;
   const toolbar = isSm
     ? <div className="flex items-center gap-2 pt-3.5 pb-2 flex-wrap"><ListTotal count={loading ? null : filtered.length} noun={filtered.length === 1 ? 'product' : 'products'} /><div className="flex flex-wrap items-center gap-2.5 sm:ml-auto">{chips}{sortMenu}{searchBox}</div></div>
-    : <div className="pt-2.5 pb-2">{searchBox}</div>;
+    : <div className="pt-3 pb-1"><ListTotal count={loading ? null : filtered.length} noun={filtered.length === 1 ? 'product' : 'products'} /></div>;
 
-  const showCategory = isLg;
-  const showSupplier = isXl && canCost;
-  const showPrice = isMd;
-  const showMargin = isLg && canCost;
-  const showStatus = isSm;
+  const showCategory = wLg;
+  const showSupplier = wXl && canCost;
+  const showPrice = wMd;
+  const showMargin = wLg && canCost;
+  const showStatus = wSm;
   const colCount = 3 + (showCategory ? 1 : 0) + (showSupplier ? 1 : 0) + (showPrice ? 1 : 0) + (showMargin ? 1 : 0) + (showStatus ? 1 : 0) + 1;
   const th = stickyThClass(stuck);
   const thTop = { top: stickyTop + blockH - 6 }; // 6px under the sticky block: no see-through seam while scrolling
@@ -250,19 +255,19 @@ const ProductListPanel = ({
     <div>
       
       {!loading && !error && !isOverall && needs.length > 0 && (
-        <div className="mt-3 -mb-3"><NeedsYouNow items={needs} active={needsActive} onPick={onNeed} tailText="Everything else is stocked" emptyText="Everything is stocked" /></div>
+        <div className="mt-3"><NeedsYouNow items={needs} active={needsActive} onPick={onNeed} tailText="Everything else is stocked" emptyText="Everything is stocked" /></div>
       )}
       {!loading && !error && !isOverall && needs.length === 0 && all.some((p) => p.trackStock) && (
-        <div className="mt-3 -mb-3"><NeedsYouNow items={[]} active="" onPick={onNeed} emptyText="Everything is stocked" /></div>
+        <div className="mt-3"><NeedsYouNow items={[]} active="" onPick={onNeed} emptyText="Everything is stocked" /></div>
       )}
       <div ref={sentinelRef} aria-hidden="true" className="h-px mt-0.5" />
       <div ref={blockRef} className={`sticky z-sticky-filter bg-white ${CARD_TOP}`} style={{ top: stickyTop }}>{toolbar}</div>
-      {!isSm && <ScrollRow className="pb-2" wrapperClassName="pb-0">{chips}{sortMenu}</ScrollRow>}
+      {!isSm && <ScrollRow className="pb-2 px-3" wrapperClassName="py-0 border-x border-border" search={searchBox}>{chips}{sortMenu}</ScrollRow>}
 
       <div className={CARD_BODY}>
       {error ? <ErrorBlock error={error} onRetry={onRetry} /> : (
         <><BulkBar sel={sel} tableRef={tableRef} name="products" />
-        <Table ref={tableRef} {...sel.props} disabledBehavior="selection" aria-label="Products" size="sm" containerClassName="overflow-visible">
+        <Table ref={tableRef} {...sel.props} disabledBehavior="selection" aria-label="Products" size="sm" containerClassName="overflow-visible max-sm:overflow-x-auto" className="max-sm:min-w-[720px]">
           <TableHeader>
               {selectColumn(th)}
               <TableColumn id="c1" isRowHeader className={`${th}`} style={thTop}>Product</TableColumn>

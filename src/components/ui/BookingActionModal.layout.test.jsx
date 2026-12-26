@@ -58,10 +58,11 @@ describe('booking panel layout', () => {
     expect(screen.queryByText('Change staff')).toBeNull();
   });
 
-  it('two services: Start all is offered', async () => {
+  it('two services: no Start all bar (each service has its own Start)', async () => {
     state.rows = [row('uuid-1'), row('uuid-2', { start_time: '12:30:00', end_time: '13:00:00' })];
     render(<Modal {...base} booking={mk()} />);
-    expect(await screen.findByRole('button', { name: 'Start all' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Start Svc uuid-2' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Start all' })).toBeNull();
     expect(screen.getByRole('button', { name: /^Checkout\s*NPR 2,000 left$/ })).toBeTruthy();
   });
 

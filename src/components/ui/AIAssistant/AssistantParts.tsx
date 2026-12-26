@@ -13,9 +13,9 @@ export function AssistantComposer({ busy, className, onSend }: { busy?: boolean;
     <div className={cx("flex flex-col gap-1.5 rounded-[20px] bg-background-secondary-default p-2 pb-1", className)}>
       <ComposerLoader active={busy} surface={false}>
         <form onSubmit={submit} className="flex min-h-12 items-center gap-1.5 py-1.5 pl-2 pr-1.5">
-          <Button type="button" variant="ghost" size="small" iconOnly leadingIcon={RiAddLine} aria-label="Attach" />
-          <input value={value} onChange={(e) => setValue(e.target.value)} disabled={busy} autoComplete="off" aria-label="Message the Assistant" placeholder="Ask me anything" className="min-w-0 flex-1 border-0 bg-transparent p-0 text-body-regular text-text-primary shadow-none outline-none placeholder:text-text-tertiary focus:!border-0 focus:!outline-none focus:!shadow-none focus:!ring-0" />
-          <Button type="button" variant="ghost" size="small" iconOnly leadingIcon={RiMicLine} aria-label="Dictate" />
+          <Button type="button" variant="ghost" size="small" iconOnly leadingIcon={RiAddLine} aria-label="Attach" className="max-sm:hidden" />
+          <input value={value} onChange={(e) => setValue(e.target.value)} disabled={busy} autoComplete="off" aria-label="Message the Assistant" placeholder="Ask anything" className="min-w-0 flex-1 border-0 bg-transparent p-0 text-body-regular text-text-primary shadow-none outline-none placeholder:text-text-tertiary focus:!border-0 focus:!outline-none focus:!shadow-none focus:!ring-0" />
+          <Button type="button" variant="ghost" size="small" iconOnly leadingIcon={RiMicLine} aria-label="Dictate" className="max-sm:hidden" />
           <Button type="submit" size="small" iconOnly leadingIcon={RiArrowUpLine} aria-label="Send" disabled={busy || !value.trim()} className="rounded-full" />
         </form>
       </ComposerLoader>

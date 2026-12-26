@@ -98,9 +98,9 @@ const SidePanel = ({ isOpen, title, onClose, onBack, children, footer, headerExt
         <div className="flex items-center gap-1 min-w-0">
           <h3 id={titleId} className="font-heading text-headline-medium text-text-primary truncate">{title}</h3>
         </div>
-        {!docked && <div className="flex items-center gap-1">
+        {!docked && <div className="flex items-center gap-2 [&_button]:size-10 [&_button]:rounded-full [&_button]:bg-surface [&_button]:ring-1 [&_button]:ring-border [&_button]:shadow-spa-elevated [&_[data-existing-birthday]]:size-10 [&_[data-existing-birthday]]:bg-surface [&_button]:text-foreground-icon-secondary [&_button:hover]:bg-background-tertiary-default [&_button:hover]:text-text-primary">{/* phone: the same round white buttons as the desktop side stack */}
           {headerExtra}
-          <CloseButton size="md" onClick={onClose} aria-label="Close" className="max-lg:size-11" />
+          <CloseButton size="md" onClick={onClose} aria-label="Close" />
         </div>}
       </div>}
       <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden">

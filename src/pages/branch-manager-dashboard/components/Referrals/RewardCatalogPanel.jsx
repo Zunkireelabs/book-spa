@@ -1,4 +1,5 @@
 import { LinkButton } from 'components/base/buttons/link-button';
+import { SettingsAction } from '../Settings/SettingsKit';
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import Icon from '../../../../components/AppIcon';
 import Button from '../../../../components/ui/Button';
@@ -77,18 +78,12 @@ const RewardCatalogPanel = () => {
   }
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h3 className="font-heading font-heading-semibold text-lg text-text-primary">Gift Voucher Catalog</h3>
-          <p className="font-body text-sm text-text-secondary">
-            Options staff can pick from when logging a customer referral as a Gift Voucher. Wallet rewards
-            don't need a catalog entry — staff enter that amount directly.
-          </p>
-        </div>
-        <Button variant="primary" size="sm" iconName="Plus" onClick={() => setPanel({})}>
+    <div className="space-y-3">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <p className="text-body-regular text-text-secondary">Wallet rewards don&apos;t need an entry: staff type the amount.</p>
+        <SettingsAction><Button variant="primary" size="sm" iconName="Plus" onClick={() => setPanel({})}>
           Add Gift Voucher
-        </Button>
+        </Button></SettingsAction>
       </div>
 
       {error && (
@@ -99,7 +94,7 @@ const RewardCatalogPanel = () => {
         </div>
       )}
 
-      <div className="bg-surface border border-border rounded-spa overflow-hidden">
+      <div className="rounded-2xl border border-border-button-default overflow-hidden">
         <BulkBar sel={sel} tableRef={tableRef} name="gift-vouchers" />
         <Table ref={tableRef} {...sel.props} disabledBehavior="selection" aria-label="Gift vouchers" size="sm">
           <TableHeader>
@@ -126,7 +121,7 @@ const RewardCatalogPanel = () => {
                   <TableCell className="text-sm text-text-secondary tabular-nums">
                     {item.value != null ? `NPR ${Number(item.value).toLocaleString('en-IN')}` : '—'}
                   </TableCell>
-                  <TableCell className="text-sm text-text-secondary">{item.is_active ? 'Active' : 'Inactive'}</TableCell>
+                  <TableCell><span className={`rounded-md px-1.5 py-0.5 text-caption-1-medium ${item.is_active ? 'bg-success/10 text-success' : 'bg-background-secondary-default text-text-secondary'}`}>{item.is_active ? 'Active' : 'Inactive'}</span></TableCell>
                   {actionCell(<RowMenu label={item.name} items={[
                     { label: 'Edit', icon: 'Pencil', onClick: () => setPanel({ item }) },
                     { label: item.is_active ? 'Make inactive' : 'Make active', icon: 'Power', onClick: () => handleToggleActive(item) },

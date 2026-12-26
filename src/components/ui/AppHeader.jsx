@@ -51,6 +51,14 @@ const AppHeader = ({
     mo.observe(slot, { childList: true, subtree: true, characterData: true });
     return () => mo.disconnect();
   }, [crumb]);
+  // Phone: the page title is not in the header slot, so the page (AreaPage) announces it here and it becomes the last crumb, as on desktop.
+  const [pageTitle, setPageTitle] = useState('');
+  useEffect(() => {
+    const on = (e) => setPageTitle(e.detail || '');
+    window.addEventListener('page-title', on);
+    return () => window.removeEventListener('page-title', on);
+  }, []);
+  const crumbSub = sub || (pageTitle && pageTitle !== crumb ? pageTitle : '');
   const feed = notifications || ctx.items;
   const unread = notifications ? unreadCount : ctx.unreadCount;
   return (
@@ -62,10 +70,10 @@ const AppHeader = ({
         {leftExtra}
         {/* Default breadcrumb on every page: Org > current page. Hidden when a page puts its own in the header slot (HeaderSlot). */}
         {crumb && (
-          <nav aria-label="Breadcrumb" className="crumb-default hidden lg:flex items-center gap-2 min-w-0 text-body-medium text-text-tertiary">
-            {orgName && <><span aria-hidden className="shrink-0 w-6 h-6 rounded-full bg-primary/15 text-primary text-caption-1-medium flex items-center justify-center">{orgName.trim().charAt(0).toUpperCase()}</span><Link to={`/${orgSlug}/dashboard`} className="truncate hover:text-text-primary hover:underline underline-offset-4">{orgName}</Link><Icon name="ChevronRight" size={14} className="shrink-0" /></>}
-            {crumbTo ? <Link to={crumbTo} className={`${sub ? 'text-text-tertiary hover:text-text-primary' : 'text-text-secondary'} truncate hover:underline underline-offset-4`}>{crumb}</Link> : <span className={`${sub ? 'text-text-tertiary' : 'text-text-secondary'} truncate`}>{crumb}</span>}
-            {sub && <><Icon name="ChevronRight" size={14} className="shrink-0" /><span className="text-text-secondary truncate">{sub}</span></>}
+          <nav aria-label="Breadcrumb" className="crumb-default flex items-center gap-2 min-w-0 text-body-medium text-text-tertiary">
+            {orgName && <><Link to={`/${orgSlug}/dashboard`} aria-label={`${orgName} dashboard`} className="shrink-0 w-6 h-6 rounded-full bg-primary/15 text-primary text-caption-1-medium flex items-center justify-center lg:pointer-events-none">{orgName.trim().charAt(0).toUpperCase()}</Link><Link to={`/${orgSlug}/dashboard`} className="truncate hover:text-text-primary hover:underline underline-offset-4 max-lg:hidden">{orgName}</Link><Icon name="ChevronRight" size={14} className="shrink-0" /></>}
+            {crumbTo ? <Link to={crumbTo} className={`${crumbSub ? 'text-text-tertiary hover:text-text-primary' : 'text-text-secondary'} truncate hover:underline underline-offset-4`}>{crumb}</Link> : <span className={`${crumbSub ? 'text-text-tertiary' : 'text-text-secondary'} truncate`}>{crumb}</span>}
+            {crumbSub && <><Icon name="ChevronRight" size={14} className="shrink-0" /><span className="text-text-secondary truncate">{crumbSub}</span></>}
           </nav>
         )}
         {/* The branch switcher is on every page, as on stage. The Dashboard draws its own beside the date from xl up, so here it shows below xl only. */}

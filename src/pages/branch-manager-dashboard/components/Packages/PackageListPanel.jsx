@@ -34,6 +34,10 @@ const PackageListPanel = ({ packages, today, error, onRetry, onChanged, readOnly
   const isSm = useMinWidth(640);
   const isMd = useMinWidth(768);
   const isLg = useMinWidth(1024);
+  // Phone: every column shows (same as desktop) and the table scrolls sideways (BoardUI).
+  const wSm = true;
+  const wMd = isMd || !isSm;
+  const wLg = isLg || !isSm;
 
   // ── URL state ────────────────────────────────────────────────────────────────────────────────────
   const segParam = sp.get('seg');
@@ -181,13 +185,13 @@ const PackageListPanel = ({ packages, today, error, onRetry, onChanged, readOnly
         <div className="flex flex-wrap items-center gap-2.5 sm:ml-auto">{chips}{sortMenu}{searchBox}</div>
       </div>
     )
-    : <div className="pt-2.5 pb-2">{searchBox}</div>;
+    : <div className="pt-3 pb-1"><ListTotal count={loading || error ? null : filtered.length} noun={filtered.length === 1 ? 'package' : 'packages'} /></div>;
 
-  const showPackage = isLg; // below desktop the package name sits under the guest's name instead
-  const showValid = isMd;
-  const showPaid = isLg;
-  const showBranch = isLg && isOverall;
-  const colCount = 3 + (showPackage ? 1 : 0) + (showValid ? 1 : 0) + (showBranch ? 1 : 0) + (showPaid ? 1 : 0) + (isSm ? 1 : 0) + 1;
+  const showPackage = wLg; // below desktop the package name sits under the guest's name instead
+  const showValid = wMd;
+  const showPaid = wLg;
+  const showBranch = wLg && isOverall;
+  const colCount = 3 + (showPackage ? 1 : 0) + (showValid ? 1 : 0) + (showBranch ? 1 : 0) + (showPaid ? 1 : 0) + (wSm ? 1 : 0) + 1;
   const th = stickyThClass(stuck);
   const thTop = { top: stickyTop + blockH - 6 }; // 6px under the sticky block: no see-through seam while scrolling
 
@@ -265,7 +269,7 @@ const PackageListPanel = ({ packages, today, error, onRetry, onChanged, readOnly
               </div>
             </TableCell>
           )}
-          {isSm && <TableCell><span className={fade}><StatusPill status={status} /></span></TableCell>}
+          {wSm && <TableCell><span className={fade}><StatusPill status={status} /></span></TableCell>}
           {actionCell(<RowMenu label={p.guestName} items={[
             { label: 'Open', icon: 'ExternalLink', onClick: () => patch({ open: p.id }) },
             action && { label: action.label, icon: action.icon || (action.label === 'Renew' ? 'RefreshCw' : 'CalendarPlus'),
@@ -279,18 +283,18 @@ const PackageListPanel = ({ packages, today, error, onRetry, onChanged, readOnly
   return (
     <div>
       {!loading && !error && needs.length > 0 && (
-        <div className="mt-3 -mb-3"><NeedsYouNow items={needs} active={needActive} onPick={onNeed} quietTail /></div>
+        <div className="mt-3"><NeedsYouNow items={needs} active={needActive} onPick={onNeed} quietTail /></div>
       )}
       <div ref={sentinelRef} aria-hidden="true" className="h-px mt-0.5" />
       <div ref={blockRef} className={`sticky z-sticky-filter bg-white ${CARD_TOP}`} style={{ top: stickyTop }}>{toolbar}</div>
-      {!isSm && <ScrollRow className="pb-2" wrapperClassName="pb-0">{chips}{sortMenu}</ScrollRow>}
+      {!isSm && <ScrollRow className="pb-2 px-3" wrapperClassName="py-0 border-x border-border" search={searchBox}>{chips}{sortMenu}</ScrollRow>}
 
       <div className={CARD_BODY}>
       {error ? (
         <ErrorBlock error={error} onRetry={onRetry} />
       ) : (
         <><BulkBar sel={sel} tableRef={tableRef} name="packages" />
-        <Table ref={tableRef} {...sel.props} disabledBehavior="selection" aria-label="Packages" size="sm" containerClassName="overflow-visible">
+        <Table ref={tableRef} {...sel.props} disabledBehavior="selection" aria-label="Packages" size="sm" containerClassName="overflow-visible max-sm:overflow-x-auto" className="max-sm:min-w-[720px]">
           <TableHeader>
               {selectColumn(th)}
               <TableColumn id="c1" isRowHeader className={`${th} `} style={thTop}>Guest</TableColumn>
@@ -299,7 +303,7 @@ const PackageListPanel = ({ packages, today, error, onRetry, onChanged, readOnly
               {showValid && <TableColumn id="c4" className={`${th} `} style={thTop}>Valid until</TableColumn>}
               {showBranch && <TableColumn id="c5" className={`${th}`} style={thTop}>{wordBranchCap()}</TableColumn>}
               {showPaid && <TableColumn id="c6" className={`${th} text-end `} style={thTop}>Paid</TableColumn>}
-              {isSm && <TableColumn id="c7" className={`${th}`} style={thTop}>Status</TableColumn>}
+              {wSm && <TableColumn id="c7" className={`${th}`} style={thTop}>Status</TableColumn>}
               {actionColumn(th)}
             </TableHeader>
           <TableBody>{body}</TableBody>

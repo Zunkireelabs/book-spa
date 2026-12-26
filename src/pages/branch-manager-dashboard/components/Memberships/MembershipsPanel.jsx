@@ -57,6 +57,10 @@ const MembershipsPanel = ({ members, tiers, today, error, onRetry, readOnly, isO
   const isSm = useMinWidth(640);
   const isMd = useMinWidth(768);
   const isLg = useMinWidth(1024);
+  // Phone: every column shows (same as desktop) and the table scrolls sideways (BoardUI).
+  const wSm = true;
+  const wMd = isMd || !isSm;
+  const wLg = isLg || !isSm;
 
   // ── URL state ────────────────────────────────────────────────────────────────────────────────────
   const segParam = sp.get('seg');
@@ -189,12 +193,12 @@ const MembershipsPanel = ({ members, tiers, today, error, onRetry, readOnly, isO
   const searchBox = <SearchBox ref={searchRef} value={searchText} onChange={setSearchText} placeholder="Search name, phone or card no." ariaLabel="Search members" />;
   const toolbar = isSm
     ? <div className="flex items-center gap-2 pt-3.5 pb-2 flex-wrap"><ListTotal count={loading ? null : filtered.length} noun={filtered.length === 1 ? 'member' : 'members'} /><div className="flex flex-wrap items-center gap-2.5 sm:ml-auto">{chips}{sortMenu}{searchBox}</div></div>
-    : <div className="pt-2.5 pb-2">{searchBox}</div>;
+    : <div className="pt-3 pb-1"><ListTotal count={loading ? null : filtered.length} noun={filtered.length === 1 ? 'member' : 'members'} /></div>;
 
-  const showTier = isLg;
-  const showValid = isMd;
-  const showHome = isLg && isOverall;
-  const colCount = 3 + (showTier ? 1 : 0) + (showValid ? 1 : 0) + (showHome ? 1 : 0) + (isSm ? 1 : 0) + 1;
+  const showTier = wLg;
+  const showValid = wMd;
+  const showHome = wLg && isOverall;
+  const colCount = 3 + (showTier ? 1 : 0) + (showValid ? 1 : 0) + (showHome ? 1 : 0) + (wSm ? 1 : 0) + 1;
   const th = stickyThClass(stuck);
   const thTop = { top: stickyTop + blockH - 6 }; // 6px under the sticky block: no see-through seam while scrolling
   const anyFilter = !!(query || filters.tier || filters.home || bday);
@@ -269,7 +273,7 @@ const MembershipsPanel = ({ members, tiers, today, error, onRetry, readOnly, isO
             </TableCell>
           )}
           {showHome && <TableCell className="text-text-secondary  truncate"><span className={fade}>{m.customerBranchName || '—'}</span></TableCell>}
-          {isSm && <TableCell><span className={fade}><StatusPill status={status} config={DISPLAY_STATUS} /></span></TableCell>}
+          {wSm && <TableCell><span className={fade}><StatusPill status={status} config={DISPLAY_STATUS} /></span></TableCell>}
           {actionCell(<RowMenu label={m.customerName || 'member'} items={[
             { label: 'Open', icon: 'ExternalLink', onClick: () => onOpen(m.id) },
             action && { label: action.label, icon: action.icon || 'Wallet',
@@ -284,16 +288,16 @@ const MembershipsPanel = ({ members, tiers, today, error, onRetry, readOnly, isO
     <div>
       
       {!loading && !error && needs.length > 0 && (
-        <div className="mt-3 -mb-3"><NeedsYouNow items={needs} active={needActive} onPick={onNeed} quietTail /></div>
+        <div className="mt-3"><NeedsYouNow items={needs} active={needActive} onPick={onNeed} quietTail /></div>
       )}
       <div ref={sentinelRef} aria-hidden="true" className="h-px mt-0.5" />
       <div ref={blockRef} className={`sticky z-sticky-filter bg-white ${CARD_TOP}`} style={{ top: stickyTop }}>{toolbar}</div>
-      {!isSm && <ScrollRow className="pb-2" wrapperClassName="pb-0">{chips}{sortMenu}</ScrollRow>}
+      {!isSm && <ScrollRow className="pb-2 px-3" wrapperClassName="py-0 border-x border-border" search={searchBox}>{chips}{sortMenu}</ScrollRow>}
 
       <div className={CARD_BODY}>
       {error ? <ErrorBlock error={error} onRetry={onRetry} /> : (
         <><BulkBar sel={sel} tableRef={tableRef} name="memberships" />
-        <Table ref={tableRef} {...sel.props} disabledBehavior="selection" aria-label="Memberships" size="sm" containerClassName="overflow-visible">
+        <Table ref={tableRef} {...sel.props} disabledBehavior="selection" aria-label="Memberships" size="sm" containerClassName="overflow-visible max-sm:overflow-x-auto" className="max-sm:min-w-[720px]">
           <TableHeader>
               {selectColumn(th)}
               <TableColumn id="c1" isRowHeader className={`${th}`} style={thTop}>Member</TableColumn>
@@ -301,7 +305,7 @@ const MembershipsPanel = ({ members, tiers, today, error, onRetry, readOnly, isO
               <TableColumn id="c3" className={`${th} `} style={thTop}>Wallet</TableColumn>
               {showValid && <TableColumn id="c4" className={`${th}`} style={thTop}>Valid until</TableColumn>}
               {showHome && <TableColumn id="c5" className={`${th}`} style={thTop}>Home {wordBranch()}</TableColumn>}
-              {isSm && <TableColumn id="c6" className={`${th}`} style={thTop}>Status</TableColumn>}
+              {wSm && <TableColumn id="c6" className={`${th}`} style={thTop}>Status</TableColumn>}
               {actionColumn(th)}
             </TableHeader>
           <TableBody>{body}</TableBody>

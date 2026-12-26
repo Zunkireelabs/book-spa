@@ -18,6 +18,9 @@ import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from 
 const VoucherReview = ({ vouchers, today, stickyTop, onDone, onChanged, notify, onOpen }) => {
   const isSm = useMinWidth(640);
   const isMd = useMinWidth(768);
+  // Phone: every column shows (same as desktop) and the table scrolls sideways (BoardUI).
+  const wSm = true;
+  const wMd = isMd || !isSm;
   const [done, setDone] = useState(() => new Map()); // voucherId → 'used' | 'valid' (checked in this visit)
   const [busy, setBusy] = useState(null);
   const [query, setQuery] = useState('');
@@ -85,14 +88,14 @@ const VoucherReview = ({ vouchers, today, stickyTop, onDone, onChanged, notify, 
 
       <div className={CARD_BODY}>
       <BulkBar sel={sel} tableRef={tableRef} name="vouchers-to-check" />
-      <Table ref={tableRef} {...sel.props} aria-label="Vouchers to check" size="sm" containerClassName="overflow-visible">
+      <Table ref={tableRef} {...sel.props} aria-label="Vouchers to check" size="sm" containerClassName="overflow-visible max-sm:overflow-x-auto" className="max-sm:min-w-[720px]">
           <TableHeader>
             {selectColumn(th)}
             <TableColumn id="c1" isRowHeader className={`${th}`} style={thTop}>Voucher</TableColumn>
-            {isMd && <TableColumn id="c2" className={`${th}`} style={thTop}>For</TableColumn>}
+            {wMd && <TableColumn id="c2" className={`${th}`} style={thTop}>For</TableColumn>}
             <TableColumn id="c3" className={`${th}`} style={thTop}>Worth</TableColumn>
-            {isMd && <TableColumn id="c4" className={`${th}`} style={thTop}>Given</TableColumn>}
-            {isSm && <TableColumn id="c5" className={`${th}`} style={thTop}>Valid until</TableColumn>}
+            {wMd && <TableColumn id="c4" className={`${th}`} style={thTop}>Given</TableColumn>}
+            {wSm && <TableColumn id="c5" className={`${th}`} style={thTop}>Valid until</TableColumn>}
             <TableColumn id="c6" className={`${th} text-end `} style={thTop}>Was it used?</TableColumn>
             {actionColumn(th)}
           </TableHeader>
@@ -123,7 +126,7 @@ const VoucherReview = ({ vouchers, today, stickyTop, onDone, onChanged, notify, 
                     <div className="text-caption-1-regular text-text-tertiary mt-0.5 truncate">{[v.issuedByName && v.issuedByName !== '—' ? shortName(v.issuedByName) : null, v.branchName].filter(Boolean).join(' · ')}</div>
                   </TableCell>
                 )}
-                {isSm && <TableCell className=" tabular-nums whitespace-nowrap">{longDate(v.expiryDate)}</TableCell>}
+                {wSm && <TableCell className=" tabular-nums whitespace-nowrap">{longDate(v.expiryDate)}</TableCell>}
                 <TableCell>
                   <div className="flex justify-end items-center">
                     {state && (

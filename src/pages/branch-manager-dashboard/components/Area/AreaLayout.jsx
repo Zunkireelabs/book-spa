@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useLayoutEffect, useRef, useState } from 'react';
+import React, { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Button from 'components/ui/Button';
 import { createPortal } from 'react-dom';
 import { useMediaQuery } from 'components/ui/BottomSheet';
@@ -34,7 +34,7 @@ const AreaLayout = ({ title, menuStorageKey, menuTop = null, categories, activeV
         {menuTop}
         {categories.map((c) => (
           <div key={c.id} className="mb-3">
-            <p className="px-2.5 mb-1 text-caption-2-medium uppercase tracking-wide text-text-tertiary">{c.label}</p>
+            {c.label && <p className="px-2.5 mb-1 text-caption-2-medium uppercase tracking-wide text-text-tertiary">{c.label}</p>}
             {c.items.map((r) => (
               <Button key={r.id} variant="ghost" size="sm" iconName={r.icon} className={`${menuRow(activeView === r.view)} mb-0.5`} onClick={() => onNavigate(r.view)} aria-current={activeView === r.view ? 'page' : undefined}>
                 <span className="flex w-full items-center gap-2"><span className="flex-1 truncate text-left">{r.title}</span>
@@ -83,6 +83,8 @@ export const useAreaHeaderActions = () => useContext(AreaActionsContext);
 export const AreaPage = ({ title, description, titleExtra = null, backLabel, onBack, reopen, tabs = null, scrollHeader = false, children }) => {
   const scrollRef = useScrollbarWidth();
   const [actionsNode, setActionsNode] = useState(null);
+  // The app header shows this as the last crumb on phone (and the title above is hidden there).
+  useEffect(() => { window.dispatchEvent(new CustomEvent('page-title', { detail: title })); return () => window.dispatchEvent(new CustomEvent('page-title', { detail: '' })); }, [title]);
   // Desktop: the title row sits in the app header bar beside the bell (same as the Calendar toolbar), so the page has no row of its own.
   const desktop = useMediaQuery('(min-width: 1024px)');
   const [slot, setSlot] = useState(null);
@@ -91,7 +93,7 @@ export const AreaPage = ({ title, description, titleExtra = null, backLabel, onB
   const titleRow = (
     <div className="flex items-center max-md:items-start gap-2 min-w-0">
       {reopen}
-      <h1 data-page-title className="text-title-2-medium text-text-primary shrink-0">{title}</h1>
+      <h1 data-page-title className="text-title-2-medium text-text-primary shrink-0 max-lg:hidden">{title}</h1>
       {titleExtra}
       {inBar && description && <span className="hidden xl:block truncate text-body-regular text-text-secondary">{description}</span>}
       {/* Pages can portal their header actions here (e.g. Bookings: Live + Export). */}
@@ -101,27 +103,27 @@ export const AreaPage = ({ title, description, titleExtra = null, backLabel, onB
   const header = inBar ? (
     <>
       {createPortal(titleRow, slot)}
-      {tabs && <div data-area-tabs={scrollHeader ? '' : undefined} className={`pt-1 shrink-0 ${scrollHeader ? 'sticky top-0 z-sticky-filter bg-white' : ''}`}>{tabs}</div>}
+      {tabs && <div data-area-tabs={scrollHeader ? '' : undefined} className={`shrink-0 ${scrollHeader ? 'pt-1 sticky top-0 z-sticky-filter bg-white' : 'pt-[11px]'}`}>{tabs}</div>}
     </>
   ) : scrollHeader ? (
     // Title and description scroll away; the tab row stays pinned and the page's own toolbar sticks right under it.
     <>
       <div className="pt-4 pb-2.5 shrink-0">
         {backLabel && (
-          <Button variant="ghost" size="sm" iconName="ChevronLeft" onClick={onBack} className="lg:hidden mb-2">{backLabel}</Button>
+          <Button variant="ghost" size="sm" iconName="ChevronLeft" onClick={onBack} className="hidden">{backLabel}</Button>
         )}
         {titleRow}
-        <p className="text-body-regular text-text-secondary">{description}</p>
+        {description && <p className="text-body-regular text-text-secondary">{description}</p>}
       </div>
       {tabs && <div data-area-tabs="" className="sticky top-0 z-sticky-filter bg-white border-b border-border shrink-0">{tabs}</div>}
     </>
   ) : (
     <div className="pt-4 pb-2.5 border-b border-border shrink-0">
       {backLabel && (
-        <Button variant="ghost" size="sm" iconName="ChevronLeft" onClick={onBack} className="lg:hidden mb-2">{backLabel}</Button>
+        <Button variant="ghost" size="sm" iconName="ChevronLeft" onClick={onBack} className="hidden">{backLabel}</Button>
       )}
       {titleRow}
-      <p className="text-body-regular text-text-secondary">{description}</p>
+      {description && <p className="text-body-regular text-text-secondary">{description}</p>}
       {tabs}
     </div>
   );

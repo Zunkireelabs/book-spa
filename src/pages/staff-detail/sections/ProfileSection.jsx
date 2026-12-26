@@ -89,7 +89,7 @@ const BoardSpecialties = ({ value, onChange, disabled }) => {
 
 const ProfileEdit = ({
   form, setForm, changed, readOnly, isAdmin, enableStaffRatings, allPositionNames, staffLabel,
-  photoPreview, uploadingPhoto, onPhotoChange, onRemovePhoto, isCreate, branchField,
+  photoPreview, uploadingPhoto, onPhotoChange, onRemovePhoto, isCreate, branchField, inDrawer,
 }) => {
   const set = (patch) => setForm((f) => ({ ...f, ...patch }));
   const ch = (k) => changed.includes(k);
@@ -108,7 +108,7 @@ const ProfileEdit = ({
     const body = (
       <div className="flex flex-col gap-3">
         <Group title="Basics">
-          {!isCreate && (
+          {(!isCreate || inDrawer) && (
           <div className="flex items-center gap-4">
             <span className="grid size-16 shrink-0 place-items-center overflow-hidden rounded-full bg-avatar-neutral-background text-title-2-medium text-text-secondary">
               {photoPreview ? <img src={photoPreview} alt="" className="size-full object-cover" /> : initialsOf(form.name)}
@@ -180,7 +180,7 @@ const ProfileEdit = ({
         {readOnly && <Note icon="Lock">You can view this profile but not change it.</Note>}
       </div>
     );
-    return isCreate ? (
+    return isCreate && !inDrawer ? (
       <div className="xl:grid xl:grid-cols-[minmax(0,1fr)_280px] xl:items-start xl:gap-6">{body}<CustomerPreview form={form} photoPreview={photoPreview} staffLabel={staffLabel} /></div>
     ) : body;
   }

@@ -12,6 +12,7 @@ import { bookingWords } from '../../components/ui/NotificationBell';
 import { wordBranch, wordBranches, wordBranchesCap } from '../../utils/industryTerms';
 import Tooltip from 'components/ui/Tooltip';
 import Button from 'components/ui/Button';
+import { SettingsCard, settingsCard } from '../branch-manager-dashboard/components/Settings/SettingsKit';
 import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from 'components/base/table/table';
 
 export const CATEGORY_META = {
@@ -29,8 +30,8 @@ const Switch = ({ on, onChange, label, disabled }) => (
 // One settings row. Desktop: icon | text | controls on one line. Phone (< md): row 1 = icon + title + description at full width, with `toggle`
 // at the right of the title line; row 2 (only when there are `children`: a picker, a button) = the controls full width, indented to the text start.
 // `toggle` also shows at the end of the desktop controls cluster, so desktop is unchanged.
-const Row = ({ icon, title, desc, toggle, children, last }) => (
-  <div className={`py-3.5 md:flex md:items-start md:gap-3 ${last ? '' : 'border-b border-border'}`}>
+const Row = ({ icon, title, desc, toggle, children }) => (
+  <div className="p-4 md:flex md:items-start md:gap-3">
     <div className="flex items-start gap-3 md:flex-1 min-w-0">
       <Icon name={icon} size={16} className="text-text-secondary mt-0.5 shrink-0" />
       <div className="flex-1 min-w-0">
@@ -47,9 +48,6 @@ const Row = ({ icon, title, desc, toggle, children, last }) => (
     )}
   </div>
 );
-
-const Label = ({ children }) => <p className="mt-6 first:mt-0 mb-2 text-caption-2-medium uppercase tracking-wide text-text-tertiary">{children}</p>;
-const Card = ({ children }) => <div className="border border-border rounded-spa-lg bg-surface px-4">{children}</div>;
 
 // CustomSelect-style trigger + menu with checkboxes (CustomSelect itself is single-value).
 const BranchMulti = ({ branches, selected, onToggle }) => {
@@ -97,15 +95,15 @@ const NotificationSettingsContent = () => {
   };
 
   return (
-    <div className="max-w-[720px]">
-      <Label>What reaches me</Label>
-      <Card>
-        <div className="md:hidden">
-          {cats.map((c, i) => {
+    <div className="flex flex-col gap-6">
+      <section className="flex flex-col gap-2">
+        <h3 className="text-body-medium text-text-primary">What reaches me</h3>
+        <div className={`md:hidden ${settingsCard} divide-y divide-separator-border`}>
+          {cats.map((c) => {
             const p = prefFor(prefs, c);
             const m = CATEGORY_META[c];
             return (
-              <div key={c} className={`py-3 ${i === cats.length - 1 ? '' : 'border-b border-border'}`}>
+              <div key={c} className="p-4">
                 <p className="text-body-2-medium text-text-primary">{m.label}</p>
                 <p className="text-caption-1-regular text-text-secondary leading-snug">{m.desc(words)}</p>
                 <div className="mt-1 flex items-center gap-6">
@@ -116,7 +114,7 @@ const NotificationSettingsContent = () => {
             );
           })}
         </div>
-        <div className="hidden md:block">
+        <div className={`hidden md:block ${settingsCard} overflow-x-auto`}>
         <Table aria-label="Notification settings" size="sm">
           <TableHeader>
             <TableColumn id="cat" isRowHeader>Category</TableColumn>
@@ -141,10 +139,9 @@ const NotificationSettingsContent = () => {
           </TableBody>
         </Table>
         </div>
-      </Card>
+      </section>
 
-      <Label>How</Label>
-      <Card>
+      <SettingsCard title="How">
         <Row icon="Volume2" title="Sound" desc="Played with pop-ups for the categories that have sound on"
           toggle={<Switch on={settings.sound_enabled} label="Sound" onChange={(v) => setSetting({ sound_enabled: v })} />}>
           <div className="flex items-center gap-2 w-full md:w-auto">
@@ -160,7 +157,6 @@ const NotificationSettingsContent = () => {
         <Row
           icon="Monitor"
           title="Desktop alerts when Zennly is in the background"
-          last={!(isAdmin && branches.length > 1)}
           desc={
             desktopPerm === 'granted' ? 'On. You will get a browser notification when this tab is hidden.'
               : desktopPerm === 'denied' ? 'Blocked in this browser. To allow it again, click the lock icon beside the address bar, set Notifications to Allow, then reload.'
@@ -174,11 +170,11 @@ const NotificationSettingsContent = () => {
           )}
         </Row>
         {isAdmin && branches.length > 1 && (
-          <Row icon="Building2" title={`${wordBranchesCap()} I hear from`} desc="Admins only. Pop-ups and sound only; the Inbox keeps everything." last>
+          <Row icon="Building2" title={`${wordBranchesCap()} I hear from`} desc="Admins only. Pop-ups and sound only; the Inbox keeps everything.">
             <BranchMulti branches={branches} selected={heardSet} onToggle={toggleBranch} />
           </Row>
         )}
-      </Card>
+      </SettingsCard>
     </div>
   );
 };

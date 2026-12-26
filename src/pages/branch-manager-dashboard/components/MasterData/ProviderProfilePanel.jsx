@@ -1,3 +1,4 @@
+import { SettingsCard, SettingsRow, SettingsError } from '../Settings/SettingsKit';
 import { friendlyError } from '../../../../utils/friendlyError';
 import React, { useEffect, useState } from 'react';
 import Icon from '../../../../components/AppIcon';
@@ -29,8 +30,7 @@ const ListFieldEditor = ({ label, placeholder, items, onChange }) => {
 
   return (
     <div>
-      <span className="font-body font-body-medium text-sm text-text-primary">{label}</span>
-      <div className="mt-2 space-y-2">
+      <div className="space-y-2">
         {items.map((item, index) => (
           <div key={`${item}-${index}`} className="flex items-center gap-2">
             <span className="flex-1 px-3 py-1.5 bg-background border border-border rounded-spa text-sm text-text-primary">
@@ -79,40 +79,20 @@ const BrandingImageField = ({ label, hint, preview, onFileSelected, onRemove, up
     onFileSelected(file, null);
   };
 
+  const picker = <input type="file" accept={ALLOWED_IMAGE_TYPES.join(',')} onChange={handleChange} className="hidden" />;
   return (
-    <div>
-      <label className="font-caption text-xs text-text-secondary uppercase tracking-wide">{label}</label>
-      <div className="mt-1.5">
-        {preview ? (
-          <div className="flex items-start gap-3">
-            <div className="relative w-32 h-20 rounded-spa overflow-hidden border border-border shrink-0 bg-background">
-              <img src={preview} alt={`${label} preview`} className="w-full h-full object-cover" />
-            </div>
-            <div className="flex flex-col gap-2">
-              <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-spa border border-border bg-background hover:bg-background/80 spa-transition-fast text-sm text-text-secondary">
-                <Icon name="RefreshCw" size={14} />
-                Replace
-                <input type="file" accept={ALLOWED_IMAGE_TYPES.join(',')} onChange={handleChange} className="hidden" />
-              </label>
-              <Button variant="secondary" size="sm" iconName="Trash2" onClick={onRemove}>Remove</Button>
-            </div>
-          </div>
-        ) : (
-          <label className="cursor-pointer flex flex-col items-center justify-center w-full max-w-xs h-28 border-2 border-dashed border-border rounded-spa hover:border-primary/50 hover:bg-primary/5 spa-transition-fast text-center">
-            <Icon name="Upload" size={20} className="text-text-tertiary mb-1.5" />
-            <span className="font-body text-sm text-text-secondary px-2">Click to upload</span>
-            <input type="file" accept={ALLOWED_IMAGE_TYPES.join(',')} onChange={handleChange} className="hidden" />
-          </label>
-        )}
-        {hint && <p className="font-caption text-xs text-text-tertiary mt-1.5">{hint}</p>}
-        {uploading && (
-          <div className="flex items-center gap-2 text-xs text-text-secondary mt-1.5">
-            <div className="animate-spin w-3.5 h-3.5 border-2 border-primary border-t-transparent rounded-full" />
-            Uploading...
-          </div>
-        )}
+    <SettingsRow title={label} help={uploading ? 'Uploading…' : hint}>
+      <div className="flex items-center gap-2">
+        <span className="flex size-12 items-center justify-center overflow-hidden rounded-lg bg-background-secondary-default">
+          {preview ? <img src={preview} alt={`${label} preview`} className="size-full object-cover" /> : <Icon name="Image" size={20} className="text-text-tertiary" />}
+        </span>
+        <label className="cursor-pointer rounded-2lg border border-border-button-default px-3 py-1.5 text-body-medium text-text-primary hover:bg-background-secondary-default focus-within:ring-2 focus-within:ring-border-button-active">
+          {preview ? 'Replace' : 'Upload'}
+          {picker}
+        </label>
+        {preview && <Button variant="ghost" size="sm" iconOnly iconName="Trash2" aria-label={`Remove ${label}`} onClick={onRemove} />}
       </div>
-    </div>
+    </SettingsRow>
   );
 };
 
@@ -121,6 +101,7 @@ const ProviderProfilePanel = () => {
   const org = useOrg();
   const { refreshOrg } = org;
   const [saving, setSaving] = useState(null);
+  const [openList, setOpenList] = useState(null);
   const [error, setError] = useState(null);
 
   const [about, setAbout] = useState(org.org?.settings?.about ?? '');
@@ -214,76 +195,49 @@ const ProviderProfilePanel = () => {
   };
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h3 className="font-heading font-heading-semibold text-lg text-text-primary">Business Profile</h3>
-        <p className="font-body text-sm text-text-secondary">
-          About, amenities, and branding for the profile-page-style customer booking layout.
-        </p>
-      </div>
+    <div className="space-y-4">
+      {error && <SettingsError onDismiss={() => setError(null)}>{error}</SettingsError>}
 
-      {error && (
-        <div className="flex items-center gap-2 p-3 bg-error/10 border border-error/20 rounded-spa text-error text-sm">
-          <Icon name="AlertCircle" size={16} />
-          <span>{error}</span>
-          <Button variant="ghost" size="xs" iconOnly iconName="X" aria-label="Dismiss" onClick={() => setError(null)} className="ml-auto" />
+      <SettingsCard title="Branding">
+        <BrandingImageField label="Logo" hint="PNG, JPG, WebP or GIF. Max 5MB." preview={logoPreview}
+          onFileSelected={handleLogoSelected} onRemove={handleRemoveLogo} uploading={saving === 'branding' && !!logoFile} />
+        <BrandingImageField label="Hero image" hint="Banner on the booking page. Max 5MB." preview={heroPreview}
+          onFileSelected={handleHeroSelected} onRemove={handleRemoveHero} uploading={saving === 'branding' && !!heroFile} />
+        <div className="flex justify-end p-3">
+          <Button size="sm" loading={saving === 'branding'} onClick={saveBranding}>Save branding</Button>
         </div>
-      )}
+      </SettingsCard>
 
-      <div className="space-y-4 p-4 border border-border rounded-spa">
-        <span className="font-body font-body-medium text-sm text-text-primary">Branding</span>
-        <BrandingImageField
-          label="Logo"
-          hint="PNG, JPG, WebP or GIF. Max 5MB."
-          preview={logoPreview}
-          onFileSelected={handleLogoSelected}
-          onRemove={handleRemoveLogo}
-          uploading={saving === 'branding' && !!logoFile}
-        />
-        <BrandingImageField
-          label="Hero Image"
-          hint="Shown as the banner on the booking page. PNG, JPG, WebP or GIF. Max 5MB."
-          preview={heroPreview}
-          onFileSelected={handleHeroSelected}
-          onRemove={handleRemoveHero}
-          uploading={saving === 'branding' && !!heroFile}
-        />
-        <Button variant="outline" size="sm" loading={saving === 'branding'} onClick={saveBranding}>
-          Save Branding
-        </Button>
-      </div>
-
-      <div className="space-y-2 p-4 border border-border rounded-spa">
-        <label className="font-body font-body-medium text-sm text-text-primary">About</label>
-        <Textarea value={about} onChange={(v) => setAbout(v)} rows={4} placeholder="A short description shown on the Overview tab of the booking page." />
-        <Button variant="outline" size="sm" loading={saving === 'about'} onClick={() => saveSetting('about', about)}>
-          Save About
-        </Button>
-      </div>
-
-      {LIST_FIELDS.map((field) => (
-        <div key={field.key} className="p-4 border border-border rounded-spa">
-          <ListFieldEditor
-            label={field.label}
-            placeholder={field.placeholder || `e.g. ${examples.extra}`}
-            items={settingsLists[field.key]}
-            onChange={(next) => saveSetting(field.key, next)}
-          />
+      <section className="flex flex-col gap-1.5">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="text-body-medium text-text-primary">About</h3>
+          <Button variant="secondary" size="xs" loading={saving === 'about'} onClick={() => saveSetting('about', about)}>Save about</Button>
         </div>
-      ))}
+        <Textarea aria-label="About" value={about} onChange={(v) => setAbout(v)} rows={4} placeholder="A short description shown on the Overview tab of the booking page." />
+      </section>
 
-      <div className="space-y-2 p-4 border border-border rounded-spa">
-        <label className="font-body font-body-medium text-sm text-text-primary">Cancellation Policy</label>
-        <Textarea value={cancellationPolicy} onChange={(v) => setCancellationPolicy(v)} rows={4} placeholder="Shown on the Policies tab of the booking page." />
-        <Button
-          variant="outline"
-          size="sm"
-          loading={saving === 'cancellation_policy'}
-          onClick={() => saveSetting('cancellation_policy', cancellationPolicy)}
-        >
-          Save Policy
-        </Button>
-      </div>
+      <SettingsCard title="Lists">
+        {LIST_FIELDS.map((field) => (
+          <div key={field.key}>
+            <SettingsRow title={field.label} help={settingsLists[field.key].join(' · ') || 'Nothing added yet'}>
+              <Button variant="secondary" size="sm" aria-expanded={openList === field.key} onClick={() => setOpenList(openList === field.key ? null : field.key)}>{openList === field.key ? 'Done' : 'Edit'}</Button>
+            </SettingsRow>
+            {openList === field.key && (
+              <div className="px-4 pb-4">
+                <ListFieldEditor label={field.label} placeholder={field.placeholder || `e.g. ${examples.extra}`} items={settingsLists[field.key]} onChange={(next) => saveSetting(field.key, next)} />
+              </div>
+            )}
+          </div>
+        ))}
+      </SettingsCard>
+
+      <section className="flex flex-col gap-1.5">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="text-body-medium text-text-primary">Cancellation policy</h3>
+          <Button variant="secondary" size="xs" loading={saving === 'cancellation_policy'} onClick={() => saveSetting('cancellation_policy', cancellationPolicy)}>Save policy</Button>
+        </div>
+        <Textarea aria-label="Cancellation policy" value={cancellationPolicy} onChange={(v) => setCancellationPolicy(v)} rows={4} placeholder="Shown on the Policies tab of the booking page." />
+      </section>
     </div>
   );
 };

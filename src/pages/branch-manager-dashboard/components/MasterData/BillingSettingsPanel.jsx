@@ -127,35 +127,39 @@ const BillingSettingsPanel = ({ readOnly = false }) => {
     !form.taxMode && 'tax mode',
   ].filter(Boolean);
   const dirty = JSON.stringify(form) !== JSON.stringify(original);
-  const SectionHead = ({ children }) => (
-    <h3 className="text-caption-2-regular font-body font-body-medium uppercase tracking-wider text-text-secondary">{children}</h3>
+  const card = 'rounded-2xl border border-border-button-default';
+  // A plain function, not a component: a component declared here would remount its inputs on every keystroke.
+  const section = (title, help, children) => (
+    <section className="@container p-4">
+      <div className="grid gap-3 @xl:grid-cols-[170px_minmax(0,1fr)] @xl:gap-6">
+        <div><h3 className="text-body-medium text-text-primary">{title}</h3><p className="text-caption-1-medium text-text-secondary">{help}</p></div>
+        <div className="space-y-3 min-w-0">{children}</div>
+      </div>
+    </section>
   );
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] gap-6 items-start">
-      <div className="bg-surface border border-border rounded-spa-lg p-5 sm:p-[22px] space-y-5 min-w-0">
-        <InlineError message={error} />
-        {savedMsg && !error && (
-          <div role="status" className="flex items-center gap-2 px-3 py-2 rounded-spa bg-success/10 border border-success/20 text-success text-body-2-regular">
-            <Icon name="CheckCircle" size={14} />
-            <span>{savedMsg}</span>
-          </div>
-        )}
+    <div className="space-y-3">
+      <InlineError message={error} />
+      {savedMsg && !error && (
+        <div role="status" className="flex items-center gap-2 px-3 py-2 rounded-spa bg-success/10 border border-success/20 text-success text-body-2-regular">
+          <Icon name="CheckCircle" size={14} />
+          <span>{savedMsg}</span>
+        </div>
+      )}
 
-        <SwitchRow
-          id="billing-enabled"
-          label="Enable billing (tax invoices)"
-          description="Off by default. Turn it on once the details below are complete. Staff cannot print an invoice before then."
-          checked={!!form.billingEnabled}
-          disabled={readOnly}
-          onChange={(v) => setForm((f) => ({ ...f, billingEnabled: v }))}
-        />
+      <SwitchRow
+        id="billing-enabled"
+        label="Enable billing (tax invoices)"
+        description={!form.billingEnabled && missing.length > 0 ? `To turn billing on, fill in: ${missing.join(', ')}` : form.billingEnabled ? 'Staff can print invoices.' : 'Off by default. Staff cannot print an invoice until it is on.'}
+        checked={!!form.billingEnabled}
+        disabled={readOnly}
+        onChange={(v) => setForm((f) => ({ ...f, billingEnabled: v }))}
+      />
 
-        {!form.billingEnabled && missing.length > 0 && (
-          <p className="-mt-2 text-xs text-text-secondary">To turn billing on, fill in: {missing.join(', ')}</p>
-        )}
-
-        <SectionHead>Company</SectionHead>
+      <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_260px]">
+        <div className={`${card} divide-y divide-separator-border min-w-0`}>
+          {section('Company', 'Printed on every invoice.', <>
         <Field id="billing-legal" label="Legal name" hint="May differ from the display name. Appears on every invoice.">
           <TextInput id="billing-legal" value={form.legalName} disabled={readOnly} onChange={set('legalName')} placeholder={original.orgName ? `e.g. ${original.orgName} Pvt. Ltd.` : 'e.g. Your Business Pvt. Ltd.'} />
         </Field>
@@ -178,7 +182,8 @@ const BillingSettingsPanel = ({ readOnly = false }) => {
           <Field id="billing-email" label="Email"><TextInput id="billing-email" type="email" value={form.email} disabled={readOnly} onChange={set('email')} /></Field>
         </div>
 
-        <SectionHead>Tax</SectionHead>
+          </>)}
+          {section('Tax', 'Choose a tax mode before invoices can be issued.', <>
         <Field
           label="Tax mode"
           hint="No default: invoices cannot be issued until this is chosen. Options: prices include VAT (shown separately, total unchanged) or no VAT."
@@ -197,27 +202,31 @@ const BillingSettingsPanel = ({ readOnly = false }) => {
             <TextInput id="billing-prefix" value={form.invoicePrefix} disabled={readOnly} onChange={set('invoicePrefix')} placeholder="Defaults to the fiscal year" />
           </Field>
         </div>
+          </>)}
+          {section('Footer', 'Optional line at the bottom.', (
         <Field id="billing-footer" label={<>Footer text <span className="text-text-tertiary font-normal">(optional)</span></>}>
           <TextInput id="billing-footer" value={form.footerText} disabled={readOnly} onChange={set('footerText')} placeholder="e.g. Thank you for visiting. See you again soon!" />
         </Field>
 
-        {!readOnly && (
-          <div className="flex justify-end gap-2 pt-1">
-            <Button variant="ghost" size="sm" disabled={!dirty || saving} onClick={() => { setForm(original); setError(null); setSavedMsg(null); }}>Cancel</Button>
-            <Button variant="primary" size="sm" onClick={handleSaveClick} loading={saving}>Save billing</Button>
-          </div>
-        )}
-      </div>
+          ))}
 
-      <div className="space-y-5 min-w-0">
-        <div>
-          <div className="bg-surface border border-border rounded-spa-lg p-4 text-caption-1-regular leading-relaxed text-text-secondary" aria-label="Invoice header preview">
+          {!readOnly && (
+            <div className="flex justify-end gap-2 p-3">
+              <Button variant="ghost" size="sm" disabled={!dirty || saving} onClick={() => { setForm(original); setError(null); setSavedMsg(null); }}>Cancel</Button>
+              <Button variant="primary" size="sm" onClick={handleSaveClick} loading={saving}>Save billing</Button>
+            </div>
+          )}
+        </div>
+
+        <aside className={`${card} p-3 xl:sticky xl:top-0`} aria-label="Invoice header preview">
+          <p className="border-b border-separator-border pb-2 text-caption-1-medium text-text-secondary">Invoice header preview</p>
+          <div className="pt-3 text-center text-caption-1-regular leading-relaxed text-text-secondary break-words">
             <div className="text-sm font-body-semibold text-text-primary">{form.legalName || original.orgName || '[Legal name]'}</div>
             <div>{form.address || '[Registered address]'}</div>
             <div>{form.phone || '[Phone]'} · {form.email || '[Email]'}</div>
             <div className={panError ? 'text-error' : ''}>PAN: {form.pan || '[PAN]'}</div>
           </div>
-        </div>
+        </aside>
       </div>
 
       {confirmTaxModeChange && (

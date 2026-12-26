@@ -46,6 +46,7 @@ const PlatformLogin = lazy(() => import("pages/platform/PlatformLogin"));
 const PlatformDashboard = lazy(() => import("pages/platform/PlatformDashboard"));
 const PlatformOrgDetail = lazy(() => import("pages/platform/PlatformOrgDetail"));
 const PlatformNotices = lazy(() => import("pages/platform/PlatformNotices"));
+const PlatformChats = lazy(() => import("pages/platform/PlatformChats"));
 
 // Wrapper component that provides tenant context
 const TenantWrapper = ({ children }) => (
@@ -91,6 +92,12 @@ const UnifiedDashboard = () => {
   );
 };
 
+const MetaCallback = () => {
+  const { search } = useLocation();
+  const slug = sessionStorage.getItem('meta_org');
+  return <Navigate to={slug ? `/${slug}/messages${search}` : '/login'} replace />;
+};
+
 const AppRoutes = () => {
   const location = useLocation();
   return (
@@ -126,8 +133,12 @@ const AppRoutes = () => {
           </ProtectedRoute>
         } />
 
+        {/* Where Meta returns after its sign-in (one fixed address is registered on the app). */}
+        <Route path="/meta-callback" element={<MetaCallback />} />
+
         <Route path="/:orgSlug/messages" element={
           <ProtectedRoute allowedRoles={['staff', 'manager', 'admin', 'admin_viewer']}>
+            <ScreenReadyProbe screen="customer_messages" />
             <MessagesPage />
           </ProtectedRoute>
         } />
@@ -172,7 +183,7 @@ const AppRoutes = () => {
             manages branches org-wide, unlike per-branch staff/service writes). */}
         <Route path="/:orgSlug/locations/new" element={
           <ProtectedRoute allowedRoles={['admin']}>
-            <LocationDetailPage />
+            <NewLocationRedirect />
           </ProtectedRoute>
         } />
         <Route path="/:orgSlug/locations/:branchId" element={
@@ -186,7 +197,7 @@ const AppRoutes = () => {
             (/services/new) = create. */}
         <Route path="/:orgSlug/services/new" element={
           <ProtectedRoute area="settings" allowedRoles={['manager', 'admin']}>
-            <ServiceDetailPage />
+            <NewServiceRedirect />
           </ProtectedRoute>
         } />
         <Route path="/:orgSlug/services/:serviceId" element={
@@ -226,6 +237,11 @@ const AppRoutes = () => {
             <Route path="/platform/notices" element={
               <PlatformAuthProvider>
                 <ProtectedPlatformRoute><PlatformNotices /></ProtectedPlatformRoute>
+              </PlatformAuthProvider>
+            } />
+            <Route path="/platform/chats" element={
+              <PlatformAuthProvider>
+                <ProtectedPlatformRoute><PlatformChats /></ProtectedPlatformRoute>
               </PlatformAuthProvider>
             } />
             <Route path="/platform/dashboard/:orgId" element={
@@ -317,6 +333,11 @@ const LegacyBookingRedirect = () => {
   // Redirect to org-scoped booking details
   return <Navigate to={`/${orgSlug}/bookings/${bookingId}`} replace />;
 };
+
+// Add location is a drawer over the Locations list now; this keeps old links working.
+const NewLocationRedirect = () => <Navigate to={`/${useParams().orgSlug}/dashboard?view=locations&add=1`} replace />;
+
+const NewServiceRedirect = () => <Navigate to={`/${useParams().orgSlug}/dashboard?view=services&add=1`} replace />;
 
 const Routes = () => (
   <BrowserRouter>

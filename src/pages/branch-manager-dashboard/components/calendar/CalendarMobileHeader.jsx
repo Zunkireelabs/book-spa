@@ -48,8 +48,8 @@ const PhoneTitle = ({ dateStr, viewMode }) => {
   if (viewMode === 'day') {
     return (
       <span className="flex flex-col leading-tight whitespace-nowrap">
-        <span className="text-caption-1-regular text-text-tertiary">{d.toLocaleDateString('en-GB', { weekday: 'long' })}</span>
-        <span>{d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}</span>
+        <span className="text-[11px] font-medium uppercase tracking-wide text-text-tertiary">{d.toLocaleDateString('en-GB', { weekday: 'short' })}</span>
+        <span>{d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}{d.getFullYear() !== new Date().getFullYear() ? ` ${d.getFullYear()}` : ''}</span>
       </span>
     );
   }
@@ -105,7 +105,7 @@ const CalendarMobileHeader = ({
         style={{ touchAction: 'none' }} /* header never scrolls; 'none' keeps every pointermove (pan-y got a pointercancel in headless touch) */
         aria-haspopup="dialog"
         aria-label={`${formatRangeTitle(currentDate, viewMode, { withYear: false })}, choose date`}
-        className="flex-1 min-w-0 h-11 flex items-center gap-1 px-1 text-left text-headline-medium text-text-primary"
+        className="flex-1 min-w-0 h-11 flex items-center gap-1 px-1 text-left text-[15px] font-semibold text-text-primary"
       >
         <PhoneTitle dateStr={currentDate} viewMode={viewMode} />
         <Icon name="ChevronDown" size={14} className="text-text-secondary shrink-0" />

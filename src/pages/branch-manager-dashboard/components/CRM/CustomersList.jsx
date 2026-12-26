@@ -57,9 +57,9 @@ const npr = (n) => `NPR ${Number(n || 0).toLocaleString('en-IN')}`;
 const csvEscape = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
 const isTyping = (t) => t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
 
-const WIDTHS = { name: '', next: 'hidden sm:table-cell', last: 'hidden md:table-cell', visits: 'hidden md:table-cell', spent: 'hidden lg:table-cell', balance: 'hidden sm:table-cell' };
+const WIDTHS = { name: '', next: 'hidden sm:table-cell max-sm:table-cell', last: 'hidden md:table-cell max-sm:table-cell', visits: 'hidden md:table-cell max-sm:table-cell', spent: 'hidden lg:table-cell max-sm:table-cell', balance: 'hidden sm:table-cell max-sm:table-cell' };
 // A plain function (not a component): react-aria needs TableColumn as a direct child of TableHeader.
-const STICKY_TH = 'sticky top-[calc(var(--cust-top)+var(--cust-block)-6px)] z-5';
+const STICKY_TH = 'sticky top-[calc(var(--cust-top)+var(--cust-block)-6px)] z-5 max-sm:relative max-sm:top-auto'; // phone: the table scrolls sideways (BoardUI), so its header is not sticky
 const sortHeader = ({ id, label, sort, dir, onSort, right, stuck }) => (
   <TableColumn key={id} id={id} isRowHeader={id === 'name'} aria-sort={sort === id ? (dir === 'asc' ? 'ascending' : 'descending') : 'none'}
     className={`${STICKY_TH} ${WIDTHS[id] || ''} ${stuck ? 'shadow-[0_8px_8px_-8px_rgba(14,13,12,.14)]' : ''} ${right ? 'text-end' : ''} ${sort === id ? 'text-text-primary' : ''}`}>
@@ -216,7 +216,8 @@ const CustomersList = ({ branchId, readOnly: overallReadOnly = false, onShowDupl
     return () => clearTimeout(t);
   }, [searchText]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setSearchText(query); }, [query]);
-  useEffect(() => { searchRef.current?.focus({ preventScroll: true }); }, [loading]);
+  // Desktop only: on a touch screen focusing the box raises the keyboard the moment the list opens.
+  useEffect(() => { if (window.matchMedia?.('(pointer: fine)').matches) searchRef.current?.focus({ preventScroll: true }); }, [loading]);
   useEffect(() => {
     const onKey = (e) => {
       if (e.key === '/' && !isTyping(e.target) && !e.metaKey && !e.ctrlKey && !e.altKey) { e.preventDefault(); searchRef.current?.focus(); }
@@ -443,9 +444,9 @@ const CustomersList = ({ branchId, readOnly: overallReadOnly = false, onShowDupl
       <FilterChip label="Last visit" value={filters.last} options={LAST_VISIT_OPTIONS} onChange={setFilter('last')} selectedLabel={LAST_VISIT_OPTIONS.find((o) => o.id === filters.last)?.label} />
     </>
   );
-  const toolbar = isSm ? <div className="flex items-center gap-2 p-3 flex-wrap border border-border border-b-0 rounded-t-2xl bg-white"><ListTotal count={pageData ? filteredCount : null} noun="customers" /><div className="flex flex-wrap items-center gap-2.5 sm:ml-auto">{chips}{sortMenu}{searchBox}{columnsMenu}</div></div> : <div className="py-2.5">{searchBox}</div>;
+  const toolbar = isSm ? <div className="flex items-center gap-2 p-3 flex-wrap border border-border border-b-0 rounded-t-2xl bg-white"><ListTotal count={pageData ? filteredCount : null} noun="customers" /><div className="flex flex-wrap items-center gap-2.5 sm:ml-auto">{chips}{sortMenu}{searchBox}{columnsMenu}</div></div> : <div className="px-3 pt-3 pb-1 border border-border border-b-0 rounded-t-2xl bg-white"><ListTotal count={pageData ? filteredCount : null} noun="customers" /></div>;
   // Below sm only the tabs + search stick; the chips / sort / columns scroll with the page so the pinned block stays compact.
-  const chipsRow = isSm ? null : <ScrollRow className="pb-3">{chips}{sortMenu}{columnsMenu}</ScrollRow>;
+  const chipsRow = isSm ? null : <ScrollRow className="pb-2 px-3" wrapperClassName="border-x border-border" search={searchBox}>{chips}{sortMenu}{columnsMenu}</ScrollRow>;
 
   const th = { sort, dir, onSort, stuck };
   let body;
@@ -477,7 +478,7 @@ const CustomersList = ({ branchId, readOnly: overallReadOnly = false, onShowDupl
               </div>
             </div>
           </TableCell>
-          <TableCell className="hidden sm:table-cell">
+          <TableCell className="hidden sm:table-cell max-sm:table-cell">
             {next ? (
               <>
                 <div className="">{relativeDayLabel(next.date, today)}</div>
@@ -485,7 +486,7 @@ const CustomersList = ({ branchId, readOnly: overallReadOnly = false, onShowDupl
               </>
             ) : <span className=" text-text-tertiary">No upcoming booking</span>}
           </TableCell>
-          <TableCell className="hidden md:table-cell">
+          <TableCell className="hidden md:table-cell max-sm:table-cell">
             {c.lastVisit ? (
               <>
                 <div className="">
@@ -496,10 +497,10 @@ const CustomersList = ({ branchId, readOnly: overallReadOnly = false, onShowDupl
               </>
             ) : <span className=" text-text-tertiary">No visits yet</span>}
           </TableCell>
-          {columns.visits && <TableCell className="text-end tabular-nums hidden md:table-cell">{c.completedVisits}</TableCell>}
-          {showSpent && <TableCell className="text-end tabular-nums whitespace-nowrap hidden lg:table-cell">{c.spent > 0 ? npr(c.spent) : <span className="text-text-tertiary">—</span>}</TableCell>}
+          {columns.visits && <TableCell className="text-end tabular-nums hidden md:table-cell max-sm:table-cell">{c.completedVisits}</TableCell>}
+          {showSpent && <TableCell className="text-end tabular-nums whitespace-nowrap hidden lg:table-cell max-sm:table-cell">{c.spent > 0 ? npr(c.spent) : <span className="text-text-tertiary">—</span>}</TableCell>}
           {columns.balance && (
-            <TableCell className="text-end tabular-nums whitespace-nowrap hidden sm:table-cell">
+            <TableCell className="text-end tabular-nums whitespace-nowrap hidden sm:table-cell max-sm:table-cell">
               {c.balance > 0 ? (
                 <span className="inline-flex items-center gap-[7px] text-text-primary tabular-nums"><i className="w-1.5 h-1.5 rounded-full bg-[#F59E0B]" />{npr(c.balance)}</span>
               ) : <span className="text-text-tertiary">—</span>}
@@ -527,11 +528,11 @@ const CustomersList = ({ branchId, readOnly: overallReadOnly = false, onShowDupl
         {toolbar}
       </div>
       {chipsRow}
-      <div className="sm:border-x sm:border-border">
+      <div className="border-x border-border">
         {error && <ErrorBlock error={error} onRetry={load} />}
         {error && !hasLoadedRef.current ? null : (
           <><BulkBar sel={sel} tableRef={tableRef} name="customers" />
-          <Table ref={tableRef} {...sel.props} aria-label="Customers" size="sm" containerClassName="overflow-visible">
+          <Table ref={tableRef} {...sel.props} aria-label="Customers" size="sm" containerClassName="overflow-visible max-sm:overflow-x-auto" className="max-sm:min-w-[820px]">
             <TableHeader>
               {selectColumn(STICKY_TH)}
               {sortHeader({ id: 'name', label: 'Customer', ...th })}
