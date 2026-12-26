@@ -23,17 +23,23 @@ export const DeltaChip = ({ delta }) => (delta
   ? <span className={`inline-block rounded-full px-1.5 text-caption-1-medium ${TONE[delta.tone]}`}>{delta.text}</span>
   : null);
 
-// tile: { key, label, value, prevText, delta, lead }. `prevText` is the previous value already formatted ("vs 4,30,600").
+// The one number card on every report, the same card as the Customers strip (listKit LifecycleStrip): colour chip, label, big figure, small print, 150px.
+// tile: { key, label, value, prevText, delta, lead, color, sub }. `prevText` = the small print ("vs 4,30,600"), `sub` = the white pill beside the figure.
 export const Tile = ({ tile }) => (
-  // BoardUI KPI card, the same tile as the Customers strip: soft grey, label, big figure, small print.
-  <div className={`rounded-2xl bg-background-secondary-default p-4 ${tile.lead ? 'shadow-[inset_0_0_0_1.5px_var(--color-primary)]' : ''}`}>
-    <div className="text-body-2-medium text-text-secondary">{tile.label}</div>
-    <div className="font-data tabular-nums text-title-1-semibold text-text-primary mt-1">{tile.value}</div>
-    <div className="text-caption-1-regular text-text-tertiary flex flex-wrap items-center gap-x-1.5 min-h-[18px] mt-1">
-      {tile.delta ? <DeltaChip delta={tile.delta} /> : null}
-      {tile.prevText ? <span>{tile.prevText}</span> : null}
+  <div className="min-h-[150px] min-w-0 rounded-2xl bg-background-secondary-default p-4" data-report-tile={tile.key}>
+    <span className="flex size-8 items-center justify-center rounded-lg bg-white"><i className="size-3 rounded-[3px]" style={{ background: tile.color || (tile.lead ? 'var(--color-primary)' : 'var(--color-text-tertiary)') }} /></span>
+    <div className="mt-3 text-body-2-medium text-text-secondary">{tile.label}</div>
+    <div className="mt-0.5 flex flex-wrap items-center gap-x-2">
+      <b className="text-title-1-semibold tabular-nums text-text-primary">{tile.value}</b>
+      <DeltaChip delta={tile.delta} />
+      {tile.sub && <span className="rounded-md bg-white px-1.5 py-0.5 text-caption-1-medium tabular-nums text-text-secondary">{tile.sub}</span>}
     </div>
+    <div className="mt-1 min-h-[16px] text-caption-2-regular text-text-tertiary">{tile.prevText}</div>
   </div>
+);
+
+export const TileGrid = ({ tiles }) => (
+  <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">{tiles.map((t) => <Tile key={t.key} tile={t} />)}</div>
 );
 
 // One control reading "Last 30 days · vs previous 30" (the mockup's pick). Custom range adds two date inputs beside it.
@@ -45,7 +51,7 @@ export const PeriodPicker = ({ periodId, range, onPeriod, onCustom }) => {
   const dateCls = 'h-9 px-2 rounded-spa border border-border bg-surface text-xs text-text-primary';
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <div className="w-fit max-w-full"><CustomSelect size="sm" compact value={periodId} onChange={onPeriod} options={options} /></div>
+      <div className="w-fit max-w-full"><CustomSelect compact value={periodId} onChange={onPeriod} options={options} /></div>
       {periodId === 'custom' && (
         <>
           <input type="date" aria-label="From" value={range.from} max={range.to} onChange={(e) => e.target.value && onCustom({ from: e.target.value, to: range.to })} className={dateCls} />
@@ -150,11 +156,7 @@ const ReportFrame = ({
         </div>
       </div>
 
-      {tiles.length > 0 && (
-        <div className={`grid grid-cols-2 md:grid-cols-3 gap-2.5 ${tiles.length === 5 ? 'xl:grid-cols-5' : 'xl:grid-cols-6'}`}>
-          {tiles.map((t) => <Tile key={t.key} tile={t} />)}
-        </div>
-      )}
+      {tiles.length > 0 && <TileGrid tiles={tiles} />}
 
       {previousNote && <p className="-mt-2 text-xs text-text-tertiary">{previousNote}</p>}
 

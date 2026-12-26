@@ -49,7 +49,7 @@ const PrepaidRow = ({ icon, title, sub, value, valueSub, onClick }) => (
   </button>
 );
 
-// Customer side panel (460px) over the list. `customer` is the directory row; the per-customer detail loads when it opens.
+// Customer side panel over the list. `customer` is the directory row; the per-customer detail loads when it opens.
 // readOnly (Overall / admin_viewer): no booking or collect actions; prepaid records still open their detail panels (which apply
 // their own read-only rules).
 const CustomerPanel = ({ customer, today, readOnly, branchId, isAdmin, onClose, onNewBooking, onOpenProfile, onChanged }) => {
@@ -228,9 +228,9 @@ const CustomerPanel = ({ customer, today, readOnly, branchId, isAdmin, onClose, 
         )}
       </Drawer>
 
-      {prepaid?.kind === 'membership' && <MembershipDetailPanel width="460px" membershipId={prepaid.id} isAdmin={isAdmin} readOnly={readOnly} branchId={branchId} onClose={() => setPrepaid(null)} onChanged={refresh} />}
-      {prepaid?.kind === 'package' && <PackageDetailPanel width="460px" packageId={prepaid.id} readOnly={readOnly} onClose={() => setPrepaid(null)} onChanged={refresh} />}
-      {prepaid?.kind === 'voucher' && <VoucherDetailPanel width="460px" voucherId={prepaid.id} readOnly={readOnly} onClose={() => setPrepaid(null)} onChanged={refresh} />}
+      {prepaid?.kind === 'membership' && <MembershipDetailPanel membershipId={prepaid.id} isAdmin={isAdmin} readOnly={readOnly} branchId={branchId} onClose={() => setPrepaid(null)} onChanged={refresh} />}
+      {prepaid?.kind === 'package' && <PackageDetailPanel packageId={prepaid.id} readOnly={readOnly} onClose={() => setPrepaid(null)} onChanged={refresh} />}
+      {prepaid?.kind === 'voucher' && <VoucherDetailPanel voucherId={prepaid.id} readOnly={readOnly} onClose={() => setPrepaid(null)} onChanged={refresh} />}
     </>
   );
 };

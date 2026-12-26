@@ -118,44 +118,33 @@ const ReportsLayout = ({ view, renderReport }) => {
   // What customers still owe right now, from the same call as Business health (no new query). Null until it has loaded.
   const owed = health.data?.current?.owed || null;
 
-  const StartHere = ({ r }) => {
+  // One card for the whole page, the same KPI card as the Customers / Sales strips: icon chip, label, big figure, small print, one height.
+  const reportCard = (r, corner) => {
     const isHealth = r.id === 'business-health';
+    const figure = isHealth && healthNumbers ? { value: healthNumbers.t.sales.value, delta: healthNumbers.t.sales.delta, line: 'Sales (earned)' }
+      : r.id === 'money-owed' && owed ? { value: num(owed.amount), line: `${owed.count} booking${owed.count === 1 ? '' : 's'} · Completed, not fully paid` }
+      : null;
     return (
-      <div role="button" tabIndex={0} onClick={() => go(r.view)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(r.view); } }}
-        className="bg-background-secondary-default rounded-2xl p-4 min-h-[148px] flex flex-col gap-1.5 cursor-pointer hover:bg-background-secondary-hover focus:outline-hidden focus-visible:ring-2 focus-visible:ring-border-focus-ring">
-        {/* Same header as the report cards below, same 148px minimum: every card on this page is one size. */}
-        <div className="flex items-center gap-2 text-body-medium text-text-primary">
-          <span className="size-8 rounded-lg bg-white text-text-secondary flex items-center justify-center shrink-0"><Icon name={r.icon} size={16} /></span>
-          <span className="truncate">{L(r.title)}</span>
-          <Icon name="ChevronRight" size={14} className="ml-auto text-text-tertiary" />
+      <div key={r.id} role="button" tabIndex={0} data-report-card={r.id} onClick={() => go(r.view)}
+        onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); go(r.view); } }}
+        className="flex min-h-[150px] min-w-0 flex-col rounded-2xl bg-background-secondary-default p-4 cursor-pointer spa-transition-fast hover:bg-background-secondary-hover focus:outline-hidden focus-visible:ring-2 focus-visible:ring-border-focus-ring">
+        <div className="flex h-8 items-center justify-between">
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-white text-text-secondary"><Icon name={r.icon} size={16} /></span>
+          {corner}
         </div>
-        {isHealth && healthNumbers ? (
+        <span className={`mt-3 truncate text-body-2-medium ${figure ? 'text-text-secondary' : 'text-text-primary'}`}>{L(r.title)}</span>
+        {figure ? (
           <>
-            {/* Value + caption on the left, the sparkline in the free space beside them, the four small stats on one tight row: all inside the 148px card. */}
-            <div className="flex items-center gap-3">
-              <div className="min-w-0 flex-1">
-                <div className="flex items-baseline gap-2"><span className="tabular-nums text-title-2-medium text-text-primary">NPR {healthNumbers.t.sales.value}</span><DeltaChip delta={healthNumbers.t.sales.delta} /></div>
-                <div className="text-caption-1-regular text-text-tertiary">Sales (earned)</div>
-              </div>
-              <Spark cur={healthNumbers.d.by_day?.current} prev={healthNumbers.d.by_day?.previous} className="h-[30px] w-[38%] shrink-0" />
-            </div>
-            <div className="grid grid-cols-4 gap-2 mt-auto pt-1.5 border-t border-separator-border">
-              {[['Bookings', 'bookings'], ['Avg ticket', 'avg_ticket'], ['Busy', 'busy'], ['Return', 'return_rate']].map(([label, k]) => (
-                <div key={k} className="text-caption-1-regular text-text-tertiary whitespace-nowrap leading-tight">{label}
-                  <b className="block font-data tabular-nums text-body-medium text-text-primary">{healthNumbers.t[k].value}</b>
-                </div>
-              ))}
-            </div>
-          </>
-        ) : r.id === 'money-owed' && owed ? (
-          <>
-            <div className="tabular-nums text-title-2-medium text-text-primary">NPR {num(owed.amount)}</div>
-            <div className="text-caption-1-regular text-text-tertiary">{owed.count} booking{owed.count === 1 ? '' : 's'} · Completed, not fully paid</div>
+            <span className="mt-0.5 flex items-center gap-2">
+              <b className="whitespace-nowrap text-title-1-semibold tabular-nums text-text-primary">NPR {figure.value}</b><DeltaChip delta={figure.delta} />
+              {isHealth && <Spark cur={healthNumbers.d.by_day?.current} prev={healthNumbers.d.by_day?.previous} className="ml-auto h-6 w-14 min-w-0" />}
+            </span>
+            <span className="mt-1 truncate text-caption-2-regular text-text-tertiary">{figure.line}</span>
           </>
         ) : (
-          <div className="text-caption-1-regular text-text-tertiary">
+          <span className="mt-1 line-clamp-3 text-caption-1-regular text-text-tertiary">
             {isHealth && health.loading ? 'Loading…' : isHealth && health.data && isEmptyPeriod(health.data) ? 'Nothing recorded for this period yet.' : L(r.subtitle)}
-          </div>
+          </span>
         )}
       </div>
     );
@@ -190,28 +179,14 @@ const ReportsLayout = ({ view, renderReport }) => {
               {startHere.length > 0 && (
                 <section className="mb-6">
                   <div className="mb-2 flex items-baseline gap-2"><b className="text-body-medium text-text-primary">Start here</b><span className="text-caption-1-regular text-text-tertiary">The reports owners open most</span></div>
-                  <div className="grid gap-3 md:grid-cols-3">{startHere.map((r) => <StartHere key={r.id} r={r} />)}</div>
+                  <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{startHere.map((r) => reportCard(r, <Icon name="ChevronRight" size={14} className="text-text-tertiary" />))}</div>
                 </section>
               )}
               {shown.map((g) => (
                 <section key={g.id} className="mb-6">
                   <div className="mb-2 flex items-baseline gap-2"><b className="text-body-medium text-text-primary">{g.label}</b><span className="text-caption-1-regular text-text-tertiary">{g.items.length} report{g.items.length > 1 ? 's' : ''}</span></div>
-                  <div className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-4">
-                    {g.items.map((r) => (
-                      <div key={r.id} role="button" tabIndex={0} onClick={() => go(r.view)}
-                        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(r.view); } }}
-                        className="bg-background-secondary-default rounded-2xl p-4 min-h-[148px] flex flex-col gap-1.5 cursor-pointer hover:bg-background-secondary-hover focus:outline-hidden focus-visible:ring-2 focus-visible:ring-border-focus-ring">
-                        <div className="flex items-center gap-2 text-body-medium text-text-primary">
-                          <span className="size-8 rounded-lg bg-white text-text-secondary flex items-center justify-center shrink-0"><Icon name={r.icon} size={16} /></span>
-                          <span className="truncate">{L(r.title)}</span>
-                          <Star on={favs.includes(r.id)} onToggle={() => toggleFav(r.id)} label={L(r.title)} className="ml-auto" />
-                        </div>
-                        <div className="text-caption-1-regular text-text-tertiary">{L(r.subtitle)}</div>
-                        {r.id === 'business-health' && healthNumbers && (
-                          <div className="mt-auto pt-1.5 flex items-baseline gap-1.5"><b className="font-data tabular-nums text-body-medium text-text-primary">NPR {healthNumbers.t.sales.value}</b><small className="text-caption-1-regular text-text-tertiary">sales</small></div>
-                        )}
-                      </div>
-                    ))}
+                  <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                    {g.items.map((r) => reportCard(r, <Star on={favs.includes(r.id)} onToggle={() => toggleFav(r.id)} label={L(r.title)} className="-mr-2" />))}
                   </div>
                 </section>
               ))}

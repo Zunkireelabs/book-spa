@@ -27,7 +27,6 @@ const nextMonthStart = (today) => {
   const [y, m] = today.slice(0, 7).split('-').map(Number);
   return m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, '0')}-01`;
 };
-const PANEL_W = '460px';
 
 // Products (V25): one header (title, lead sentence, Import / Export / Receive stock / New product) over four tabs: Products, Stock
 // history, Suppliers, Categories. One load (products, sizes, stock for every branch, costs for managers) feeds every tab. A product opens
@@ -137,7 +136,7 @@ const ProductsPage = ({ view, readOnly = false }) => {
             )}
 
             {openRow && !panel && (
-              <ProductDetailPanel key={openRow.id} width={PANEL_W} product={openRow} branches={branches} branchId={branchId} branchName={branchName} isOverall={isOverall}
+              <ProductDetailPanel key={openRow.id} product={openRow} branches={branches} branchId={branchId} branchName={branchName} isOverall={isOverall}
                 canManage={canManage} canCost={canCost} canSell={canSell} canSeeHistory={canSeeHistory} onClose={() => setOpen(null)}
                 onAction={(kind, o) => (kind === 'count' ? act('remove', { ...o, mode: 'count' }) : act(kind, o))}
                 onEdit={(product) => act('form', { product })}
@@ -147,33 +146,33 @@ const ProductsPage = ({ view, readOnly = false }) => {
             )}
 
             {panel?.kind === 'receive' && rows && (
-              <ReceivePanel width={PANEL_W} product={panel.product || null} variantId={panel.variantId} products={rows} branches={branches} branchId={branchId} branchName={branchName}
+              <ReceivePanel product={panel.product || null} variantId={panel.variantId} products={rows} branches={branches} branchId={branchId} branchName={branchName}
                 suppliers={suppliers} canCost={canCost} onClose={closePanel} onDone={done} />
             )}
             {panel?.kind === 'remove' && (
-              <RemovePanel width={PANEL_W} product={panel.product} variantId={panel.variantId} initialMode={panel.mode === 'count' ? 'count' : 'take'} branches={branches} branchId={branchId}
+              <RemovePanel product={panel.product} variantId={panel.variantId} initialMode={panel.mode === 'count' ? 'count' : 'take'} branches={branches} branchId={branchId}
                 branchName={branchName} canCost={canCost} onClose={closePanel} onDone={done} />
             )}
             {panel?.kind === 'move' && (
-              <MovePanel width={PANEL_W} product={panel.product} variantId={panel.variantId} from={panel.from} branches={branches} sendFromIds={sendFromIds} branchId={branchId} onClose={closePanel} onDone={done} />
+              <MovePanel product={panel.product} variantId={panel.variantId} from={panel.from} branches={branches} sendFromIds={sendFromIds} branchId={branchId} onClose={closePanel} onDone={done} />
             )}
             {panel?.kind === 'sell' && (
-              <SellPanel width={PANEL_W} product={panel.product} variantId={panel.variantId} branchId={branchId} branchName={branchName} onClose={closePanel} onDone={done} />
+              <SellPanel product={panel.product} variantId={panel.variantId} branchId={branchId} branchName={branchName} onClose={closePanel} onDone={done} />
             )}
             {panel?.kind === 'form' && catalog && (
-              <ProductFormPanel key={panel.product?.id || 'new'} width={PANEL_W} product={panel.product || null} branches={branches} suppliers={suppliers} branchId={branchId}
+              <ProductFormPanel key={panel.product?.id || 'new'} product={panel.product || null} branches={branches} suppliers={suppliers} branchId={branchId}
                 onClose={closePanel} onBack={panel.product && openRow ? closePanel : undefined}
                 onSaved={(id, created, name) => { setPanel(null); notify(created ? `${name} added` : 'Product saved'); if (created && id) setOpen(id); load(); }} />
             )}
             {panel?.kind === 'sales' && (
-              <ProductSalesPanel width={PANEL_W} product={panel.product} branchId={branchId} canRefund={canManage} onClose={closePanel} onBack={closePanel}
+              <ProductSalesPanel product={panel.product} branchId={branchId} canRefund={canManage} onClose={closePanel} onBack={closePanel}
                 onChanged={(msg) => { notify(msg); load(); }} />
             )}
             {panel?.kind === 'import' && catalog && (
-              <ImportPanel width={PANEL_W} branches={branches} branchId={branchId} onClose={closePanel} onDone={(msg) => done(msg)} />
+              <ImportPanel branches={branches} branchId={branchId} onClose={closePanel} onDone={(msg) => done(msg)} />
             )}
             {panel?.kind === 'supplier' && catalog && rows && (
-              <SupplierPanel width={PANEL_W} canManage={canManage} suppliers={suppliers}
+              <SupplierPanel canManage={canManage} suppliers={suppliers}
                 supplier={panel.supplierId ? (() => {
                   const s = catalog.suppliers.find((x) => x.id === panel.supplierId);
                   if (!s) return null;

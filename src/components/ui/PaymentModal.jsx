@@ -12,7 +12,7 @@ import { wordBranch } from '../../utils/industryTerms';
 import Button from './Button';
 import CustomSelect from './CustomSelect';
 import EditLineSheet from './EditLineSheet';
-import { methodIcon, AmountInput, MethodMenu, QrCard, QrPresent, MENU_CARD, menuLeft } from './SplitPayment';
+import { methodIcon, AmountInput, MethodMenu, METHOD_TRIGGER, methodMenuAt, QrCard, QrPresent, MENU_CARD, menuLeft } from './SplitPayment';
 import { CONTROL, CONTROL_ERROR } from './control';
 import { editCheckoutLine, fetchBookedPrices,
   fetchMembershipForBooking,
@@ -1258,7 +1258,7 @@ const PaymentModal = ({
 
   const openMenu = (idx) => {
     const el = methodBtnRefs.current[idx];
-    if (el) setMenu({ idx, rect: el.getBoundingClientRect(), bounds: el.closest('[role="dialog"]')?.getBoundingClientRect() });
+    if (el) setMenu({ idx, ...methodMenuAt(el) });
   };
   // Closing the menu without choosing drops a new row that still has no method.
   const closeMenu = () => {
@@ -1585,7 +1585,7 @@ const PaymentModal = ({
       onConfirm={confirmFromOverlay} confirmDisabled={qrSingle && !canSubmit} reason={qrSingle && !canSubmit && blockReason ? blockReason : ''} confirmRef={presentConfirmRef} />
   );
   const menuEl = menu && tenders[menu.idx] && createPortal(
-    <MethodMenu rect={menu.rect} bounds={menu.bounds} tree={PAYMENT_TREE}
+    <MethodMenu rect={menu.rect} up={menu.up} bounds={menu.bounds} tree={PAYMENT_TREE}
       usedValues={new Set(tenders.filter((x, xi) => xi !== menu.idx && x.paymentMode).map((x) => String(x.paymentMode)))}
       activeValue={tenders[menu.idx].paymentMode} onPick={chooseMethod} onClose={closeMenu} />,
     document.body
@@ -2148,10 +2148,10 @@ const PaymentModal = ({
                         </>
                       ) : (
                         <>
-                          <Button variant="secondary" size="sm" data-method-trigger aria-haspopup="listbox" aria-expanded={menu?.idx === i} aria-label={`Method for row ${i + 1}: ${t.paymentMode ? label : 'not chosen'}`}
+                          <Button variant="secondary" size="sm" data-method-trigger data-list={menu?.idx === i && !menu.up ? 'down' : undefined} aria-haspopup="listbox" aria-expanded={menu?.idx === i} aria-label={`Method for row ${i + 1}: ${t.paymentMode ? label : 'not chosen'}`}
                             ref={(el) => { methodBtnRefs.current[i] = el; }}
                             onClick={() => (menu?.idx === i ? closeMenu() : openMenu(i))}
-                            className="w-[168px] flex-none justify-start">
+                            className={`${METHOD_TRIGGER} w-[168px] flex-none`}>
                             <span className="text-text-secondary flex-none"><Icon name={t.paymentMode ? methodIcon(t.paymentMode) : 'CircleDollarSign'} size={15} strokeWidth={1.6} /></span>
                             <span className={`flex-1 min-w-0 truncate whitespace-nowrap ${t.paymentMode ? 'font-medium' : 'text-text-tertiary'}`}>{t.paymentMode ? label : 'Choose method'}</span>
                             <Icon name="ChevronDown" size={13} className="flex-none opacity-60" />

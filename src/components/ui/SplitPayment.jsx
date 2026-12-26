@@ -85,7 +85,16 @@ export const menuLeft = (rect, width, bounds) => {
   return Math.max(lo, Math.min(left, hi - width));
 };
 
-export const MethodMenu = ({ rect, bounds, tree, usedValues, activeValue, onPick, onClose }) => {
+// The method button: icon and name on the left, arrow at the right edge; open, its bottom edge joins the list (same look as the app's Select).
+export const METHOD_TRIGGER = '[&>span]:flex [&>span]:w-full [&>span]:min-w-0 [&>span]:items-center [&>span]:gap-2 data-[list=down]:rounded-b-none data-[list=down]:border-b-transparent';
+const LIST_H = 320; // px
+// Under the button; above it only when the list has no room below (the shared Select flips the same way).
+export const methodMenuAt = (el) => {
+  const rect = el.getBoundingClientRect();
+  return { rect, up: rect.bottom + LIST_H + 12 > window.innerHeight && rect.top > LIST_H + 12, bounds: el.closest('[role="dialog"]')?.getBoundingClientRect() };
+};
+
+export const MethodMenu = ({ rect, up = false, bounds, tree, usedValues, activeValue, onPick, onClose }) => {
   const ref = useRef(null);
   const groups = useMemo(() => tree.map((item) => (item.subMethods && item.subMethods.length
     ? { title: item.label, items: item.subMethods }
@@ -95,6 +104,7 @@ export const MethodMenu = ({ rect, bounds, tree, usedValues, activeValue, onPick
     const a = flat.findIndex((o) => !o.disabled && String(o.value) === String(activeValue));
     return a >= 0 ? a : flat.findIndex((o) => !o.disabled);
   });
+  const [touched, setTouched] = useState(false); // the grey row shows only once the mouse / arrow keys are on the list, as in the shared Select
   useEffect(() => {
     ref.current?.focus();
     const onDown = (e) => {
@@ -108,7 +118,7 @@ export const MethodMenu = ({ rect, bounds, tree, usedValues, activeValue, onPick
     if (!flat.some((o) => !o.disabled)) return;
     let i = hi;
     for (let n = 0; n < flat.length; n++) { i = (i + dir + flat.length) % flat.length; if (!flat[i].disabled) break; }
-    setHi(i);
+    setHi(i); setTouched(true);
     requestAnimationFrame(() => ref.current?.querySelector(`#mm-opt-${i}`)?.scrollIntoView({ block: 'nearest' }));
   };
   const onKeyDown = (e) => {
@@ -122,16 +132,15 @@ export const MethodMenu = ({ rect, bounds, tree, usedValues, activeValue, onPick
   };
   const width = Math.max(rect.width, 224);
   const left = menuLeft(rect, width, bounds);
-  const flipUp = rect.bottom + 330 > window.innerHeight && rect.top > 330;
   let idx = -1;
   return (
     <div ref={ref} role="listbox" tabIndex={-1} aria-label="Payment method" data-checkout-menu aria-activedescendant={hi >= 0 ? `mm-opt-${hi}` : undefined}
       onKeyDown={onKeyDown}
-      style={{ position: 'fixed', left, width, ...(flipUp ? { bottom: window.innerHeight - rect.top + 6 } : { top: rect.bottom + 6 }) }}
-      className={`z-popover ${MENU_CARD} max-h-[320px] overflow-y-auto`}>
+      style={{ position: 'fixed', left, width, ...(up ? { bottom: window.innerHeight - rect.top + 4, maxHeight: Math.min(LIST_H, rect.top - 18) } : { top: rect.bottom - 1, maxHeight: Math.min(LIST_H, window.innerHeight - rect.bottom - 12) }) }}
+      className={`z-popover ${MENU_CARD} ${up ? '' : 'rounded-t-none border-t-0'} overflow-y-auto`}>
       {groups.map((g, gi) => (
-        <div key={gi}>
-          {g.title && <div className="px-2 pt-2 pb-1 text-caption-1-medium uppercase tracking-wide text-text-tertiary">{g.title}</div>}
+        <div key={gi} className={`flex flex-col gap-1 ${gi > 0 ? 'pt-1' : ''}`}>
+          {g.title && <div className="px-2 pt-1 pb-0.5 text-body-2-medium text-text-tertiary">{g.title}</div>}
           {g.items.map((it) => {
             idx += 1;
             const i = idx;
@@ -139,11 +148,11 @@ export const MethodMenu = ({ rect, bounds, tree, usedValues, activeValue, onPick
             const selected = String(activeValue) === String(it.value);
             return (
               <div key={it.value} id={`mm-opt-${i}`} role="option" aria-selected={selected} aria-disabled={o.disabled || undefined}
-                onMouseEnter={() => !o.disabled && setHi(i)} onClick={() => !o.disabled && onPick(it.value)}
-                className={`${MENU_ITEM} select-none ${o.disabled ? 'text-text-disabled cursor-not-allowed hover:bg-transparent' : 'cursor-pointer'} ${hi === i && !o.disabled ? 'bg-background' : ''} ${selected ? 'text-accent-600' : o.disabled ? '' : 'text-text-primary'}`}>
+                onMouseEnter={() => { if (!o.disabled) { setHi(i); setTouched(true); } }} onClick={() => !o.disabled && onPick(it.value)}
+                className={`${MENU_ITEM} select-none ${o.disabled ? 'text-text-disabled cursor-not-allowed hover:bg-transparent' : 'cursor-pointer'} ${touched && hi === i && !o.disabled ? 'bg-dropdown-item-hover-background' : ''} ${o.disabled ? '' : 'text-text-primary'}`}>
                 <Icon name={methodIcon(it.value)} size={18} strokeWidth={1.6} className={o.disabled ? 'text-foreground-icon-disabled' : 'text-foreground-icon-secondary'} />
                 <span className="flex-1 truncate">{it.label}</span>
-                {o.disabled ? <span className="text-caption-1-medium text-text-disabled">in use</span> : selected && <Icon name="Check" size={16} strokeWidth={2.4} />}
+                {o.disabled ? <span className="text-caption-1-medium text-text-disabled">in use</span> : selected && <Icon name="Check" size={16} strokeWidth={2.4} className="text-accent-500" />}
               </div>
             );
           })}
@@ -242,7 +251,7 @@ const SplitPayment = ({ rows, onChange, total, paymentMethods, extraLeaf = null,
   }, [rows, totalNum, restOn]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const update = (i, patch) => onChange(rows.map((r, idx) => (idx === i ? { ...r, ...patch } : r)));
-  const openMenu = (idx) => { const el = btnRefs.current[idx]; if (el) setMenu({ idx, rect: el.getBoundingClientRect(), bounds: el.closest('[role="dialog"]')?.getBoundingClientRect() }); };
+  const openMenu = (idx) => { const el = btnRefs.current[idx]; if (el) setMenu({ idx, ...methodMenuAt(el) }); };
   // Closing the list without choosing drops a new row that still has no method.
   const closeMenu = () => { setMenu(null); if (rows.length > 1 && rows.some((r) => !r.paymentMode)) { const keep = rows.filter((r) => r.paymentMode); onChange(keep.length === 1 ? [{ ...keep[0], amount: '' }] : keep); } };
   useEffect(() => { if (pendingOpen != null) { openMenu(pendingOpen); setPendingOpen(null); } }, [pendingOpen, rows.length]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -279,10 +288,10 @@ const SplitPayment = ({ rows, onChange, total, paymentMethods, extraLeaf = null,
           return (
             <div key={i} data-row={i} className={i > 0 ? 'border-t border-separator-border' : ''}>
               <div className={`flex items-center gap-2.5 max-md:flex-wrap ${single ? '' : 'px-3 py-2.5'}`}>
-                <Button variant="secondary" size="sm" data-method-trigger aria-haspopup="listbox" aria-expanded={menu?.idx === i} disabled={disabled}
+                <Button variant="secondary" data-method-trigger data-list={menu?.idx === i && !menu.up ? 'down' : undefined} aria-haspopup="listbox" aria-expanded={menu?.idx === i} disabled={disabled}
                   aria-label={`Method for row ${i + 1}: ${t.paymentMode ? label : 'not chosen'}`} ref={(el) => { btnRefs.current[i] = el; }}
                   onClick={() => (menu?.idx === i ? closeMenu() : openMenu(i))}
-                  className={`justify-start ${single ? 'flex-1 min-w-0' : 'w-[168px] max-md:w-full max-md:flex-none'}`}>
+                  className={`${METHOD_TRIGGER} ${single ? 'flex-1 min-w-0' : 'w-[168px] max-md:w-full max-md:flex-none'}`}>
                   <span className="text-foreground-icon-secondary flex-none"><Icon name={t.paymentMode ? methodIcon(t.paymentMode) : 'CircleDollarSign'} size={18} strokeWidth={1.6} /></span>
                   <span className={`flex-1 min-w-0 truncate whitespace-nowrap text-left ${t.paymentMode ? 'font-medium' : 'text-text-tertiary'}`}>{t.paymentMode ? label : 'Choose method'}</span>
                   <Icon name="ChevronDown" size={16} className={`flex-none text-text-secondary transition-transform`} />
@@ -358,7 +367,7 @@ const SplitPayment = ({ rows, onChange, total, paymentMethods, extraLeaf = null,
           confirmDisabled={single && submitDisabled} reason={single && submitDisabled ? submitReason : ''} />
       )}
       {menu && rows[menu.idx] && createPortal(
-        <MethodMenu rect={menu.rect} bounds={menu.bounds} tree={tree} usedValues={new Set(rows.filter((x, xi) => xi !== menu.idx && x.paymentMode).map((x) => String(x.paymentMode)))}
+        <MethodMenu rect={menu.rect} up={menu.up} bounds={menu.bounds} tree={tree} usedValues={new Set(rows.filter((x, xi) => xi !== menu.idx && x.paymentMode).map((x) => String(x.paymentMode)))}
           activeValue={rows[menu.idx].paymentMode} onPick={choose} onClose={closeMenu} />,
         document.body
       )}

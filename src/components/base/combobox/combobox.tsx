@@ -205,6 +205,8 @@ export function ComboBox<T extends object, M extends ComboBoxSelectionMode = "si
                   placeholder={placeholder}
                   leadingIcon={leadingIcon}
                   trailingAddon={toggle}
+                  // Same height as Select; open, the field and its list read as one box (the list covers the field's bottom line).
+                  fieldClassName={cx(size !== "small" && "h-9 max-md:h-11", isOpen && "rounded-b-none ring-1 ring-border-button-default")}
                 />
               )}
               {hint ? <HintText isInvalid={isInvalid}>{hint}</HintText> : null}
@@ -213,7 +215,7 @@ export function ComboBox<T extends object, M extends ComboBoxSelectionMode = "si
                 dir={direction}
                 offset={4}
                 style={{ width: fieldWidth }}
-                className={cx(MENU_POPOVER_SURFACE, MENU_POPOVER_COMPACT, "flex flex-col overflow-hidden p-0", popoverClassName)}
+                className={cx(MENU_POPOVER_SURFACE, MENU_POPOVER_COMPACT, "flex flex-col overflow-hidden p-0", !isMultiple && "data-[placement=bottom]:-mt-[5px] data-[placement=bottom]:rounded-t-none data-[placement=bottom]:border-t-0", popoverClassName)}
               >
                 <div className="relative flex min-h-0 flex-col">
                   <AriaListBox
@@ -569,7 +571,7 @@ export function ComboBoxItem({ className, children, ...props }: ComboBoxItemProp
           MENU_ITEM,
           MENU_ITEM_COMPACT,
           size === "small" ? "text-body-2-medium" : "text-body-medium",
-          state.isFocused && MENU_ITEM_ACTIVE,
+          (state.isHovered || state.isFocusVisible) && MENU_ITEM_ACTIVE,
           state.isDisabled && "cursor-not-allowed text-text-disabled",
           typeof className === "function" ? className(state) : className,
         )

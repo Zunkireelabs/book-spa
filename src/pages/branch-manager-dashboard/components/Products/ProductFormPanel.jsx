@@ -148,14 +148,16 @@ const ProductFormPanel = ({ product = null, branches, suppliers, branchId, onClo
             <CustomSelect value={form.category} onChange={(v) => set({ category: v })} options={[{ value: '', label: 'No category' }, ...catOptions]} placeholder="No category" searchable />
           </Field>
         </div>
-        <div className="grid grid-cols-2 gap-4">
+        <div className={`grid gap-4 ${multi ? 'grid-cols-2' : ''}`}>
           <Field label="Supplier" id="prd-supplier">
             <CustomSelect value={form.supplierId} onChange={(v) => set({ supplierId: v })} placeholder="No supplier" searchable
               options={[{ value: '', label: 'No supplier' }, ...suppliers.filter((s) => s.isActive !== false || s.id === form.supplierId).map((s) => ({ value: s.id, label: s.name }))]} />
           </Field>
-          <Field label="Sizes differ by" id="prd-option">
-            <CustomSelect value={form.optionLabel} onChange={(v) => set({ optionLabel: v })} options={OPTION_LABELS} disabled={!multi} />
-          </Field>
+          {multi && (
+            <Field label="Sizes differ by" id="prd-option">
+              <CustomSelect value={form.optionLabel} onChange={(v) => set({ optionLabel: v })} options={OPTION_LABELS} />
+            </Field>
+          )}
         </div>
         <Field label="Photo" id="prd-image" error={imageError}>
           <ImageDropzone id="prd-image" previewUrl={imagePreview} error={imageError} onError={setImageError} disabled={saving}

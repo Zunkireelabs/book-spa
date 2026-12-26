@@ -39,7 +39,7 @@ const ledgerLine = (t) => {
 // Message; the ⋯ menu keeps Renew, Extend, Birthday gift and Adjust (admin). Each action is a stacked sub-view (MembershipActionViews,
 // unchanged) with a back arrow; on success we land back here with the record refreshed. Props are unchanged from before (the
 // Customers panel opens it too), plus `initialView` to land straight on a sub-view.
-const MembershipDetailPanel = ({ membershipId, isAdmin = false, readOnly = false, branchId, width = '460px', initialView = null, onClose, onChanged }) => {
+const MembershipDetailPanel = ({ membershipId, isAdmin = false, readOnly = false, branchId, width, initialView = null, onClose, onChanged }) => {
   const { orgSlug } = useParams();
   const navigate = useNavigate();
   const { isOverall } = useBranch();

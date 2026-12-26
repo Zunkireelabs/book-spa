@@ -144,6 +144,7 @@ const OperationalCalendar = ({ branchId }) => {
   const [tipOpen, setTipOpen] = useState(false);
   const [actionToast, setActionToast] = useState(null);
   const [assignOpen, setAssignOpen] = useState(false); // ZNLY-299: the Assign list / staff step (phone sheet, desktop side panel)
+  const [addGhost, setAddGhost] = useState(null); // the service being added in the open booking panel: its ghost card
   const [assignedToast, setAssignedToast] = useState(null); // { msg, undo } — "Assigned to <name> · Undo", 6s
   const assignedToastTimer = useRef(null);
   const { guard: assignGuard, canOverride } = useAvailabilityGuard();
@@ -645,7 +646,7 @@ const OperationalCalendar = ({ branchId }) => {
                   onDragCreate={viewOnly ? undefined : handleDragCreate}
                   onDeleteManualBlock={viewOnly ? undefined : setBlockDeleteRequest}
                   onResizeManualBlock={viewOnly ? undefined : handleResizeManualBlock}
-                  draftGhost={(quickCreateSlot || blockPanelOpen) && !draftGhost?.hidden ? draftGhost : null}
+                  draftGhost={quickCreateSlot || blockPanelOpen ? (draftGhost?.hidden ? null : draftGhost) : (modalOpen && !isPhoneView ? addGhost : null)}
                   selectedBookingId={modalOpen ? (selectedBooking?.bookingId || previewBooking?.bookingId || previewBooking?.id || null) : null}
                   pickMode={!!rebookSource}
                   onEditManualBlock={viewOnly ? undefined : (range) => runThroughPanelGuard(() => openOnlyPanel(() => setEditingBlock({ blockId: range.blockId, day: range.day })))}
@@ -822,6 +823,7 @@ const OperationalCalendar = ({ branchId }) => {
         onEditBooking={handleEditBooking}
         // Overall is view-only for creating data: with no create/rebook/reschedule handlers the panel hides Rebook, + Service and Reschedule.
         onAddServiceStart={isOverallBranch(branchId) ? undefined : handleAddServiceStart}
+        onAddDraftChange={setAddGhost}
         backToForm={!!selectedBooking && !!justCreated && (selectedBooking.bookingId === justCreated.id || (!!justCreated.visitId && selectedBooking.visitId === justCreated.visitId))}
         onRebookStart={isOverallBranch(branchId) ? undefined : handleRebookStart}
         onRescheduleStart={isOverallBranch(branchId) ? undefined : handleRescheduleStart}

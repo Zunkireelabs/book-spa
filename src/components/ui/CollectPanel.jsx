@@ -48,7 +48,7 @@ const CollectPanel = ({ customer, owed, branchId, onBack, onClose, onNotice, onC
   return (
     <>
       <PanelShell
-        variant="panel" width="460px" title={`Collect from ${customer.fullName}`} onClose={onClose} onBack={onBack}
+        variant="panel" title={`Collect from ${customer.fullName}`} onClose={onClose} onBack={onBack}
         reason={chosen.length === 0 ? 'Tick at least one visit' : ''}
         primary={{ label: chosen.length ? `Collect ${npr(chosenTotal)}` : 'Collect', disabled: chosen.length === 0, onClick: () => setPaying({ primary: chosen[0], others: chosen.slice(1) }) }}
       >

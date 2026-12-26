@@ -10,7 +10,7 @@ import { useIndustry } from 'hooks/useIndustry';
 import { downloadCsv } from 'utils/csvExport';
 import { fetchMoneyOwed, fetchDueHolderNames, setDueHolder, recordPayment, getCustomerOutstandingBalance, recordBundledAllocations } from 'services/api';
 import { moneyOwedInsights, reminderText, reminderAllText } from 'lib/reportInsights';
-import ReportFrame, { InsightList } from './ReportFrame';
+import ReportFrame, { InsightList, TileGrid } from './ReportFrame';
 import SettledDueHistoryPanel from '../Outstanding/SettledDueHistoryPanel';
 import NeedsClosingSection from '../Outstanding/NeedsClosingSection';
 import { isReportOpenable } from './reportRegistry';
@@ -330,16 +330,7 @@ const MoneyOwedReport = ({ reopen, onBack, onHome, onOpenView, titleExtra, isFav
         tabs={ready ? tabs : []} activeTab={activeTab} onTab={setTab}
         beforeTabs={ready ? (
           <>
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">
-              {ageBars(data).map((b) => (
-                <div key={b.key} className={`bg-surface border border-border rounded-spa-lg px-3.5 py-3 ${b.count === 0 ? 'opacity-60' : ''}`}>
-                  <small className="block text-caption-2-regular text-text-tertiary">{b.label}</small>
-                  <b className="block font-data tabular-nums text-[17px] font-semibold mt-0.5">{num(b.amount)}</b>
-                  <span className="text-caption-2-regular text-text-tertiary">{b.count === 0 ? 'none' : `${b.count} booking${b.count > 1 ? 's' : ''}`}</span>
-                  <div className="h-1 rounded-full bg-black/6 mt-2 overflow-hidden"><i className="block h-full" style={{ width: `${b.share * 100}%`, background: b.color }} /></div>
-                </div>
-              ))}
-            </div>
+            <TileGrid tiles={ageBars(data).map((b) => ({ key: b.key, label: b.label, color: b.color, value: num(b.amount), sub: b.count > 0 ? `${Math.round(b.share * 100)}%` : null, prevText: b.count === 0 ? 'none' : `${b.count} booking${b.count > 1 ? 's' : ''}` }))} />
             {insightList}
           </>
         ) : null}

@@ -321,6 +321,7 @@ const BookingActionModal = ({
   onApplyDiscount,
   onEditBooking,
   onAddServiceStart,
+  onAddDraftChange,        // calendar: the service being added in the panel, drawn as the grid's ghost card
   backToForm = false, // opened straight from the New booking form: Back returns to that form (the same edit form as the pencil)
   onRebookStart,
   branchHours,
@@ -398,6 +399,8 @@ const BookingActionModal = ({
   const [showPaymentModal, setShowPaymentModal] = useState(false);
   const [editingRowId, setEditingRowId] = useState(null); // the service whose inline Edit is open under its row
   const [addingInline, setAddingInline] = useState(false); // the Add service list open under the services, in this panel
+  const [addDirty, setAddDirty] = useState(false); // a service is picked there but not saved yet: leaving asks first
+  const reportAddDraft = useCallback((d) => { setAddDirty(!!d); onAddDraftChange?.(d); }, [onAddDraftChange]);
   const [moreDetailsOpen, setMoreDetailsOpen] = useState(false); // the panel's "More details" expander (contact, booking number, history)
   const [payTicks, setPayTicks] = useState(null); // checkout of a 2+ service booking: ticked service ids (null = all ticked); reset each time checkout opens
   useEffect(() => { if (showPaymentModal) setPayTicks(null); }, [showPaymentModal]);
@@ -504,6 +507,9 @@ const BookingActionModal = ({
   const [blockReload, setBlockReload] = useState(0);
   const [lineEdits, setLineEdits] = useState([]); // ZNLY-615: price / staff edits of this booking's services, newest first
   const [rowBusy, setRowBusy] = useState(null);
+  const [pressedRows, setPressedRows] = useState(() => new Set()); // services whose status button was pressed: only THEIR buttons wait, until the rows are re-read
+  const rowChainRef = useRef(Promise.resolve()); // status writes run one at a time: a second service pressed meanwhile is saved right after
+  const rowQueueRef = useRef(0);
   const [panelReading, setPanelReading] = useState(false); // ZNLY-531: the rows are being re-read; their actions wait (a stale Confirm / Start must not be clickable)
   const [rowPicks, setRowPicks] = useState({});        // Staff tab of a multi-service booking: { [bookingId]: { ids, room } }
   const [failedName, setFailedName] = useState(null);
@@ -584,6 +590,7 @@ const BookingActionModal = ({
   const panelInputKey = [isOpen, booking?.bookingId, booking?.visitId, booking?.customerId, booking?.customerPhone, booking?.status, booking?.paymentStatus, booking?.finalAmount, booking?.discountAmount, booking?.amountPaid, booking?.therapist?.id, booking?.startTime, booking?.date, branchId, multiServiceBookings, blockReload].join('|');
   const [panelReadKey, setPanelReadKey] = useState(null); // the input key of the last finished read
   const hostReading = !!isOpen && !!booking?.bookingId && (panelReading || panelReadKey !== panelInputKey);
+  useEffect(() => { if (!hostReading && !isLoading && !rowQueueRef.current) setPressedRows((p) => (p.size ? new Set() : p)); }, [hostReading, isLoading, rowBusy]);
   const [panelReadSeq, setPanelReadSeq] = useState(0); // ZNLY-668 part 4: counts finished panel reads (the checkout waits for one after a refusal)
   const relatedKeyRef = useRef(null);    // the deps the old related / earlier-balance effect re-ran on: only a change there resets the ticked lists
   useEffect(() => {
@@ -1389,7 +1396,7 @@ const BookingActionModal = ({
     (isEditing && editFormChanged(editForm, booking))
   );
   const isDirty = !!booking && (
-    formDirty
+    formDirty || addDirty
     || !!String(discountValue || '').trim() || !!String(discountReason || '').trim()
     || (selectedTherapists.slice().sort().join(',') !== bookingTherapistIdsStr)
     || ((selectedRoom || '') !== (booking.roomId || ''))
@@ -1413,8 +1420,8 @@ const BookingActionModal = ({
   }, [moreOpen]);
   // Leaving Edit details for another tab: unsaved edits go through the same discard confirm as closing; a clean form switches at once.
   const goTab = (id) => {
-    const go = () => { setActiveTab(id); setActionError(null); if (id !== 'details') setIsEditing(false); };
-    if (isEditing && id !== 'details' && editFormChanged(editForm, booking)) setPanelConfirm({ type: 'switch', action: go });
+    const go = () => { setActiveTab(id); setActionError(null); if (id !== 'details') { setIsEditing(false); setAddingInline(false); } };
+    if (id !== 'details' && (addDirty || (isEditing && editFormChanged(editForm, booking)))) setPanelConfirm({ type: 'switch', action: go });
     else go();
   };
   const requestPanelClose = () => {
@@ -1847,7 +1854,14 @@ const BookingActionModal = ({
   const futureNoShow = futureBookingMessage(booking.date, 'noshow');
   // ZNLY-402 piece 4: the "This booking" block's actions. Start / Done go through the SAME status action as the footer, per service
   // (onUpdateStatus with that service's id). Remove stays out until piece 5 (an atomic, previewed remove): no dead button on screen.
-  const runRowStatus = async (rowId, status) => {
+  const runRowStatus = (rowId, status) => {
+    setPressedRows((p) => new Set(p).add(rowId));
+    rowQueueRef.current += 1;
+    const job = rowChainRef.current.then(() => writeRowStatus(rowId, status)).finally(() => { rowQueueRef.current -= 1; });
+    rowChainRef.current = job.catch(() => {});
+    return job;
+  };
+  const writeRowStatus = async (rowId, status) => {
     if (rowId === booking.bookingId) { const ok = await handleStatusUpdate(status); setBlockReload((n) => n + 1); return ok; }
     setRowBusy(rowId); setActionError(null);
     try {
@@ -1865,9 +1879,11 @@ const BookingActionModal = ({
   const relatedGroupLabel = booking.date === nepalToday() ? "Today's services" : 'Other day services';
   const blockRowAction = (r) => {
     const acts = blockRowActionOf(r);
-    if (!acts || !(panelReading || isLoading || rowBusy)) return acts;
-    // ZNLY-531: a status write (any row's) or the rows' re-read is in flight: the buttons stay in place but wait
+    if (!acts || !(panelReading || isLoading || rowBusy || pressedRows.size)) return acts;
+    // ZNLY-531: a status write or the rows' re-read is in flight: the buttons stay in place but wait
     const wait = (a) => a && { ...a, disabled: true, reason: 'Updating…' };
+    // Another service's button was pressed: this one's status did not change, so its own buttons stay on (a press queues behind that write).
+    if (pressedRows.size && !pressedRows.has(r.id)) return { ...acts, remove: wait(acts.remove) };
     return { ...acts, start: wait(acts.start), done: wait(acts.done), stop: wait(acts.stop), confirm: wait(acts.confirm), remove: wait(acts.remove) };
   };
   const blockRowActionBase = (r) => {
@@ -1893,7 +1909,8 @@ const BookingActionModal = ({
       // A service that can't change any more can still be re-priced: its Edit is the price popup.
       return activeTab === 'details' && rowPrice(r) ? { ...(a || {}), edit: { run: () => setPriceAsk(r.id) } } : a;
     }
-    const run = () => { setAddingInline(false); setEditingRowId(r.id); };
+    const open = () => { setAddingInline(false); setEditingRowId(r.id); };
+    const run = () => { if (addDirty) setPanelConfirm({ type: 'switch', action: open }); else open(); };
     return { ...(a || {}), edit: { run } };
   };
   const selectBlockRow = (id) => {
@@ -1925,7 +1942,10 @@ const BookingActionModal = ({
   const confirmFirst = !canPay && bulk?.tone === 'pending' && !bulk.disabled;
   // Opening Checkout never changes the booking by itself: with services still waiting it ASKS first (the footer confirm below), and only
   // "Confirm & checkout" confirms them. The button shows what will be due once they are confirmed, not the NPR 0 payable before.
-  const openCheckout = () => { setActiveTab('payment'); setShowPaymentModal(true); };
+  const openCheckout = () => {
+    const go = () => { setAddingInline(false); setActiveTab('payment'); setShowPaymentModal(true); };
+    if (addDirty) setPanelConfirm({ type: 'switch', action: go }); else go();
+  };
   // The ticked "Other unpaid bookings" are paid in the same Checkout, so the button counts them too.
   const tickedEarlierDue = previousDueFor === booking.bookingId ? previousDueBookings.filter((pb) => selectedPreviousDueIds.has(pb.bookingId)).reduce((sm, pb) => sm + Number(pb.amountDue || 0), 0) : 0;
   const checkoutDue = (confirmFirst ? Math.max(block.total - block.paid, 0) : block.toPay) + tickedEarlierDue;
@@ -2167,7 +2187,7 @@ const BookingActionModal = ({
                 dateLine="" /* the date sits in the panel header now */
                 timeLine={activeTab === 'details' && isPanel ? (() => { const l = block.live.filter((r) => r.start); if (!l.length) return ''; const mins = l.reduce((t, r) => t + (Number(r.minutes) || 0), 0); return [formatClockRange(l[0].start, l[l.length - 1].end || l[l.length - 1].start, use24h), mins ? `${mins} min` : ''].filter(Boolean).join(' · '); })() : ''}
                 editNode={(r) => (editingRowId === r.id ? <InlineEditService booking={booking} row={r} therapists={therapists} dayBookings={effDayBookings} offStaff={effOffStaff} branchId={booking.branchId || branchId} onChangePrice={rowPrice(r) ? () => { setEditingRowId(null); setPriceAsk(r.id); } : null} canViewPrices={canViewPrices} staffLabel={staffLabel} onCancel={() => setEditingRowId(null)} onSaved={async () => { setEditingRowId(null); setBlockReload((n) => n + 1); await onRefreshBooking?.(booking.bookingId); }} /> : null)}
-                addingNode={addingInline ? <InlineAddService booking={booking} rows={block.rows} therapists={therapists} dayBookings={effDayBookings} offStaff={effOffStaff} branchId={booking.branchId || branchId} canViewPrices={canViewPrices} staffLabel={staffLabel} use24h={use24h} onCancel={() => setAddingInline(false)} onAdded={async () => { setAddingInline(false); setBlockReload((n) => n + 1); await onRefreshBooking?.(booking.bookingId); }} /> : null}
+                addingNode={addingInline ? <InlineAddService onDraftChange={reportAddDraft} booking={booking} rows={block.rows} therapists={therapists} dayBookings={effDayBookings} offStaff={effOffStaff} branchId={booking.branchId || branchId} canViewPrices={canViewPrices} staffLabel={staffLabel} use24h={use24h} onCancel={() => setAddingInline(false)} onAdded={async () => { setAddingInline(false); setBlockReload((n) => n + 1); await onRefreshBooking?.(booking.bookingId); }} /> : null}
                 onAddService={activeTab === 'details' && isPanel && !isViewer && onAddServiceStart && !isEditing ? () => (multiServiceBookings ? setAddingInline(true) : onAddServiceStart(booking, 'add-service', block.rows)) : undefined}
                 lengthAction={activeTab === 'details' ? rowLength : undefined}
                 earlier={canViewPrices ? earlierBalance : 0}
