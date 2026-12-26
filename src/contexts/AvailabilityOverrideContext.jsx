@@ -1,5 +1,5 @@
-import React, { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react';
-import ConfirmDialog from '../components/ui/ConfirmDialog';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import ConfirmDialog, { preloadConfirmDialog } from '../components/ui/DeferredConfirmDialog';
 import { useAuth } from './AuthContext';
 
 // "Book anyway" (ZNLY-100): when a booking writer is refused by the staff-availability rule with an OVERRIDABLE code
@@ -22,6 +22,8 @@ export const AvailabilityOverrideProvider = ({ children }) => {
   const canOverride = profile?.role === 'manager' || profile?.role === 'admin';
   const [prompt, setPrompt] = useState(null);   // { message, resolve }
   const promptRef = useRef(null);
+
+  useEffect(() => { if (canOverride) preloadConfirmDialog(); }, [canOverride]);
 
   const ask = useCallback((err) => new Promise((resolve) => {
     const next = { err, resolve };

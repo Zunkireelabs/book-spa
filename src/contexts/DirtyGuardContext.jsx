@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import ConfirmDialog from '../components/ui/ConfirmDialog';
+import ConfirmDialog, { preloadConfirmDialog } from '../components/ui/DeferredConfirmDialog';
 
 // A page with unsaved changes registers itself with useDirtyGuard(dirty, count). While it is dirty:
 //  - the browser asks before a reload / tab close (beforeunload),
@@ -18,7 +18,7 @@ export const DirtyGuardProvider = ({ children }) => {
   const [pending, setPending] = useState(null); // { go: () => void, count }
   const [dirty, setDirty] = useState(false);
 
-  const setGuard = useCallback((d, count = 0) => { guardRef.current = { dirty: !!d, count }; setDirty(!!d); }, []);
+  const setGuard = useCallback((d, count = 0) => { if (d) preloadConfirmDialog(); guardRef.current = { dirty: !!d, count }; setDirty(!!d); }, []);
 
   /** Run `go` now, or after the person confirms leaving when a page is dirty. */
   const requestLeave = useCallback((go) => {

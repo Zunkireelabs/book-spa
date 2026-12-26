@@ -44,6 +44,10 @@ export default defineConfig({
         manualChunks(id) {
           if (!id.includes('node_modules')) return;
 
+          // Used by both the app shell's UI kit and recharts: on its own, or rollup packs it with the charts and preloads all of them (ZNLY-566).
+          if (id.includes('/clsx/')) return 'vendor-clsx';
+          // BoardUI's class merging, needed by the first screen's buttons. Still preloaded; separate so it caches across releases.
+          if (id.includes('/tailwind-merge/')) return 'vendor-tw-merge';
           // Calendar — manager dashboard only.
           if (id.includes('@fullcalendar')) return 'vendor-calendar';
           // Drag-and-drop — calendar and roster panels only.
