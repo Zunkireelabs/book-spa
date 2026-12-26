@@ -205,10 +205,10 @@ export const DetentSheet = ({ isOpen, detent, onDetentChange, onClose, header, c
   const fullH = `calc(${vp.h}px - env(safe-area-inset-top))`;
   return createPortal(
     <>
+      {/* z-modal, not z-popover: this sheet hosts the booking panel, so Checkout and confirm dialogs must open above it. */}
       {scrim && (
         <div
-          data-react-aria-top-layer="true"
-          className={`fixed inset-0 pointer-events-auto z-popover modal-backdrop-frost transition-opacity duration-200 motion-reduce:transition-none ${showing ? 'opacity-100' : 'opacity-0'}`}
+          className={`fixed inset-0 z-modal modal-backdrop-frost transition-opacity duration-200 motion-reduce:transition-none ${showing ? 'opacity-100' : 'opacity-0'}`}
           onClick={onClose}
           aria-hidden="true"
         />
@@ -221,8 +221,7 @@ export const DetentSheet = ({ isOpen, detent, onDetentChange, onClose, header, c
         tabIndex={-1}
         data-detent-sheet={detent}
         onFocusCapture={onFocusCapture}
-        data-react-aria-top-layer="true"
-        className="fixed pointer-events-auto inset-x-0 z-popover flex flex-col bg-surface rounded-t-[16px] shadow-spa-modal outline-hidden overflow-hidden transition-[transform,height] duration-200 ease-out motion-reduce:transition-none"
+        className="fixed inset-x-0 z-modal flex flex-col bg-surface rounded-t-[16px] shadow-spa-modal outline-hidden overflow-hidden transition-[transform,height] duration-200 ease-out motion-reduce:transition-none"
         style={{
           bottom: vp.bottom,
           height: full ? fullH : `min(${halfMaxPx(vp.h)}px, ${fullH})`,
