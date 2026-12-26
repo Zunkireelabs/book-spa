@@ -256,7 +256,7 @@ function correctionFieldsFromBooking(booking) {
 }
 
 // ZNLY-235: notes on a booking for a restricted login (their only free-text write), saved through the definer RPC.
-const RestrictedNotes = ({ bookingId, value, onSaved }) => {
+const RestrictedNotes = ({ bookingId, value, onSaved, onCancel }) => {
   const [text, setText] = React.useState(value || '');
   const [busy, setBusy] = React.useState(false);
   const [err, setErr] = React.useState(null);
@@ -2146,7 +2146,7 @@ const BookingActionModal = ({
   const noteNode = (
     <div className="p-5 space-y-3" data-note-only>
       <Button variant="ghost" size="sm" iconName="ChevronLeft" onClick={() => setNoteOnly(false)} className="-ml-2">Back</Button>
-      {restricted ? <RestrictedNotes bookingId={booking?.bookingId} value={booking?.specialRequests} onSaved={() => onRefreshBooking?.(booking.bookingId)} />
+      {restricted ? <RestrictedNotes onCancel={() => setNoteOnly(false)} bookingId={booking?.bookingId} value={booking?.specialRequests} onSaved={() => onRefreshBooking?.(booking.bookingId)} />
         : canEditDetails ? <NoteEditor onCancel={() => setNoteOnly(false)} value={booking?.specialRequests} onSave={(text) => onEditBooking(booking.bookingId, { specialRequests: text.trim() || null }, { inline: true })} />
         : <AlertsBlock specialRequests={booking?.specialRequests} />}
       <LinkButton variant="primary" size="small" onClick={() => setNoteOnly(false)}>Show full details</LinkButton>

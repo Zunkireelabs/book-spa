@@ -46,4 +46,13 @@ describe('booking panel crashes', () => {
     fireEvent.click(document.querySelector('[data-more-details]'));
     expect(screen.getByText('Referral')).toBeTruthy();
   });
+
+  it("the restricted login's note Cancel leaves the note view", async () => {
+    viewer.profile = { role: 'staff', id: 'u1', can_view_prices: false };
+    panel({ userRole: 'staff', initialTab: 'note' });
+    await waitFor(() => expect(document.querySelector('[data-restricted-notes]')).toBeTruthy());
+    fireEvent.change(document.querySelector('[data-restricted-notes] textarea'), { target: { value: 'x' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(document.querySelector('[data-note-only]')).toBeNull());
+  });
 });
