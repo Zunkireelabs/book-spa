@@ -74,7 +74,6 @@ export const TenantProvider = ({ children }) => {
     orgId: org?.id,
     orgName: org?.name,
     orgSlug: org?.slug,
-    orgPhone: org?.owner_email, // Could add phone to org later
     industryType: org?.industry_type || 'spa',
 
     // Industry config
@@ -96,22 +95,17 @@ export const TenantProvider = ({ children }) => {
     getBookingJourneyText,
 
     // Org booking settings
-    showStaffSelection: org?.settings?.show_staff_selection === true,
+    showStaffSelection: org?.show_staff_selection === true,
     // ZNLY-390: the online form asks for a phone only when the org requires one (default on)
     requireCustomerPhone: org?.require_customer_phone !== false,
-    enableStaffRatings: org?.settings?.enable_staff_ratings === true,
+    enableStaffRatings: org?.enable_staff_ratings === true,
     // Opposite default from the two toggles above: group booking is already live today
     // for every tenant with the VITE_ENABLE_GROUP_BOOKING env flag on, via no per-org gate
     // at all. Defaulting this to false like the opt-in toggles above would silently take
     // it away from every one of those tenants the moment this setting ships.
-    enableGroupBooking: org?.settings?.enable_group_booking !== false,
+    enableGroupBooking: org?.enable_group_booking !== false,
     logoUrl: org?.logo_url || null,
     heroImageUrl: org?.hero_image_url || null,
-    orgAbout: org?.settings?.about || '',
-    orgAmenities: org?.settings?.amenities || [],
-    includedWithVisit: org?.settings?.included_with_visit || [],
-    optionalExtras: org?.settings?.optional_extras || [],
-    cancellationPolicy: org?.settings?.cancellation_policy || '',
 
     // Loading state
     loading,
