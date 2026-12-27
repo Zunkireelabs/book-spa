@@ -1,4 +1,5 @@
 // Pure rules for group classes on the calendar (fitness studios). No React, no requests.
+import { formatClockRange } from '../../../../utils/clockTime';
 import { addDays, nepalNow } from '../../../../utils/nepalTime';
 import { dropColumnId, formatTimeFromSlot } from './calendarDates';
 
@@ -105,3 +106,6 @@ export function whyNoAdd(cls, { dropIns = true } = {}, now = nepalNow()) {
 
 // Today's classes that have ended and are not closed yet.
 export const needAttendance = (list, now = nepalNow()) => list.filter((c) => c.date === now.today && c.status === 'open' && hasStarted(c.date, c.end_time, now));
+
+// The database writes why a date is not free in 24h ("Asha teaches Mat Pilates 19:00–20:00"); staff see it in their own clock.
+export const reasonInClock = (reason, use24h) => reason.replace(/(\d{2}:\d{2})–(\d{2}:\d{2})/g, (_, a, b) => formatClockRange(a, b, use24h));

@@ -169,7 +169,7 @@ describe('cancelling a spot', () => {
 });
 
 describe('attendance', () => {
-  const started = cls({ ...PAST, booked: 3, people: [guest('a'), guest('b', { paid: 800, due: 0 }), guest('w', { added_after_start: true, paid: 800, due: 0 })] });
+  const started = cls({ ...PAST, booked: 3, people: [guest('a'), guest('b'), guest('w', { added_after_start: true, paid: 800, due: 0 })] });
   it('people added after the start are ticked; the closing message counts no-shows and who still owes', async () => {
     const on = await open(started);
     fireEvent.click(await screen.findByRole('checkbox', { name: /Guest a/ }));

@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { Field, TextInput, MoneyInput, NumberInput, SelectField, InlineError, formatShortDate } from 'components/ui/PanelFormKit';
 import { fetchActiveCategories, fetchRooms, fetchTherapists } from '../../../../services/api';
+import { useUse24h } from '../../../../hooks/useUse24h';
+import { reasonInClock } from './classes';
 
 // Shared by Add class, Edit class and the class type panel.
 export const EMPTY_TYPE = { name: '', category: '', minutes: '60', price: '', description: '' };
@@ -70,16 +72,19 @@ export function useStaffAndStudios(branchId) {
   return data;
 }
 
-export const ClashList = ({ clashes }) => (clashes?.length ? (
-  <div className="space-y-2">
-    <InlineError message="Nothing was saved. These dates are not free:" />
-    <ul className="border border-border rounded-spa divide-y divide-border text-[13px]">
-      {clashes.map((c) => (
-        <li key={`${c.date}-${c.reason}`} className="px-3 py-2 flex justify-between gap-3">
-          <span className="text-text-primary whitespace-nowrap">{formatShortDate(c.date)}</span>
-          <span className="text-text-secondary text-right">{c.reason}</span>
-        </li>
-      ))}
-    </ul>
-  </div>
-) : null);
+export const ClashList = ({ clashes }) => {
+  const [use24h] = useUse24h();
+  return clashes?.length ? (
+    <div className="space-y-2">
+      <InlineError message="Nothing was saved. These dates are not free:" />
+      <ul className="border border-border rounded-spa divide-y divide-border text-[13px]">
+        {clashes.map((c) => (
+          <li key={`${c.date}-${c.reason}`} className="px-3 py-2 flex justify-between gap-3">
+            <span className="text-text-primary whitespace-nowrap">{formatShortDate(c.date)}</span>
+            <span className="text-text-secondary text-right">{reasonInClock(c.reason, use24h)}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  ) : null;
+};

@@ -11,7 +11,7 @@ import { useOrg } from '../../../../contexts/OrgContext';
 import { useUse24h } from '../../../../hooks/useUse24h';
 import { formatClockRange } from '../../../../utils/clockTime';
 import { Avatar, MiniButton, StatusPill, npr } from '../Area/listKit';
-import { WEEKDAYS, attendance, classState, hasStarted, isBooked, isHere, personState, stillToPay, whyNoAdd } from './classes';
+import { WEEKDAYS, attendance, classState, hasStarted, isBooked, isHere, personState, reasonInClock, stillToPay, whyNoAdd } from './classes';
 import { ClassCheckout, ClassPersonField, PaymentHistory, contactOf, useClassAccess, useClassPerson } from './classPeople';
 
 const PERSON_STATUS = {
@@ -101,6 +101,7 @@ const ClassPanel = ({ cls, payFor = null, canManage = false, onEdit, onClose, on
   const taking = canChange && started;
   const { came, noShow } = attendance(list, ticks);
   const owing = stillToPay(list);
+  const owingAfterClose = stillToPay(list.filter((p) => came.includes(p.booking_id))); // a no-show owes nothing
 
   const add = () => write(() => bookClassSpot({ sessionId: c.id, who: person.who, requestId: person.requestId() }), (data, fresh) => {
     notify(`${person.name} added to ${c.name}`);
@@ -130,7 +131,7 @@ const ClassPanel = ({ cls, payFor = null, canManage = false, onEdit, onClose, on
   };
   const close = () => write(() => closeClass({ sessionId: c.id, came }), (d) => {
     setTicks({});
-    notify(`Class closed. ${d.no_show ? `${people(d.no_show)} marked no-show.` : 'Everyone came.'}${owing.count ? ` ${owing.count} still to pay.` : ''}`);
+    notify(`Class closed. ${d.no_show ? `${people(d.no_show)} marked no-show.` : 'Everyone came.'}${owingAfterClose.count ? ` ${owingAfterClose.count} still to pay.` : ''}`);
   }).then(() => setAsk(null));
 
   const bookedLine = c.booked > 0 ? ` ${people(c.booked)} ${c.booked === 1 ? 'is' : 'are'} booked. Their spots are cancelled and anything they paid is refunded.` : '';
@@ -152,8 +153,8 @@ const ClassPanel = ({ cls, payFor = null, canManage = false, onEdit, onClose, on
     <span className="flex items-center gap-3 min-w-0">
       <Avatar name={p.name} size={30} />
       <span className="min-w-0 flex-1">
-        <span className="block text-[13px] font-body-medium text-text-primary truncate">{p.name}</span>
-        <span className="block text-[12.5px] text-text-tertiary truncate">{[contactOf(p), moneyText(p)].filter(Boolean).join(' · ')}</span>
+        <span className="block text-[13px] font-body-medium text-text-primary break-words">{p.name}</span>
+        <span className="block text-[12.5px] text-text-tertiary break-words">{[contactOf(p), moneyText(p)].filter(Boolean).join(' · ')}</span>
       </span>
     </span>
   );
@@ -174,7 +175,7 @@ const ClassPanel = ({ cls, payFor = null, canManage = false, onEdit, onClose, on
             ['Length', `${c.minutes} min`],
             c.price != null && ['Price', npr(c.price)],
             state.label && ['State', state.label],
-            c.cancel_reason && ['Reason', c.cancel_reason],
+            c.cancel_reason && ['Reason', reasonInClock(c.cancel_reason, use24h)],
           ]} />
           <InlineError message={error} />
 
@@ -254,7 +255,7 @@ const ClassPanel = ({ cls, payFor = null, canManage = false, onEdit, onClose, on
       )}
       {ask?.kind === 'close' && (
         <ConfirmDialog title="Close class" tone="warning" confirmVariant="primary" requireReason={false} isSubmitting={busy} onConfirm={close} onClose={() => setAsk(null)} confirmLabel="Close class"
-          message={`${came.length} came. ${noShow ? `${people(noShow)} not ticked ${noShow === 1 ? 'becomes a no-show' : 'become no-shows'}.` : 'No no-shows.'}${owing.count ? ` ${owing.count} still ${owing.count === 1 ? 'has' : 'have'} to pay${seeMoney ? ` (${npr(owing.total)})` : ''}.` : ''} Attendance cannot be changed after this.`} />
+          message={`${came.length} came. ${noShow ? `${people(noShow)} not ticked ${noShow === 1 ? 'becomes a no-show' : 'become no-shows'}.` : 'No no-shows.'}${owingAfterClose.count ? ` ${owingAfterClose.count} still ${owingAfterClose.count === 1 ? 'has' : 'have'} to pay${seeMoney ? ` (${npr(owingAfterClose.total)})` : ''}.` : ''} Attendance cannot be changed after this.`} />
       )}
       {ask?.kind === 'spot' && (
         <ConfirmDialog title={`Cancel ${ask.person.name}'s spot?`} requireReason={false} isSubmitting={busy} onConfirm={() => cancelSpot(ask.person)} onClose={() => setAsk(null)} confirmLabel="Cancel spot" cancelLabel="Keep"

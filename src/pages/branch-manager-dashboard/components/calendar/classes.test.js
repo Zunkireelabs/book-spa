@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { attendance, canDragClass, classDrop, classState, needAttendance, personState, stillToPay, weeklyDates, whyNoAdd } from './classes';
+import { attendance, canDragClass, classDrop, classState, needAttendance, personState, reasonInClock, stillToPay, weeklyDates, whyNoAdd } from './classes';
 import { groupPeople } from './classPeople';
 
 const now = { today: '2026-12-27', hm: '12:00' };
@@ -71,4 +71,10 @@ describe('people of a class', () => {
     const list = groupPeople([row('2030-01-07'), row('2030-01-14'), row('2030-01-07', { name: 'Bina', phone: '2' })]);
     expect(list.map((x) => [x.name, x.dates.length])).toEqual([['Asha', 2], ['Bina', 1]]);
   });
+});
+
+it('a clash reason from the database is shown in the clock the viewer uses', () => {
+  expect(reasonInClock('Asha teaches Mat Pilates 19:00–20:00', false)).toBe('Asha teaches Mat Pilates 7:00–8:00pm');
+  expect(reasonInClock('Asha teaches Mat Pilates 19:00–20:00', true)).toBe('Asha teaches Mat Pilates 19:00–20:00');
+  expect(reasonInClock('Studio A is taken', false)).toBe('Studio A is taken');
 });
