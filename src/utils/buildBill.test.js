@@ -89,3 +89,24 @@ describe('ZNLY-615: a price edit is named on the bill', () => {
     expect(mixed.discount.label).toBeUndefined();
   });
 });
+
+describe('a class spot on the bill', () => {
+  const spot = (o) => row({ n: 1, service: 'Mat Pilates', base: 800, final: 800, classSpot: true, ...o });
+  const paid = (amount) => [{ amount, mode: 'cash', at: '2026-11-19T01:00' }];
+  it('a kept payment is printed as charged, up to the amount kept', () => {
+    const b = buildBill({ rows: [spot({ status: 'No Show', payments: paid(300) })], billNumber: 'X' });
+    expect(b.lines[0]).toMatchObject({ cancelled: false, price: 300 });
+    expect(b).toMatchObject({ total: 300, paidTotal: 300, stillToPay: 0 });
+  });
+  it('a refunded spot and an unpaid no-show are not charged', () => {
+    const refunded = buildBill({ rows: [spot({ status: 'Cancelled', payments: paid(800), refunds: [{ amount: 800, at: '2026-11-19T02:00' }] })], billNumber: 'X' });
+    expect(refunded.lines[0]).toMatchObject({ cancelled: true, price: 0 });
+    expect(buildBill({ rows: [spot({ status: 'No Show' })], billNumber: 'X' }).lines[0]).toMatchObject({ cancelled: true, price: 0 });
+  });
+  it('a part-paid spot shows what is left', () => {
+    expect(buildBill({ rows: [spot({ payments: paid(300) })], billNumber: 'X' })).toMatchObject({ total: 800, stillToPay: 500 });
+  });
+  it('an ordinary No Show bill is unchanged', () => {
+    expect(buildBill({ rows: [spot({ classSpot: false, status: 'No Show', payments: paid(300) })], billNumber: 'X' }).lines[0]).toMatchObject({ cancelled: true, price: 0 });
+  });
+});

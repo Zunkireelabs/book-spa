@@ -1,3 +1,4 @@
+import { needsTherapist } from './freeNow';
 import { describe, it, expect } from 'vitest';
 import {
   makeRange, stepRange, rangeLabel, dayHeading, lateMinutes, formatLate, isDimmed, nowLineIndex, inView, viewCounts,
@@ -151,5 +152,19 @@ describe('sort / group', () => {
   it('groups by day', () => {
     const g = groupByDay(sortBookings(rows, 'time'));
     expect(g.map((x) => [x.date, x.rows.length])).toEqual([['2026-10-15', 2], ['2026-10-16', 1]]);
+  });
+});
+
+describe('a class spot in the Bookings list', () => {
+  it('has no row action, is never late and never needs a team member', () => {
+    const b = { status: 'confirmed', date: '2026-12-27', time: '07:00', startTime: '07:00:00', therapists: [] };
+    const at = { today: '2026-12-27', nowHM: '09:00' };
+    expect(nextAction(b)).toMatchObject({ id: 'assign' });
+    expect(lateMinutes(b, at)).toBe(120);
+    expect(needsTherapist(b, { date: '2026-12-27', nowMin: 540 })).toBe(true);
+    const spot = { ...b, isClassSpot: true };
+    expect(nextAction(spot)).toBeNull();
+    expect(lateMinutes(spot, at)).toBeNull();
+    expect(needsTherapist(spot, { date: '2026-12-27', nowMin: 540 })).toBe(false);
   });
 });

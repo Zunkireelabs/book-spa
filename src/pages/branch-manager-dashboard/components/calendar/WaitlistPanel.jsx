@@ -16,9 +16,10 @@ import CustomerAutocomplete from '../../../../components/ui/CustomerAutocomplete
 import { parsePhone } from '../../../../components/ui/CountryCodeSelect';
 import PhoneField, { phoneFieldProblem, phoneFieldValue } from '../../../../components/ui/PhoneField';
 import TimeBoxInput from '../../../../components/ui/TimeBoxInput';
-import { PanelShell, FormBody, Field, TextInput, SelectField, DateField, InlineError, CONTROL } from '../../../../components/ui/PanelFormKit';
-import { fetchWaitlist, addToWaitlist, updateWaitlistEntry, removeFromWaitlist, isOverallBranch } from '../../../../services/api';
+import { PanelShell, FormBody, Field, TextInput, SelectField, DateField, InlineError, Segmented, CONTROL, formatShortDate } from '../../../../components/ui/PanelFormKit';
+import { fetchWaitlist, addToWaitlist, updateWaitlistEntry, removeFromWaitlist, fetchClassWaitlist, isOverallBranch } from '../../../../services/api';
 import { nepalNow } from '../../../../utils/customerDirectory';
+import { formatPhoneGrouped } from '../../../../utils/phone';
 import { useIndustry } from '../../../../hooks/useIndustry';
 import { useClock } from '../../../../hooks/useUse24h';
 import Tooltip from 'components/ui/Tooltip';
@@ -65,6 +66,20 @@ export const useWaitlistEntries = (branchId, refreshToken) => {
 
   useEffect(() => { load(); }, [load, refreshToken]);
   return { entries, loading, error, setError, sort, setSort, reload: load };
+};
+
+// Fitness: the classes that have people waiting. null for every other business. Read again whenever the calendar's classes are.
+export const useClassWaitlist = (branchId, classes) => {
+  const [wl, setWl] = useState(null);
+  useEffect(() => {
+    if (!branchId || !classes) return undefined;
+    let live = true;
+    fetchClassWaitlist(branchId).then(({ data, error }) => {
+      if (live) setWl((old) => (error ? { list: [], count: 0, ...old, error: error.message } : { list: data, count: data.reduce((n, c) => n + c.waitlist.length, 0), error: '' }));
+    });
+    return () => { live = false; };
+  }, [branchId, classes]);
+  return branchId ? wl : null;
 };
 
 export const WaitlistEntryForm = ({ initial, services, therapists, branchId, staffLabel, onCancel, onSaved }) => {
@@ -340,15 +355,50 @@ const WaitlistList = ({ wl, branchId, therapistName, staffLabel, locationLabel, 
   );
 };
 
+const ClassWaitlist = ({ classWl, canViewCustomerDetails, onOpenClass }) => {
+  const clock = useClock();
+  return (
+    <div className="flex-1 min-h-0 overflow-y-auto p-3.5 space-y-2.5">
+      <InlineError message={classWl.error} />
+      {classWl.list.length === 0 && !classWl.error && (
+        <div className="border border-border rounded-spa-lg p-5 text-center">
+          <p className="text-[13.5px] font-body-semibold text-text-primary">No one is waiting for a class</p>
+          <p className="mt-1 text-xs text-text-secondary">Open a full class to add someone to its waitlist.</p>
+        </div>
+      )}
+      {classWl.list.map((c) => (
+        <div key={c.id} className="border border-border rounded-spa-lg p-3 max-lg:p-3.5 bg-surface space-y-1.5">
+          <p className="font-body font-body-semibold text-[13.5px] text-text-primary truncate">{c.name}</p>
+          <p className="text-xs text-text-secondary">{formatShortDate(c.date)} · {clock(c.start_time)}</p>
+          {c.booked < c.spots && <p className="text-xs font-body-medium text-primary">A spot is free. {c.waitlist.length} {c.waitlist.length === 1 ? 'person is' : 'people are'} waiting.</p>}
+          <ol className="text-[12.5px] divide-y divide-border">
+            {c.waitlist.map((w, i) => (
+              <li key={w.id} className="flex items-center justify-between gap-3 py-1.5 max-lg:min-h-11">
+                <span className="min-w-0 truncate text-text-primary">{i + 1}. {w.name}</span>
+                {w.phone && canViewCustomerDetails
+                  ? <a href={`tel:${w.phone}`} className="text-primary hover:underline whitespace-nowrap">{formatPhoneGrouped(w.phone)}</a>
+                  : <span className="text-text-secondary whitespace-nowrap">{w.phone || w.email || ''}</span>}
+              </li>
+            ))}
+          </ol>
+          <button type="button" onClick={() => onOpenClass(c.id)} className="w-full h-9 max-lg:h-11 rounded-spa border border-border text-[13px] font-body font-body-medium text-text-primary hover:bg-background">Open class</button>
+        </div>
+      ))}
+    </div>
+  );
+};
+
 // Desktop (lg+): a docked column beside the calendar that collapses to a rail with the count. Below lg the same list opens as a
 // full-width sheet from the calendar header's Waitlist button (`sheetOpen` / `onCloseSheet`).
-const WaitlistPanel = ({ wl, branchId, services = [], therapists = [], collapsed, onToggleCollapse, onBookIn, canViewCustomerDetails = true, sheetOpen = false, onCloseSheet }) => {
+const WaitlistPanel = ({ wl, branchId, services = [], therapists = [], collapsed, onToggleCollapse, onBookIn, canViewCustomerDetails = true, sheetOpen = false, onCloseSheet, classWl = null, onOpenClass }) => {
   const { staffLabel, locationLabel } = useIndustry();
   const viewOnly = useViewOnly();
   const [formOpen, setFormOpen] = useState(false);
   const [editingEntry, setEditingEntry] = useState(null);
   const [confirmRemove, setConfirmRemove] = useState(null);
   const [removing, setRemoving] = useState(false);
+  const [tab, setTab] = useState('classes'); // fitness only
+  const waiting = wl.entries.length + (classWl?.count || 0);
 
   const therapistName = useMemo(() => {
     const map = {};
@@ -393,6 +443,15 @@ const WaitlistPanel = ({ wl, branchId, services = [], therapists = [], collapsed
     ...(viewOnly && { onAdd: undefined, onBookIn: undefined, onEdit: undefined, onRemove: undefined }),
   };
 
+  const lists = (compactHeader) => (
+    <>
+      {classWl && <div className="px-3.5 pb-3"><Segmented options={[['classes', `Classes (${classWl.count})`], ['private', `Private sessions (${wl.entries.length})`]]} value={tab} onChange={setTab} /></div>}
+      {classWl && tab === 'classes'
+        ? <ClassWaitlist classWl={classWl} canViewCustomerDetails={canViewCustomerDetails} onOpenClass={onOpenClass} />
+        : <WaitlistList {...listProps} compactHeader={compactHeader} />}
+    </>
+  );
+
   const overlays = (
     <>
       {formOpen && (
@@ -435,9 +494,9 @@ const WaitlistPanel = ({ wl, branchId, services = [], therapists = [], collapsed
   }, [sheetOpen]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const sheet = (
-    <SidePanel isOpen={sheetOpen} title={`Waitlist · ${wl.entries.length} waiting`} onClose={onCloseSheet}>
+    <SidePanel isOpen={sheetOpen} title={`Waitlist · ${waiting} waiting`} onClose={onCloseSheet}>
       <div className="flex flex-col h-full mx-0 pt-3">
-        <WaitlistList {...listProps} compactHeader />
+        {lists(true)}
       </div>
     </SidePanel>
   );
@@ -449,11 +508,11 @@ const WaitlistPanel = ({ wl, branchId, services = [], therapists = [], collapsed
           type="button"
           onClick={onToggleCollapse}
           className="max-lg:hidden shrink-0 w-9 border-l border-border bg-background hover:bg-primary/5 flex flex-col items-center justify-start pt-4 gap-2 text-text-secondary"
-          aria-label={`Show waitlist, ${wl.entries.length} waiting`}
+          aria-label={`Show waitlist, ${waiting} waiting`}
         >
           <Icon name="ListPlus" size={16} />
-          {wl.entries.length > 0 && (
-            <span className="text-[10px] font-bold bg-primary text-white rounded-full min-w-4 h-4 px-1 flex items-center justify-center">{wl.entries.length}</span>
+          {waiting > 0 && (
+            <span className="text-[10px] font-bold bg-primary text-white rounded-full min-w-4 h-4 px-1 flex items-center justify-center">{waiting}</span>
           )}
         </button></Tooltip>
         {sheet}
@@ -468,13 +527,13 @@ const WaitlistPanel = ({ wl, branchId, services = [], therapists = [], collapsed
         <div className="flex items-center justify-between px-3.5 pt-3.5 pb-2.5">
           <div>
             <b className="font-heading font-heading-semibold text-sm text-text-primary">Waitlist</b>
-            <span className="ml-2 text-xs text-text-secondary">{wl.entries.length} waiting</span>
+            <span className="ml-2 text-xs text-text-secondary">{waiting} waiting</span>
           </div>
           <Tooltip label="Hide" className="contents"><button type="button" onClick={onToggleCollapse} aria-label="Hide waitlist" className="w-[30px] h-[30px] flex items-center justify-center rounded-spa hover:bg-background text-text-secondary">
             <Icon name="PanelRightClose" size={16} />
           </button></Tooltip>
         </div>
-        <WaitlistList {...listProps} />
+        {lists(false)}
       </aside>
       {sheet}
       {overlays}

@@ -780,7 +780,9 @@ export async function fetchFrontDeskQueue({ branchId, date }) {
   try {
     const [today, owed] = await Promise.all([
       supabase.from('bookings').select(QUEUE_SELECT).eq('branch_id', branchId).eq('date', date)
-        .in('status', ['Pending', 'Confirmed', 'In-Progress', 'Completed']).order('start_time').limit(300),
+        .in('status', ['Pending', 'Confirmed', 'In-Progress', 'Completed'])
+        .or('class_session_id.is.null,status.eq.Completed') // a class spot has no staff and no check-in of its own: only its unpaid money queues here
+        .order('start_time').limit(300),
       owedBookingsQuery(QUEUE_SELECT).eq('branch_id', branchId).lt('date', date).limit(200), // earlier days still owing money
     ]);
     if (today.error || owed.error) throw (today.error || owed.error);
@@ -21619,7 +21621,7 @@ export async function recordInvoicePrint({ invoiceId, printType }) {
 // ───────────────────────── ZNLY-410: bills (one bill = a visit, or one booking) ─────────────────────────
 // A bill is built live from booking rows + payments (nothing stored but its number, migration 435). These return raw rows in the shape
 // utils/buildBill.js wants; the drawing never touches the database.
-const BILL_SELECT = 'id, booking_number, visit_id, customer_id, customer_name, customer_phone, branch_id, date, start_time, end_time, status, base_amount, discount_amount, discount_reason, final_amount, service_name_snapshot, therapist_name_snapshot, service:services(name), therapist:therapists(name), payments(amount, payment_mode, created_at), payment_refunds(amount, created_at), booking_tips(amount)';
+const BILL_SELECT = 'id, booking_number, visit_id, class_session_id, customer_id, customer_name, customer_phone, branch_id, date, start_time, end_time, status, base_amount, discount_amount, discount_reason, final_amount, service_name_snapshot, therapist_name_snapshot, service:services(name), therapist:therapists(name), payments(amount, payment_mode, created_at), payment_refunds(amount, created_at), booking_tips(amount)';
 const shortStaff = (n) => { const w = String(n || '').trim().split(/\s+/).filter(Boolean); return w.length > 1 ? `${w[0]} ${w[w.length - 1][0]}.` : (w[0] || ''); };
 const toBillRow = (b) => ({
   id: b.id, visitId: b.visit_id, bookingNumber: b.booking_number, date: b.date, startTime: b.start_time, endTime: b.end_time, status: b.status,
@@ -21629,6 +21631,7 @@ const toBillRow = (b) => ({
   payments: (b.payments || []).map((p) => ({ amount: Number(p.amount || 0), mode: p.payment_mode, at: p.created_at })),
   refunds: (b.payment_refunds || []).map((x) => ({ amount: Number(x.amount || 0), at: x.created_at })),
   tip: (b.booking_tips || []).reduce((s, t) => s + Number(t.amount || 0), 0),
+  classSpot: !!b.class_session_id,
 });
 // Product lines bought on these bookings (V26), refunded sales left off.
 async function loadBillProducts(bookingIds) {
@@ -21815,18 +21818,21 @@ async function classRpc(name, args, fallback = "Couldn't save the class. Please 
   }
 }
 
-export async function fetchClassSessions(branchId, from, to) {
-  // The all-locations view reads one location at a time (the RPC takes one).
+// The all-locations view reads one location at a time (the RPCs take one).
+async function classesOfBranches(branchId, name, args, fallback) {
   let branchIds = [resolveBranchId(branchId)];
   if (isOverallBranch(branchId)) {
     const { data, error } = await fetchAllBranches();
-    if (error) return { data: null, error: classError(error, "Couldn't load the classes.") };
+    if (error) return { data: null, error: classError(error, fallback) };
     branchIds = (data || []).map((b) => b.id);
   }
-  const results = await Promise.all(branchIds.map((id) => classRpc('get_class_sessions', { p_branch: id, p_from: from, p_to: to }, "Couldn't load the classes.")));
+  const results = await Promise.all(branchIds.map((id) => classRpc(name, { p_branch: id, ...args }, fallback)));
   const failed = results.find((r) => r.error);
   return failed || { data: results.flatMap((r, i) => (r.data || []).map((c) => ({ ...c, branch_id: branchIds[i] }))), error: null };
 }
+
+export const fetchClassSessions = (branchId, from, to) =>
+  classesOfBranches(branchId, 'get_class_sessions', { p_from: from, p_to: to }, "Couldn't load the classes.");
 
 export const saveClassType = ({ id = null, name, minutes, price, category, description }) =>
   classRpc('class_type_save', { p_id: id, p_name: name, p_minutes: minutes, p_price: price, p_category: category, p_description: description || null });
@@ -21849,7 +21855,49 @@ export const changeClassWeekly = ({ sessionId, allDays, weekday = null, start = 
 
 export const cancelClass = ({ sessionId, reason = null }) => classRpc('class_cancel', { p_session: sessionId, p_reason: reason });
 
-export const stopClassWeekly = ({ sessionId, allDays }) => classRpc('class_stop_weekly', { p_session: sessionId, p_all_days: allDays, p_confirm: true });
+// Without `confirm`, a stop that would cancel people writes nothing and answers { success: false, dates, people }.
+export const stopClassWeekly = ({ sessionId, allDays, confirm = false }) => classRpc('class_stop_weekly', { p_session: sessionId, p_all_days: allDays, p_confirm: confirm });
+
+// ── People in a class (migration-547) ──
+export const fetchClass = (sessionId) => classRpc('get_class', { p_session: sessionId }, "Couldn't load the class.");
+export const fetchClassWaitlist = (branchId) => classesOfBranches(branchId, 'get_class_waitlist', {}, "Couldn't load the waitlist.");
+
+// `who`: an existing { customerId, gender } or a new { name, phone, email, gender }, or { walkIn: true, name }. The same requestId never books twice.
+const personArgs = (sessionId, who, requestId) => ({
+  p_session: sessionId, p_customer: who.customerId || null, p_name: who.name || null, p_phone: who.phone || null, p_email: who.email || null,
+  p_gender: who.gender || null, p_request_id: requestId,
+});
+export const bookClassSpot = ({ sessionId, who, requestId }) => classRpc('class_book', { ...personArgs(sessionId, who, requestId), p_walk_in: !!who.walkIn }, "Couldn't add them. Please try again.");
+export const addToClassWaitlist = ({ sessionId, who, requestId }) => classRpc('class_wait_add', personArgs(sessionId, who, requestId), "Couldn't add them. Please try again.");
+export const bookFromClassWaitlist = (id) => classRpc('class_wait_book', { p_wait: id }, "Couldn't add them. Please try again.");
+export const removeFromClassWaitlist = (id) => classRpc('class_wait_remove', { p_wait: id }, "Couldn't remove them. Please try again.");
+// keepPayment: null = the database asks (CHOOSE_REFUND) when it is late and paid; false = refund; true = keep the money.
+export const cancelClassSpot = ({ bookingId, keepPayment = null }) =>
+  classRpc('class_cancel_spot', { p_booking: bookingId, p_reason: null, p_keep_payment: keepPayment }, "Couldn't cancel the spot. Please try again.");
+export const closeClass = ({ sessionId, came }) => classRpc('class_close', { p_session: sessionId, p_came: came }, "Couldn't close the class. Please try again.");
+export const fetchClassPayments = (bookingId) => classRpc('class_payment_history', { p_booking: bookingId }, "Couldn't load the payments.");
+// → { session_id, name, date, start_time, end_time } or null for an ordinary booking.
+export const fetchClassSpot = (bookingId) => classRpc('class_spot_info', { p_booking: bookingId }, "Couldn't check this booking.");
+export const saveClassSettings = ({ cancelHours = null, dropIns = null }) =>
+  classRpc('class_settings_save', { p_cancel_hours: cancelHours, p_drop_ins: dropIns }, "Couldn't save the setting. Please try again.");
+
+// Classes of a day that still hold people and are not closed, with the bookings in them: they stop the day from closing.
+export async function fetchClassesToClose(branchId, date) {
+  try {
+    const [classes, spots] = await Promise.all([
+      fetchClassSessions(branchId, date, date),
+      supabase.from('bookings').select('id, class_session_id').eq('branch_id', resolveBranchId(branchId)).eq('date', date).eq('status', 'Confirmed').not('class_session_id', 'is', null),
+    ]);
+    if (classes.error || spots.error) throw classes.error || spots.error;
+    const open = classes.data
+      .map((c) => ({ id: c.id, name: c.name, date: c.date, startTime: c.start_time, bookingIds: spots.data.filter((b) => b.class_session_id === c.id).map((b) => b.id) }))
+      .filter((c) => c.bookingIds.length);
+    return { data: open, error: null };
+  } catch (error) {
+    console.error('[API] fetchClassesToClose error:', error.message);
+    return { data: [], error };
+  }
+}
 
 export async function fetchClassTypes() {
   try {

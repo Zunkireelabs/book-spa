@@ -6,11 +6,13 @@ import DayMoneyRows from '../../../components/ui/DayMoneyRows';
 import Icon from '../../../components/AppIcon';
 import Button from '../../../components/ui/Button';
 import ConfirmDialog from '../../../components/ui/ConfirmDialog';
-import { getDailySummary, closeDay, getDayUnfinishedBookings } from '../../../services/api';
+import { getDailySummary, closeDay, getDayUnfinishedBookings, fetchClassesToClose } from '../../../services/api';
 import { closeDayBlock, unpaidCloseWarning } from '../../../lib/closeDay';
 import { wordBranch } from '../../../utils/industryTerms';
-import { formatClockIso } from '../../../utils/clockTime';
+import { formatClockIso, formatClockTime } from '../../../utils/clockTime';
 import { useUse24h } from '../../../hooks/useUse24h';
+import { useIndustry } from '../../../hooks/useIndustry';
+import { useOrg } from '../../../contexts/OrgContext';
 
 function formatNPR(amount) {
   // Whole rupees show without decimals; paise show both digits (25,600 vs 1,234.50), never ".00" and never hidden.
@@ -26,6 +28,9 @@ function formatDate(dateStr) {
 
 const DailyClosingPanel = ({ branchId, onOpenBooking, date }) => {   // `date`: the day to close (Sales daily summary); default today
   const [use24h] = useUse24h();
+  const { isFitness } = useIndustry();
+  const { org } = useOrg();
+  const [classes, setClasses] = useState([]);   // fitness: classes with people in them that are still open
   const today = nepalToday();
   const [selectedDate, setSelectedDate] = useState(date || today);
   const [summary, setSummary] = useState(null);
@@ -45,6 +50,7 @@ const DailyClosingPanel = ({ branchId, onOpenBooking, date }) => {   // `date`: 
     const { data, error: fetchError } = await getDailySummary(branchId, selectedDate);
     const { data: openRows } = await getDayUnfinishedBookings(branchId, selectedDate);
     setUnfinished(openRows || []);
+    if (isFitness) setClasses((await fetchClassesToClose(branchId, selectedDate)).data);
 
     if (fetchError) {
       setError(friendlyError(fetchError, 'Failed to load daily summary.'));
@@ -52,7 +58,7 @@ const DailyClosingPanel = ({ branchId, onOpenBooking, date }) => {   // `date`: 
       setSummary(data);
     }
     setLoading(false);
-  }, [branchId, selectedDate]);
+  }, [branchId, selectedDate, isFitness]);
 
   useEffect(() => {
     loadSummary();
@@ -74,7 +80,7 @@ const DailyClosingPanel = ({ branchId, onOpenBooking, date }) => {   // `date`: 
     setClosing(false);
   };
 
-  const block = closeDayBlock(unfinished);
+  const block = closeDayBlock(unfinished, classes);
   // ZNLY-234: open day = one set of figures; closed day = at close / after close / now, never mixed
   const view = dayMoneyView(summary);
   const headline = view.headline;
@@ -281,7 +287,7 @@ const DailyClosingPanel = ({ branchId, onOpenBooking, date }) => {   // `date`: 
                   {block.blocked && (
                     <div className="mt-3 p-3 rounded-spa border border-error/30 bg-error/5" data-close-blocked>
                       <p className="text-sm text-error font-medium">Can't close the day yet</p>
-                      <p className="text-sm text-text-secondary mt-1">{block.message}</p>
+                      {block.message && <p className="text-sm text-text-secondary mt-1">{block.message}</p>}
                       <ul className="mt-2 space-y-1">
                         {block.rows.map((r) => (
                           <li key={r.bookingId} className="flex items-center gap-2 text-sm text-text-primary max-md:min-h-11">
@@ -289,6 +295,19 @@ const DailyClosingPanel = ({ branchId, onOpenBooking, date }) => {   // `date`: 
                           </li>
                         ))}
                       </ul>
+                      {block.classes?.length > 0 && (
+                        <>
+                          <p className="text-sm text-text-secondary mt-2">Close the class first. Take attendance and close it in the calendar.</p>
+                          <ul className="mt-2 space-y-1">
+                            {block.classes.map((c) => (
+                              <li key={c.id} className="flex items-center gap-2 text-sm text-text-primary max-md:min-h-11">
+                                <span className="font-medium">{c.name}</span><span className="text-text-secondary">{formatClockTime(c.startTime, use24h)}</span>
+                                <a href={`/${org?.slug}/dashboard?view=calendar&date=${c.date}&class=${c.id}`} target="_blank" rel="noreferrer" className="text-primary hover:underline">Open class</a>
+                              </li>
+                            ))}
+                          </ul>
+                        </>
+                      )}
                     </div>
                   )}
                 </div>
@@ -305,7 +324,7 @@ const DailyClosingPanel = ({ branchId, onOpenBooking, date }) => {   // `date`: 
                 </Button>
                 {block.blocked && (
                   <p className="text-xs text-warning text-right max-md:text-center -mt-2" data-close-reason>
-                    Finish the {block.rows.length} {block.rows.length === 1 ? 'booking' : 'bookings'} above first
+                    {block.count ? `Finish the ${block.count} ${block.count === 1 ? 'booking' : 'bookings'} above first` : 'Close the class first'}
                   </p>
                 )}
               </div>

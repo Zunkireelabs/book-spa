@@ -7,7 +7,7 @@ import Input from '../../../../components/ui/Input';
 import ModalShell from '../../../../components/ui/ModalShell';
 import { useIndustry } from '../../../../hooks/useIndustry';
 import { DB_DOW_LABELS } from '../../../../utils/staffDay';
-import { updateOrgBookingSetting, fetchAvailabilityRolloutCheck, setEnforceStaffAvailability, setAllowStaffOverlap, setRequireCustomerPhone, setMultiServiceBookings, setExtendByDrag, updateOrgProfileSetting } from '../../../../services/api';
+import { updateOrgBookingSetting, fetchAvailabilityRolloutCheck, setEnforceStaffAvailability, setAllowStaffOverlap, setRequireCustomerPhone, setMultiServiceBookings, setExtendByDrag, updateOrgProfileSetting, saveClassSettings } from '../../../../services/api';
 import { localizeBranch } from '../../../../utils/industryTerms';
 import SettingsSectionHeading from '../../../../components/ui/SettingsSectionHeading';
 
@@ -154,10 +154,47 @@ const OnlineRuleRows = ({ idBase, keyBase, title, description, hoursAriaLabel, s
   );
 };
 
+// Fitness studios: how late a class spot can be cancelled for free, and whether single classes are sold.
+const ClassRuleRows = ({ hours, dropIns, saving, onSave }) => {
+  const [draft, setDraft] = useState(null);   // null = showing the saved value
+  const text = draft ?? String(hours);
+  const num = /^\d+$/.test(text.trim()) ? Number(text) : NaN;
+  const valid = num >= 0 && num <= 168;
+  return (
+    <>
+      <div className="flex flex-col gap-3 p-3 border border-border rounded-spa sm:flex-row sm:items-center sm:justify-between">
+        <div className="pr-4">
+          <div className="flex items-center gap-2 font-body font-body-medium text-sm text-text-primary">
+            <label htmlFor="class-cancel-hours">Free cancellation until</label>
+            <div className="w-20 shrink-0">
+              <Input id="class-cancel-hours" type="number" inputMode="numeric" min={0} max={168} step={1} value={text} onChange={(e) => setDraft(e.target.value)} disabled={saving === 'class_cancel_hours'} aria-invalid={!valid} />
+            </div>
+            <span>hours before the class</span>
+          </div>
+          <p className="font-caption text-xs text-text-secondary mt-1">After that, staff choose to refund or keep the payment.</p>
+          {!valid && <p className="font-caption text-xs text-error mt-1" role="alert">Enter a whole number from 0 to 168.</p>}
+        </div>
+        <Button variant="primary" className="self-end sm:self-auto shrink-0" disabled={!valid || draft === null || num === hours || saving === 'class_cancel_hours'}
+          onClick={async () => { if (await onSave('class_cancel_hours', { cancelHours: num })) setDraft(null); }}>Save</Button>
+      </div>
+      <label className="flex items-center justify-between p-3 border border-border rounded-spa cursor-pointer hover:bg-background">
+        <div className="pr-4">
+          <span className="font-body font-body-medium text-sm text-text-primary">Sell drop-ins</span>
+          <p className="font-caption text-xs text-text-secondary">Customers can book a single class and pay at the studio.</p>
+        </div>
+        <button type="button" role="switch" aria-checked={dropIns} aria-label="Sell drop-ins" disabled={saving === 'class_drop_ins'} onClick={() => onSave('class_drop_ins', { dropIns: !dropIns })}
+          className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full spa-transition-fast ${dropIns ? 'bg-success' : 'bg-border'} ${saving === 'class_drop_ins' ? 'opacity-50' : ''}`}>
+          <span className={`inline-block h-4 w-4 rounded-full bg-white spa-transition-fast transform ${dropIns ? 'translate-x-6' : 'translate-x-1'}`} />
+        </button>
+      </label>
+    </>
+  );
+};
+
 const BookingSettingsPanel = () => {
   const org = useOrg();
   const { refreshOrg, orgId, orgSettings, enforceStaffAvailability, allowStaffOverlap, requireCustomerPhone, multiServiceBookings, canExtend } = org;
-  const { staffLabel, staffLabelPlural, branchWord } = useIndustry();
+  const { staffLabel, staffLabelPlural, branchWord, isFitness } = useIndustry();
   const [saving, setSaving] = useState(null);
   const [error, setError] = useState(null);
   // ZNLY-748: how many services one online booking may hold (settings.max_online_services, 2..10, shown as 3 until set; the server clamps the same range).
@@ -178,6 +215,14 @@ const BookingSettingsPanel = () => {
     setError(null);
     setSaving(key);
     const r = await updateOrgProfileSetting(key, value);
+    if (r.error) setError(friendlyError(r.error, 'Failed to update setting.')); else await refreshOrg();
+    setSaving(null);
+    return !r.error;
+  };
+  const saveClassRule = async (key, values) => {
+    setError(null);
+    setSaving(key);
+    const r = await saveClassSettings(values);
     if (r.error) setError(friendlyError(r.error, 'Failed to update setting.')); else await refreshOrg();
     setSaving(null);
     return !r.error;
@@ -401,6 +446,7 @@ const BookingSettingsPanel = () => {
             </label>
           );
         })}
+        {isFitness && <ClassRuleRows hours={org.classCancelHours} dropIns={org.classDropIns} saving={saving} onSave={saveClassRule} />}
         <OnlineRuleRows idBase="customer-cancel" keyBase="customer_cancel" title="Customers can cancel online" description="Customers can cancel a booking they made on Zennly, if it isn't paid yet." settings={orgSettings} saving={saving} onSave={saveOnlineRule} />
         <OnlineRuleRows idBase="customer-reschedule" keyBase="customer_reschedule" title="Customers can reschedule online" hoursAriaLabel="Hours before the appointment customers can reschedule" description="Customers can move a booking they made on Zennly to another day or time, if it isn't paid yet. They can move it up to 2 times." settings={orgSettings} saving={saving} onSave={saveOnlineRule} />
       </div>

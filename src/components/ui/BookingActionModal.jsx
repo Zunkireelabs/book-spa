@@ -26,7 +26,8 @@ import { paymentStatusLabel } from '../../utils/paymentStatusLabel';
 const payTone = (b) => ({ success: 'text-success', neutral: 'text-text-secondary', warning: 'text-warning' })[paymentStatusLabel(b).tone];
 import BillActions from './Bill/BillActions';
 import { deleteBlockers } from '../../utils/deleteBlockers';
-import { getBookingPanel, extendBooking, fetchComboSteps, assignComboLine } from '../../services/api';
+import { getBookingPanel, extendBooking, fetchComboSteps, assignComboLine, fetchClassSpot } from '../../services/api';
+import { useIndustry } from '../../hooks/useIndustry';
 import { buildBookingBlock } from '../../utils/bookingBlock';
 import { VisitStatusFlow } from './VisitStatusDialog';
 import RemoveServiceFlow from './RemoveServiceFlow';
@@ -342,7 +343,21 @@ const BookingActionModal = ({
   // definer RPC in migration 393). Everything else is removed, not shown-then-failing.
   const restricted = isRestricted(viewerProfile);
   if (restricted) { onEditBooking = undefined; onAddServiceStart = undefined; onRebookStart = undefined; onRescheduleStart = undefined; }
+  // Fitness: a spot in a class changes only from its class, so every action but the money is hidden (also until we know what this booking is).
+  const { isFitness } = useIndustry();
+  const [spot, setSpot] = useState(null); // { id, info }: info = null for an ordinary booking
+  const openId = isOpen ? booking?.bookingId : null;
+  useEffect(() => {
+    if (!isFitness || !openId) return undefined;
+    let live = true;
+    fetchClassSpot(openId).then(({ data }) => { if (live) setSpot({ id: openId, info: data || null }); });
+    return () => { live = false; };
+  }, [isFitness, openId]);
+  const classSpot = isFitness && spot?.id === openId ? spot?.info : null;
+  const actionsHidden = isFitness && (spot?.id !== openId || !!classSpot);
+  if (actionsHidden) { onEditBooking = undefined; onAddServiceStart = undefined; onRebookStart = undefined; onRescheduleStart = undefined; onUpdateStatus = undefined; }
   const [activeTab, setActiveTab] = useState('details');
+  useEffect(() => { if (classSpot && activeTab === 'assign') setActiveTab('details'); }, [classSpot, activeTab]);
   const [isFirstBooking, setIsFirstBooking] = useState(false);
   const [selectedTherapists, setSelectedTherapists] = useState([]);
   // ZNLY-312: callers that pass no day data (everything but the calendar's day view) get Free / Busy / Off from the panel's own
@@ -794,7 +809,7 @@ const BookingActionModal = ({
     { id: 'assign', label: 'Assigned', labelFull: 'Assigned', icon: 'UserCheck' },
     { id: 'discount', label: 'Discount', labelFull: 'Discount', icon: 'Percent' },
     { id: 'payment', label: 'Payment', labelFull: 'Payment', icon: 'CreditCard' }
-  ].filter((t) => canViewPrices || (t.id !== 'discount' && t.id !== 'payment'));
+  ].filter((t) => (canViewPrices || (t.id !== 'discount' && t.id !== 'payment')) && !(classSpot && t.id === 'assign'));
 
   // Valid next-status transitions (lowercase UI values)
   const getNextStatuses = (currentStatus) => {
@@ -884,7 +899,7 @@ const BookingActionModal = ({
   // A touch screen has no always-on drag grip (the card shows it only once picked, and a started booking can't be picked): it keeps this stepper.
   const coarsePointer = typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches;
   const hideLength = hasDragLength && !isPhone && !coarsePointer;
-  const canChangeLength = !hideLength && !!canExtend && !!onRefreshBooking && !!lengthBase && lengthNow > 0 && userRole !== 'admin_viewer' && !booking?.isLocked && !booking?.isCombo
+  const canChangeLength = !actionsHidden && !hideLength && !!canExtend && !!onRefreshBooking && !!lengthBase && lengthNow > 0 && userRole !== 'admin_viewer' && !booking?.isLocked && !booking?.isCombo
     && ['pending', 'confirmed', 'in-progress'].includes(String(booking?.status || '').toLowerCase());
   const changeLengthOf = async (bookingId, currentExtra, delta) => {
     if (lengthBusy) return;
@@ -900,7 +915,7 @@ const BookingActionModal = ({
   };
   const changeLength = (delta) => changeLengthOf(booking.bookingId, lengthExtra, delta);
   // The "This booking" card: a row can be made longer when it is still open (not done / cancelled), the setting is on and the day is not closed.
-  const rowLength = (r) => (!hideLength && canExtend && onRefreshBooking && userRole !== 'admin_viewer' && r.baseMinutes && r.minutes && !r.dead && !r.locked && ['pending', 'confirmed', 'in-progress'].includes(r.status)
+  const rowLength = (r) => (!actionsHidden && !hideLength && canExtend && onRefreshBooking && userRole !== 'admin_viewer' && r.baseMinutes && r.minutes && !r.dead && !r.locked && ['pending', 'confirmed', 'in-progress'].includes(r.status)
     ? { minutes: r.minutes, extra: Math.max(0, r.minutes - r.baseMinutes), busy: lengthBusy, error: lengthError?.id === r.id ? lengthError.text : '', change: (d) => changeLengthOf(r.id, Math.max(0, r.minutes - r.baseMinutes), d) }
     : null);
 
@@ -1502,7 +1517,7 @@ const BookingActionModal = ({
   // (therapist_id/room_id are in its whitelist), not the normal onAssignTherapist call that the DB immutability trigger would reject.
   // Multi-service Staff tab: one Save for every changed service. Saved one service at a time with the SAME assign call as the single-service
   // tab (no new write path): if one fails the earlier ones stay saved and the screen says which service did not.
-  const multiStaffEditable = (r) => !r.dead && !isViewer && !isLocked && ['pending', 'confirmed'].includes(r.status);
+  const multiStaffEditable = (r) => !actionsHidden && !r.dead && !isViewer && !isLocked && ['pending', 'confirmed'].includes(r.status);
   const multiStaffChanged = block.rows.filter((r) => multiStaffEditable(r) && rowChanged(r, rowPicks));
   const multiStaffIncomplete = multiStaffChanged.some((r) => {
     const optional = rooms.find((x) => x.id === rowRoom(r, rowPicks))?.requires_therapist === false;
@@ -1565,7 +1580,7 @@ const BookingActionModal = ({
   // rooms.requires_therapist, not a hardcoded room/branch list.
   // Save assignment waits for a complete pick: someone, or both people for a couple service (ZNLY-300).
 
-  const nextStatuses = isViewer ? [] : getNextStatuses(booking.status);
+  const nextStatuses = isViewer || actionsHidden ? [] : getNextStatuses(booking.status);
   // Payment is allowed on Completed bookings (pay-after-service is standard cash-spa flow).
   // Only day-lock and already-paid block it — not terminal status.
   const canPay = canViewPrices && !isViewer && ['confirmed', 'in-progress', 'completed'].includes(booking.status) && booking.paymentStatus !== 'paid' && booking.paymentStatus !== 'refunded';   // ZNLY-234: a closed day's balance can still be collected
@@ -1913,7 +1928,7 @@ const BookingActionModal = ({
   const secondaryVisible = [
     !isViewer && onAddServiceStart && !isEditing && { key: 'rebook', label: rebookLabel, icon: 'CalendarClock', run: () => onRebookStart?.(booking) },
     !isViewer && onAddServiceStart && !isEditing && { key: 'add', label: '+ Service', icon: 'PlusCircle', run: () => onAddServiceStart(booking, 'add-service', block.rows) },
-    !isViewer && !restricted && !isTerminal && !isLocked && extendOptions.length > 0 && { key: 'extend', label: 'Extend', icon: 'Timer', run: () => { setActiveTab('details'); setShowExtendPanel(true); } },
+    !isViewer && !actionsHidden && !restricted && !isTerminal && !isLocked && extendOptions.length > 0 && { key: 'extend', label: 'Extend', icon: 'Timer', run: () => { setActiveTab('details'); setShowExtendPanel(true); } },
   ].filter(Boolean);
   // Fit: footer width minus the ⋯ button, the primary action and gaps; each button's width is estimated from its label.
   let budget = (footerW || 600) - 36 - 8 - 8;
@@ -1925,7 +1940,7 @@ const BookingActionModal = ({
   const visibleSecondary = secondaryVisible.filter((it) => shownKeys.includes(it.key));
   const noShowGated = !hasBookingStarted(booking);
   // A 2+ service booking whose opened service already started can still cancel / no-show the services that have not started (the preview lists what stays).
-  const visitCanCancel = block.rows.some((r) => !r.dead && ['pending', 'confirmed'].includes(r.status) && !lockReasonOf(r));
+  const visitCanCancel = !actionsHidden && block.rows.some((r) => !r.dead && ['pending', 'confirmed'].includes(r.status) && !lockReasonOf(r));
   const overflowItems = [
     ...secondaryVisible.filter((it) => !shownKeys.includes(it.key)),
     onEditBooking && editAllowed && !isEditing && { key: 'edit', label: 'Edit details', icon: 'Pencil', run: openEdit },
@@ -2043,7 +2058,7 @@ const BookingActionModal = ({
     { id: 'assign', label: `${staffLabelPlural || 'Team'}`, icon: 'UserCheck' },
     { id: 'discount', label: 'Discount', icon: 'Percent' },
     { id: 'payment', label: 'Payment', icon: 'CreditCard' },
-  ].filter((t) => canViewPrices || (t.id !== 'discount' && t.id !== 'payment'));
+  ].filter((t) => (canViewPrices || (t.id !== 'discount' && t.id !== 'payment')) && !(classSpot && t.id === 'assign'));
   const panelTabsNode = (
     <div className="sticky top-0 z-10 bg-surface border-b border-border">
       <nav className="grid" style={{ gridTemplateColumns: `repeat(${panelTabs.length}, minmax(0, 1fr))` }} role="tablist">
@@ -2163,6 +2178,16 @@ const BookingActionModal = ({
               </div>
             )}
 
+            {classSpot && (
+              <div className="mb-4 px-3 py-2.5 border border-border rounded-spa bg-background flex items-center justify-between gap-3 text-[13px]">
+                <span className="min-w-0">
+                  <span className="block font-body-medium text-text-primary truncate">{classSpot.name}</span>
+                  <span className="block text-text-secondary">{booking.status === 'no show' && booking.cancellationReason === 'Late cancellation' ? 'Late cancellation' : 'Group class'} · {clock(classSpot.start_time)}</span>
+                </span>
+                <button type="button" onClick={() => requestPanelCloseThen(() => { releaseSheetEntry(); navigate(`/${orgForNav?.slug}/dashboard?view=calendar&date=${classSpot.date}&class=${classSpot.session_id}`); })}
+                  className="font-body-medium text-primary hover:underline whitespace-nowrap max-md:min-h-11">Open class</button>
+              </div>
+            )}
             {!(isEditing && activeTab === 'details') && (blockReady ? (
               <BookingServicesBlock
                 block={block}
@@ -4196,7 +4221,7 @@ const BookingActionModal = ({
           ]}
           dueHolderSuggestions={dueHolderSuggestions}
           onAddClient={walkInNoClient && canAddClient ? () => { setShowPaymentModal(false); setAddClientSignal((n) => n + 1); } : undefined}
-          lineEdit={userRole !== 'admin_viewer' ? {
+          lineEdit={userRole !== 'admin_viewer' && !actionsHidden ? {
             therapists,
             onSaved: async () => { setBlockReload((n) => n + 1); await onRefreshBooking?.(booking.bookingId); }, // the checkout re-reads this booking and its other services
             onOpenBooking: () => { setShowPaymentModal(false); setActiveTab('assign'); },

@@ -102,6 +102,7 @@ export const clockLabel = (hm) => {
 /** Minutes a Pending/Confirmed booking of TODAY is past its start time without being started; null otherwise. */
 export function lateMinutes(b, { today, nowHM }) {
   const s = dbStatus(b);
+  if (b.isClassSpot) return null; // attendance is taken in the class
   if (s !== 'Pending' && s !== 'Confirmed') return null;
   if (dateOf(b) !== today) return null;
   const start = toMinutes(startOf(b));
@@ -192,7 +193,7 @@ export function amountCell(b, ctx) {
 // ── Next action ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 /** One outline mini button per status; null on terminal / locked rows and for read-only roles. */
 export function nextAction(b, { readOnly = false } = {}) {
-  if (readOnly || b.isLocked) return null;
+  if (readOnly || b.isLocked || b.isClassSpot) return null; // a class spot changes only from its class
   const s = dbStatus(b);
   const assigned = (b.therapists && b.therapists.length > 0) || !!b.therapist;
   if (s === 'Pending') return assigned ? { id: 'confirm', label: 'Confirm', to: 'confirmed' } : { id: 'assign', label: 'Assign' };

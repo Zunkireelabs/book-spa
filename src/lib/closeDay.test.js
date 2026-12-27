@@ -48,3 +48,14 @@ describe('card brands go to the card bucket, not fonepay (ZNLY-234)', () => {
     expect(bucketForMode('cash', custom)).toBe('cash');
   });
 });
+
+describe('closeDayBlock with open classes (fitness)', () => {
+  const row = (n, status = 'Confirmed') => ({ bookingId: `b${n}`, bookingNumber: `BK-${n}`, customerName: 'X', status });
+  const cls = { id: 'c1', name: 'Mat Pilates', bookingIds: ['b1', 'b2'] };
+  it('people in a class are not listed one by one: the class blocks the day', () => {
+    expect(closeDayBlock([row(1), row(2)], [cls])).toMatchObject({ blocked: true, count: 0, rows: [], classes: [cls] });
+    const both = closeDayBlock([row(1), row(2), row(3)], [cls]);
+    expect(both.rows.map((r) => r.bookingId)).toEqual(['b3']);
+    expect(both.message).toMatch(/^1 booking is still/);
+  });
+});

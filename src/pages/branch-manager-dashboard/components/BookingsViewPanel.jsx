@@ -16,7 +16,7 @@ import { supabase } from '../../../lib/supabase';
 import {
   getBookingsScreen, fetchBookingById, fetchBookingForOpen, fetchTherapists,
   fetchAttendance, fetchBlocksForRange, fetchTransferOccurrences, fetchShiftsForRange, fetchRenderedVisitTherapists,
-  updateBookingStatus, updateBookingDetails, assignTherapist, recordPayment, applyDiscount,
+  updateBookingStatus, updateBookingDetails, assignTherapist, recordPayment, applyDiscount, fetchClassTypes,
 } from '../../../services/api';
 import { transformBooking, toDbStatus } from '../../../services/bookingTransformers';
 import { nepalNow } from '../../../utils/customerDirectory';
@@ -83,7 +83,7 @@ const BookingsViewPanel = ({ branchId }) => {
   const isTodayView = range.from === range.to && range.from === today && !isOverall;
   const nowMin = toMin(nowHM);
   const needCtx = useMemo(() => ({ date: today, nowMin }), [today, nowMin]);
-  const { enableRooms, locationLabel } = useIndustry();
+  const { enableRooms, locationLabel, isFitness } = useIndustry();
   const filters = { therapist: sp.get('th') || '', service: sp.get('sv') || '', room: sp.get('rm') || '' };
   const query = sp.get('q') || '';
   const paramsRef = useRef(sp);
@@ -139,7 +139,11 @@ const BookingsViewPanel = ({ branchId }) => {
   useEffect(() => { try { localStorage.setItem(COLS_KEY, JSON.stringify(columnPrefs)); } catch { /* ignore */ } }, [columnPrefs]);
 
   // ── Data ────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  const [rows, setRows] = useState([]);
+  const [loadedRows, setRows] = useState([]);
+  // Fitness: a booking of a class type is a spot in a class, so it has no team member and no actions here.
+  const [classTypeIds, setClassTypeIds] = useState(null);
+  useEffect(() => { if (isFitness) fetchClassTypes().then(({ data }) => { if (data) setClassTypeIds(new Set(data.map((s) => s.id))); }); }, [isFitness]);
+  const rows = useMemo(() => (classTypeIds ? loadedRows.map((r) => (classTypeIds.has(r.serviceId) ? { ...r, isClassSpot: true } : r)) : loadedRows), [loadedRows, classTypeIds]);
   const services = usePickerList('services', branchId).data || EMPTY_LIST; // ZNLY-495: shared picker store, no fetch of its own
   const [therapists, setTherapists] = useState([]);
   const [loading, setLoading] = useState(true);

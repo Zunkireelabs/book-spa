@@ -119,6 +119,9 @@ export const OrgProvider = ({ children }) => {
     calendarColorByCategory: org?.calendar_color_by_category === true,
     // ZNLY-390: a customer's phone is required unless the org switched that off (default on; also while the org is loading).
     requireCustomerPhone: org?.require_customer_phone !== false,
+    // Fitness classes: hours before the start that a cancellation is still free, and whether single classes are sold.
+    classCancelHours: org?.class_cancel_hours ?? 12,
+    classDropIns: org?.class_drop_ins !== false,
     showStaffSelection: org?.settings?.show_staff_selection === true,
     enableStaffRatings: org?.settings?.enable_staff_ratings === true,
     // Opposite default from the two toggles above — see TenantContext.jsx's matching

@@ -51,7 +51,7 @@ const EditClassPanel = ({ cls, change = null, branchId, onClose, onSaved, guardR
     setSaving(false);
     if (r.error) { setError(r.error.message); return; }
     if (!r.data.success) { setClash(r.data); return; }
-    onSaved(change ? `${cls.name} moved` : `${cls.name} saved`);
+    onSaved(change ? `${cls.name} moved` : `${cls.name} saved`, r.data.people);
   };
 
   const scopes = [
@@ -70,7 +70,8 @@ const EditClassPanel = ({ cls, change = null, branchId, onClose, onSaved, guardR
     diff.roomId && [locationLabel, `${cls.room_name} → ${nameOf(rooms, f.roomId, 'another')}`],
     ['Bookings on this class that move', String(cls.booked)],
   ] : null;
-  const canSkip = weekly && clash && (clash.total ?? 0) > clash.clashes.length;
+  // A clashing date with people booked is never skipped (the RPC refuses it too).
+  const canSkip = weekly && clash && (clash.total ?? 0) > clash.clashes.length && !clash.clashes.some((x) => x.booked > 0);
 
   return (
     <PanelShell title={change ? `Move ${cls.name}` : `Edit ${cls.name}`} onClose={onClose} guardRef={guardRef} busy={saving}

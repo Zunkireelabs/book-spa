@@ -17,7 +17,8 @@ import TransferManagementModal from '../../../../components/ui/TransferManagemen
 import CalendarGrid, { MIN_ZOOM, MAX_ZOOM, clampZoom } from './CalendarGrid';
 import MonthGridView from './MonthGridView';
 import ClassPanels from './ClassPanels';
-import { canManageClasses, canDragClass, classDrop, fromMinutes, shownClasses } from './classes';
+import { canManageClasses, canDragClass, classDrop, fromMinutes, hm, needAttendance, shownClasses } from './classes';
+import { useClassAccess } from './classPeople';
 import { useIndustry } from '../../../../hooks/useIndustry';
 import PrintReportModal from './PrintReportModal';
 import CalendarToolbar from './CalendarToolbar';
@@ -49,9 +50,9 @@ import { useAuth } from '../../../../contexts/AuthContext';
 import { usePickerList } from '../../../../lib/pickerData';
 import { useCanOpenView } from 'hooks/useAccess';
 import { useOrg } from '../../../../contexts/OrgContext';
-import { formatClockRange } from '../../../../utils/clockTime';
+import { formatClockRange, formatClockTime } from '../../../../utils/clockTime';
 import { readUse24h } from '../../../../utils/clockPref';
-import WaitlistPanel, { useWaitlistEntries } from './WaitlistPanel';
+import WaitlistPanel, { useClassWaitlist, useWaitlistEntries } from './WaitlistPanel';
 import { todayStr, addDays, addMonths, getStepDays } from './calendarDates';
 import { staffWord } from '../../../../utils/industryTerms';
 import { useViewportWidth, PHONE_MAX } from '../../../../hooks/useViewportWidth';
@@ -308,7 +309,18 @@ const OperationalCalendar = ({ branchId }) => {
   const openClassPanel = (panel) => runThroughPanelGuard(() => openOnlyPanel(() => setClassPanel({ ...panel, nonce: Date.now() })));
   const handleClassClick = (cls) => openClassPanel({ type: 'view', cls });
   const handleNewClass = () => openClassPanel({ type: 'add', initial: {} }); // no slot was clicked: starts today, no day picked
+  const { act: canRunClasses } = useClassAccess();
+  const canBookClass = isFitness && canRunClasses && !isOverallBranch(branchId);
+  const handleBookClass = () => openClassPanel({ type: 'book' });
   useEffect(() => { setClassPanel(null); }, [branchId]); // eslint-disable-line react-hooks/exhaustive-deps -- a class panel belongs to one location
+  // ?class=<id>&date=<day> (a booking of a class, day close) opens that class; after the line above, which clears the panel on the first render too.
+  const linkedClass = searchParams.get('class');
+  useEffect(() => {
+    if (!linkedClass || !branchId) return;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(searchParams.get('date') || '')) setCurrentDate(searchParams.get('date'));
+    openClassPanel({ type: 'view', cls: { id: linkedClass } });
+    const next = new URLSearchParams(searchParams); next.delete('class'); next.delete('date'); setSearchParams(next, { replace: true });
+  }, [linkedClass, branchId]); // eslint-disable-line react-hooks/exhaustive-deps
   classDropRef.current = (cls, drawnColId, slot) => {
     const drop = classDrop(cls, drawnColId, slot, columnMode, calendarData?.rooms || []);
     if (!drop) return;
@@ -320,6 +332,7 @@ const OperationalCalendar = ({ branchId }) => {
   const servicesCache = svcStore.data;
   const servicesLoading = !svcStore.ready;
   const waitlist = useWaitlistEntries(branchId, waitlistRefreshToken);
+  const classWaitlist = useClassWaitlist(isFitness ? branchId : null, calendarData?.classes);
   const [waitlistSheetOpen, setWaitlistSheetOpen] = useState(false);
 
   const {
@@ -385,7 +398,7 @@ const OperationalCalendar = ({ branchId }) => {
 
   useGoTodaySignal(goToday);
   const viewOnly = userRole === 'admin_viewer'; // ZNLY-697: no drag, create, extend or block actions
-  useCalendarShortcuts({ goToday, goPrev, goNext, setViewMode, handleNewBooking: viewOnly ? () => {} : (canAddClass ? handleNewClass : handleNewBooking), setTipOpen, disabled: !!picked }); // no panel opens under a move
+  useCalendarShortcuts({ goToday, goPrev, goNext, setViewMode, handleNewBooking: viewOnly ? () => {} : (canAddClass ? handleNewClass : canBookClass ? handleBookClass : handleNewBooking), setTipOpen, disabled: !!picked }); // no panel opens under a move
 
   // ── Therapist/room column reorder ────────────────────────────
   // Gates both onTherapistReorder and onRoomReorder below. Branch-scoped:
@@ -396,7 +409,7 @@ const OperationalCalendar = ({ branchId }) => {
 
   // Fitness has one "Add" menu where others have "New booking". An item the login may not use is left out.
   const addOptions = !isFitness || viewOnly || isOverallBranch(branchId) ? undefined : [
-    { key: 'booking', label: 'Booking', icon: 'CalendarPlus', run: handleNewBooking },
+    { key: 'booking', label: 'Booking', icon: 'CalendarPlus', run: canBookClass ? handleBookClass : handleNewBooking },
     ...(canAddClass ? [{ key: 'class', label: 'Class', icon: 'Users', run: handleNewClass }] : []),
   ];
   // get_calendar_screen sends a combo step's service and a room without requires_therapist: fill them in from the lists this page already has (ZNLY-791)
@@ -565,7 +578,7 @@ const OperationalCalendar = ({ branchId }) => {
             onNewBooking={isOverallBranch(branchId) || viewOnly || isFitness ? undefined : handleNewBooking}
             addOptions={addOptions}
             onOpenWaitlist={() => setWaitlistSheetOpen(true)}
-            waitlistCount={waitlist.entries.length}
+            waitlistCount={waitlist.entries.length + (classWaitlist?.count || 0)}
             branchId={branchId}
             userRole={userRole}
             onPrint={() => setPrintReportOpen(true)}
@@ -597,6 +610,12 @@ const OperationalCalendar = ({ branchId }) => {
               <button type="button" onClick={() => { setHiddenStaffIds([]); setSelectedPositions([]); }} className="text-primary hover:underline">Clear filter</button>
             </div>
           )}
+          {isFitness && canRunClasses && needAttendance(classes).map((c) => (
+            <div key={c.id} className="flex items-center gap-2 px-4 py-1.5 text-[13px] bg-background border-b border-border">
+              <span className="text-text-secondary">{c.name}, {formatClockTime(hm(c.start_time), use24h)} has ended.</span>
+              <button type="button" onClick={() => handleClassClick(c)} aria-label={`Take attendance for ${c.name}`} className="text-primary hover:underline max-md:min-h-11">Take attendance</button>
+            </div>
+          ))}
           {/* ZNLY-414: on a phone the colour key is a scroll row above the grid (the bottom bar covers anything below it) */}
           {isPhoneView && <CategoryColorLegend phone />}
           {/* Main content area: Grid */}
@@ -701,6 +720,8 @@ const OperationalCalendar = ({ branchId }) => {
 
             <WaitlistPanel
               wl={waitlist}
+              classWl={classWaitlist}
+              onOpenClass={(id) => { setWaitlistSheetOpen(false); openClassPanel({ type: 'view', cls: { id } }); }}
               sheetOpen={waitlistSheetOpen}
               onCloseSheet={() => setWaitlistSheetOpen(false)}
               branchId={branchId}
@@ -949,6 +970,9 @@ const OperationalCalendar = ({ branchId }) => {
         canManage={isFitness && canManageClasses(userRole)}
         guardRef={blockGuardRef}
         onSaved={(message) => { showToast(message); refreshCalendar(); }}
+        onChanged={refreshCalendar}
+        notify={showToast}
+        onPrivateSession={handleNewBooking}
       />
 
       {transferModalTarget && (

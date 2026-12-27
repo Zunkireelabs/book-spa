@@ -67,3 +67,41 @@ export function weeklyDates({ weekdays, startsOn, start, count = null, endsOn = 
   }
   return out;
 }
+
+// ── The people of a class (rows of get_class) ──
+export const isBooked = (p) => p.status !== 'Cancelled' && p.status !== 'No Show';
+
+// Someone added after the start is here already, until staff untick them.
+export const isHere = (p, ticks) => ticks[p.booking_id] ?? p.added_after_start;
+
+export function attendance(people, ticks) {
+  const booked = people.filter(isBooked);
+  const came = booked.filter((p) => isHere(p, ticks)).map((p) => p.booking_id);
+  return { came, noShow: booked.length - came.length };
+}
+
+// Who still has to pay. Prices are null for logins that may not see them; a no-show or cancelled person owes nothing.
+export function stillToPay(people) {
+  const owing = people.filter((p) => isBooked(p) && p.due > 0);
+  return { count: owing.length, total: owing.reduce((n, p) => n + Number(p.due), 0) };
+}
+
+export function personState(p) {
+  if (p.status === 'Completed') return 'came';
+  if (p.status === 'Cancelled') return 'cancelled';
+  if (p.status === 'No Show') return p.reason === 'Late cancellation' ? 'late' : 'noshow';
+  return null;
+}
+
+// Why nobody can be added now; '' = they can.
+export function whyNoAdd(cls, { dropIns = true } = {}, now = nepalNow()) {
+  if (cls.status === 'cancelled') return 'This class is cancelled, so no one can be added.';
+  if (cls.status === 'closed') return 'This class is closed, so no one can be added.';
+  if (cls.day_closed) return 'This day is closed, so no one can be added.';
+  if (!dropIns) return 'Drop-ins are switched off in Settings, so no one can be added.';
+  if (cls.booked >= cls.spots) return `This class is full.${hasStarted(cls.date, cls.start_time, now) ? '' : ' Cancel someone to free a spot, or add people to the waitlist.'}`;
+  return '';
+}
+
+// Today's classes that have ended and are not closed yet.
+export const needAttendance = (list, now = nepalNow()) => list.filter((c) => c.date === now.today && c.status === 'open' && hasStarted(c.date, c.end_time, now));

@@ -91,7 +91,7 @@ const BookingRow = ({ b, all, columns, unread, selected, dim, late, amount, acti
         <td className={`${cell} pr-3 ${dim ? 'opacity-[.55]' : ''}`}>
           {people.length === 0 ? (
             <>
-              <div className="text-[13px] font-medium text-[#B45309]">Unassigned</div>
+              {b.isClassSpot ? <div className="text-[13px] text-text-secondary">Group class</div> : <div className="text-[13px] font-medium text-[#B45309]">Unassigned</div>}
               {suggestion && (
                 <Tooltip label={suggestion.label} className="contents"><button type="button" aria-label={`Assign ${suggestion.therapist.name}: ${suggestion.label}`} data-suggest={suggestion.therapist.id}
                   onClick={(e) => { e.stopPropagation(); onSuggest(suggestion.therapist.id); }}

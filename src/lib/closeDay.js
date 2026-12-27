@@ -6,14 +6,17 @@ export function isUnfinished(status) {
 }
 
 // rows: [{ bookingId, bookingNumber, customerName, status }]. Blocked while any booking of the day is unfinished.
-export function closeDayBlock(rows) {
-  const list = (rows || []).filter((r) => isUnfinished(r.status));
-  if (list.length === 0) return { blocked: false, count: 0, message: '', rows: [] };
+// classes: [{ id, bookingIds }] still open with people in them (fitness). Their bookings are finished by closing the class, so they are not listed one by one.
+export function closeDayBlock(rows, classes = []) {
+  const inClass = new Set(classes.flatMap((c) => c.bookingIds));
+  const list = (rows || []).filter((r) => isUnfinished(r.status) && !inClass.has(r.bookingId));
   const n = list.length;
+  if (n === 0) return { blocked: classes.length > 0, count: 0, message: '', rows: [], classes };
   return {
     blocked: true,
     count: n,
     rows: list,
+    classes,
     message: `${n} booking${n === 1 ? ' is' : 's are'} still Pending, Confirmed or In-Progress. Complete, cancel or mark ${n === 1 ? 'it' : 'them'} no-show first; closing the day would freeze ${n === 1 ? 'it' : 'them'} as is.`,
   };
 }

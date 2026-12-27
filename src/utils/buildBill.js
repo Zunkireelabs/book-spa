@@ -27,6 +27,14 @@ export const modeLabel = (m) => {
 const isCancelled = (s) => /^(cancelled|no.?show)$/i.test(String(s || ''));
 const moneyIn = (row) => (row.payments || []).length > 0 || (row.refunds || []).length > 0;
 
+// A class spot marked no-show with its payment kept was charged what was kept. Only class spots carry `classSpot`; every other no-show stays "not charged".
+const asCharged = (r) => {
+  if (!r.classSpot || !/^no.?show$/i.test(String(r.status || ''))) return r;
+  const sum = (list) => (list || []).reduce((n, x) => n + Number(x.amount || 0), 0);
+  const kept = r2(sum(r.payments) - sum(r.refunds));
+  return kept > 0 ? { ...r, status: 'Completed', base: kept, discount: 0, final: kept } : r;
+};
+
 /** A bill exists once money was taken (or given back) or a service was completed. A visit cancelled / no-show with no money has none. */
 export function billExists(rows) {
   return (rows || []).some((r) => moneyIn(r) || /^completed$/i.test(String(r.status || '')));
@@ -49,7 +57,7 @@ export function groupBillUnits(rows, multi) {
  *   products:[{ name, qty, amount, payments:[{amount,mode,at}] }], billNumber, invoice?:{ number, taxMode, vatRate, vatAmount, taxableAmount, subtotal, discountAmount, totalAmount, issuedAt, copyLabel } }
  */
 export function buildBill(src) {
-  const rows = src.rows || [];
+  const rows = (src.rows || []).map(asCharged);
   const active = rows.filter((r) => !isCancelled(r.status));
   const lines = rows.map((r) => {
     const cancelled = isCancelled(r.status);

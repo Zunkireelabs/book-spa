@@ -197,7 +197,8 @@ export const isNewOnline = (b) => b.createdBy == null && !b.acknowledgedAt && ![
 export const isUnseen = (b) => isNewOnline(b);
 
 const isToday = (b, ctx) => String(b.date).slice(0, 10) === ctx.date;
-export const needsTherapist = (b, ctx) => isToday(b, ctx) && (dbStatus(b) === 'pending' || dbStatus(b) === 'confirmed') && !((b.therapists || []).length || b.therapist);
+// A class spot (fitness, `isClassSpot`) never has a team member of its own.
+export const needsTherapist = (b, ctx) => !b.isClassSpot && isToday(b, ctx) && (dbStatus(b) === 'pending' || dbStatus(b) === 'confirmed') && !((b.therapists || []).length || b.therapist);
 
 /** Finished (Completed) today with money still owed. Reuses the dashboard's loose-ends rule (lib/dashboardMoney isOwed) on this row's fields: no second rule. */
 export const owedToday = (b, ctx) => isToday(b, ctx) && isOwed({
