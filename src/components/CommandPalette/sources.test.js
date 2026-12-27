@@ -42,6 +42,12 @@ describe('matchLocal (role / Overall filtering of pages)', () => {
     expect(labels('staff', false, 'settings')).toEqual([]);
   });
 
+  it('finds the Classes report for a fitness studio only', () => {
+    const keys = (industryType) => matchLocal('classes', { ...base, role: 'admin', isOverall: false, industryType }).pages.map((p) => p.view);
+    expect(keys('fitness')).toContain('classes-report');
+    expect(keys('spa')).not.toContain('classes-report');
+  });
+
   it('hides admin-only settings from a manager and Reward Catalog from a viewer', () => {
     expect(labels('manager', false, 'payment methods')).toEqual([]);
     expect(labels('admin_viewer', false, 'reward')).toEqual([]);

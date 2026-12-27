@@ -6,9 +6,10 @@ import { localizeBranch } from '../../../../utils/industryTerms';
 // dashboard's renderer all read this. Roles and flags mirror the sidebar's former "Reports" group exactly.
 //
 // `status` says what a report is today:
-//   live    a report built on the shared ReportFrame (Business health, Money owed). `aliases` are old view names that now open it (deep links keep working).
+//   live    a report built on the shared ReportFrame (Business health, Money owed, Classes). `aliases` are old view names that now open it (deep links keep working).
 //   legacy  the existing panel, kept under its new name; `tabs` are the other existing views folded into the same report.
 //   soon    not built yet: hidden from the menu and the home, and it cannot be opened. No placeholder pages.
+// `industry` limits a report to one business type; without it every business has the report.
 // Titles and subtitles may hold {staff} / {staffs}: the industry's word for the person doing the service (useIndustry), never a hard-coded one.
 const STAFF_UP = ['manager', 'admin', 'admin_viewer'];
 
@@ -43,6 +44,7 @@ export const REPORTS = [
   { id: 'campaigns-messages', view: 'campaigns-messages', status: 'soon', title: 'Campaigns & messages', subtitle: 'Messages sent, bookings within 7 days after', icon: 'MessageSquare', group: 'customers', roles: STAFF_UP, keywords: 'outreach sms email' },
 
   { id: 'staff-performance', view: 'performance', status: 'live', title: '{staff} performance', subtitle: 'Service sales, rebook, no-show, busy %, score', icon: 'TrendingUp', group: 'team', roles: STAFF_UP, keywords: 'ranking therapist productivity' },
+  { id: 'classes', view: 'classes-report', status: 'live', industry: 'fitness', title: 'Classes', subtitle: 'What {staffs} taught, who came and no-shows', icon: 'ClipboardCheck', group: 'team', roles: STAFF_UP, keywords: 'class taught instructor attendance came no-show spots cancelled' },
   { id: 'utilization', view: 'utilization', status: 'soon', title: 'Utilization', subtitle: 'Booked vs working hours, {staffs} and rooms', icon: 'Gauge', group: 'team', roles: STAFF_UP, keywords: 'busy hours idle' },
   { id: 'commission-payroll', view: 'commission-payroll', status: 'soon', title: 'Commission & payroll', subtitle: 'Earned vs paid, per person and run', icon: 'Wallet', group: 'team', roles: STAFF_UP, keywords: 'salary earned paid' },
   { id: 'attendance', view: 'attendance-report', status: 'legacy', title: 'Attendance', subtitle: 'Presence, leave, late. Table or calendar', icon: 'CalendarCheck', group: 'team', roles: STAFF_UP, keywords: 'presence leave who was in',
@@ -69,31 +71,33 @@ export const getReportByView = (view) => REPORTS.find((r) => r.status !== 'soon'
 // A report's tab views for this role (flags and roles already applied). Fewer than two tabs means no tab strip.
 export const getReportTabs = (report, role) => (report?.tabs || []).filter((t) => !t.roles || t.roles.includes(role));
 
+const fitsIndustry = (report, industryType) => !report.industry || report.industry === industryType;
+
 // Can this role open this view at all (role + status)? Deep links use this; a role-limited tab (Due report: admin) is checked on its own.
-export const canOpenReport = (report, role, view = null) => {
-  if (!report || report.status === 'soon' || !report.roles.includes(role)) return false;
+export const canOpenReport = (report, role, view = null, industryType = null) => {
+  if (!report || report.status === 'soon' || !report.roles.includes(role) || !fitsIndustry(report, industryType)) return false;
   const tab = view ? (report.tabs || []).find((t) => t.view === view) : null;
   return !tab || !tab.roles || tab.roles.includes(role);
 };
 
-// What the menu and home list for this role: no `soon` reports.
-export const getVisibleReports = (role, roleAccess) => (canOpenArea(role, 'reports', roleAccess) ? REPORTS.filter((r) => r.status !== 'soon' && r.roles.includes(role)) : []);
+// What the menu and home list for this role and business type: no `soon` reports.
+export const getVisibleReports = (role, roleAccess, industryType) => (canOpenArea(role, 'reports', roleAccess) ? REPORTS.filter((r) => canOpenReport(r, role, null, industryType)) : []);
 
-export const getVisibleGroups = (role, roleAccess) => REPORT_GROUPS
-  .map((g) => ({ ...g, items: getVisibleReports(role, roleAccess).filter((r) => r.group === g.id) }))
+export const getVisibleGroups = (role, roleAccess, industryType) => REPORT_GROUPS
+  .map((g) => ({ ...g, items: getVisibleReports(role, roleAccess, industryType).filter((r) => r.group === g.id) }))
   .filter((g) => g.items.length);
 
 // Every openable view (reports and their tabs) for the command palette: a tab such as "Sales by category" stays searchable.
-export const getSearchableReportViews = (role, roleAccess) => getVisibleReports(role, roleAccess).flatMap((r) => {
+export const getSearchableReportViews = (role, roleAccess, industryType) => getVisibleReports(role, roleAccess, industryType).flatMap((r) => {
   const tabs = getReportTabs(r, role);
   const views = tabs.length > 1 ? tabs.map((t) => ({ view: t.view, title: t.view === r.view ? r.title : `${r.title} · ${t.label}` })) : [{ view: r.view, title: r.title }];
   return views.map((v) => ({ ...v, icon: r.icon, keywords: r.keywords }));
 });
 
 // Is this report id one a person can open right now (an insight's "Open ..." button hides itself when not)?
-export const isReportOpenable = (view, role, roleAccess) => {
+export const isReportOpenable = (view, role, roleAccess, industryType) => {
   const r = getReportByView(view);
-  return canOpenArea(role, 'reports', roleAccess) && canOpenReport(r, role, view);
+  return canOpenArea(role, 'reports', roleAccess) && canOpenReport(r, role, view, industryType);
 };
 
 // Favourites were saved under the old report ids; they follow the report to its new id.

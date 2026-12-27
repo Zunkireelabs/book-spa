@@ -6,15 +6,15 @@ const reg = await import('./reportRegistry');
 const { REPORTS, REPORT_GROUPS, START_HERE, getVisibleReports, getVisibleGroups, getReportByView, getReportTabs, canOpenReport, isReportView, fillLabels, isReportOpenable, getSearchableReportViews, migrateFavourites } = reg;
 
 describe('registry shape', () => {
-  it('has 17 reports in the 5 approved groups', () => {
-    expect(REPORTS).toHaveLength(17);
+  it('has 18 reports in the 5 approved groups', () => {
+    expect(REPORTS).toHaveLength(18);
     expect(REPORT_GROUPS.map((g) => g.label)).toEqual(['Overview', 'Sales & money', 'Customers', 'Team', 'Products & prepaid']);
     expect(REPORTS.every((r) => REPORT_GROUPS.some((g) => g.id === r.group))).toBe(true);
   });
-  it('Business health, Money owed and Therapist performance are live; ids and views are unique', () => {
-    expect(REPORTS.filter((r) => r.status === 'live').map((r) => r.id)).toEqual(['business-health', 'money-owed', 'staff-performance']);
-    expect(new Set(REPORTS.map((r) => r.id)).size).toBe(17);
-    expect(new Set(REPORTS.map((r) => r.view)).size).toBe(17);
+  it('Business health, Money owed, Therapist performance and Classes are live; ids and views are unique', () => {
+    expect(REPORTS.filter((r) => r.status === 'live').map((r) => r.id)).toEqual(['business-health', 'money-owed', 'staff-performance', 'classes']);
+    expect(new Set(REPORTS.map((r) => r.id)).size).toBe(18);
+    expect(new Set(REPORTS.map((r) => r.view)).size).toBe(18);
   });
   it('Start here points at real, visible reports', () => {
     expect(START_HERE.every((id) => getVisibleReports('admin').some((r) => r.id === id))).toBe(true);
@@ -52,6 +52,31 @@ describe('roles', () => {
       expect(canOpenReport(r, 'admin', view)).toBe(true);
       expect(canOpenReport(r, 'staff', view)).toBe(false);
     }
+  });
+});
+
+describe('Classes: fitness only', () => {
+  const lists = (role, type) => [
+    getVisibleReports(role, undefined, type).map((r) => r.id),
+    getVisibleGroups(role, undefined, type).flatMap((g) => g.items.map((r) => r.id)),
+    getSearchableReportViews(role, undefined, type).map((r) => (r.view === 'classes-report' ? 'classes' : r.view)),
+  ];
+  const report = getReportByView('classes-report');
+  it('a fitness studio sees it in the Team group, for every report role but not staff', () => {
+    expect(report).toMatchObject({ id: 'classes', group: 'team', status: 'live' });
+    for (const role of ['manager', 'admin', 'admin_viewer']) {
+      for (const list of lists(role, 'fitness')) expect(list).toContain('classes');
+      expect(canOpenReport(report, role, 'classes-report', 'fitness')).toBe(true);
+      expect(isReportOpenable('classes-report', role, undefined, 'fitness')).toBe(true);
+    }
+    expect(getVisibleReports('staff', undefined, 'fitness')).toEqual([]);
+    expect(canOpenReport(report, 'staff', 'classes-report', 'fitness')).toBe(false);
+  });
+  it.each(['spa', 'salon', 'beauty', 'cleaning', undefined])('%s neither sees it nor can open it, and keeps every other report', (type) => {
+    for (const list of lists('admin', type)) expect(list).not.toContain('classes');
+    expect(canOpenReport(report, 'admin', 'classes-report', type)).toBe(false);
+    expect(isReportOpenable('classes-report', 'admin', undefined, type)).toBe(false);
+    expect(getVisibleReports('admin', undefined, 'fitness').filter((r) => r.id !== 'classes')).toEqual(getVisibleReports('admin', undefined, type));
   });
 });
 

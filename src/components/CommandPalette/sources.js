@@ -45,7 +45,7 @@ export const buildPages = ({ hidePrices, restricted, role, isOverall, staffLabel
     add({ key: `page:${n.view || n.id}`, kind: 'page', label: n.label, icon: n.icon, view: n.view || n.id, href: navPath(n, basePath), keywords: n.keywords }));
 
   // Report pages (staff have none), settings pages, and the tabs of each area ("Bookings · New booking")
-  getSearchableReportViews(role, roleAccess).forEach((r) =>
+  getSearchableReportViews(role, roleAccess, industryType).forEach((r) =>
     add({ key: `page:${r.view}`, kind: 'page', label: fillLabels(r.title, { staffLabel, staffLabelPlural }), secondary: 'Reports', icon: r.icon, view: r.view, href: viewHref(basePath, r.view), keywords: r.keywords }));
   getVisibleSettings({ role, isOverall, enableRooms, roleAccess }).map((s) => forIndustry(s, { industryType, locationLabelPlural })).forEach((s) =>
     add({ key: `page:${s.view}`, kind: 'page', label: s.title, secondary: 'Settings', icon: s.icon, view: s.view, href: viewHref(basePath, s.view), keywords: s.keywords }));

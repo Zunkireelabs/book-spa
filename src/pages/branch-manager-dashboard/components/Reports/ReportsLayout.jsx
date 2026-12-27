@@ -10,6 +10,7 @@ import { START_HERE, fillLabels, getReportByView, getReportTabs, canOpenReport, 
 import BusinessHealthReport from './BusinessHealthReport';
 import MoneyOwedReport from './MoneyOwedReport';
 import TherapistPerformanceReport from './TherapistPerformanceReport';
+import ClassesReport from './ClassesReport';
 import { useBusinessHealth } from './useBusinessHealth';
 import { DeltaChip, PeriodPicker } from './ReportFrame';
 import { buildTiles, num, isEmptyPeriod, hasPreviousData } from './businessHealthView';
@@ -52,7 +53,7 @@ const ReportsLayout = ({ view, renderReport }) => {
   const [params, setParams] = useSearchParams();
   const { profile } = useAuth();
   const { branchName, isOverall } = useBranch();
-  const { staffLabel, staffLabelPlural } = useIndustry();
+  const { staffLabel, staffLabelPlural, industryType } = useIndustry();
   const role = profile?.role;
   const userId = profile?.id;
   const labels = useMemo(() => ({ staffLabel, staffLabelPlural }), [staffLabel, staffLabelPlural]);
@@ -65,8 +66,8 @@ const ReportsLayout = ({ view, renderReport }) => {
   }, [userId]);
 
   const [query, setQuery] = useState('');
-  const visible = useMemo(() => getVisibleReports(role), [role]);
-  const groups = useMemo(() => getVisibleGroups(role), [role]);
+  const visible = useMemo(() => getVisibleReports(role, undefined, industryType), [role, industryType]);
+  const groups = useMemo(() => getVisibleGroups(role, undefined, industryType), [role, industryType]);
   const favCount = visible.filter((r) => favs.includes(r.id)).length;
   const tab = params.get('tab');
   const periodParam = params.get('period');
@@ -219,12 +220,13 @@ const ReportsLayout = ({ view, renderReport }) => {
 
   // ── A report ──
   const renderReportPage = (reopen) => {
-    const allowed = canOpenReport(report, role, view);
+    const allowed = canOpenReport(report, role, view, industryType);
     if (report.status === 'live') {
       if (!allowed) return <p className="py-12 text-center text-sm text-text-secondary">This report isn't available for your role.</p>;
       const common = { reopen, onBack: openHome, onHome: openHome, onOpenView: (v, extra) => go(v, extra), isFavourite: favs.includes(report.id), onToggleFav: () => toggleFav(report.id) };
       if (report.id === 'money-owed') return <MoneyOwedReport {...common} />;
       if (report.id === 'staff-performance') return <TherapistPerformanceReport periodId={periodId} onPeriod={setPeriod} custom={custom} onCustom={setCustom} {...common} />;
+      if (report.id === 'classes') return <ClassesReport periodId={periodId} onPeriod={setPeriod} custom={custom} onCustom={setCustom} {...common} />;
       return <BusinessHealthReport periodId={periodId} onPeriod={setPeriod} custom={custom} onCustom={setCustom} {...common} />;
     }
     const tabs = getReportTabs(report, role);

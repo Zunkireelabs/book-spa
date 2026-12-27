@@ -757,6 +757,18 @@ export async function fetchTherapistCustomers({ therapistId, branchIds, from, to
   }
 }
 
+// Classes report (get_classes_report, migration-550): one row per instructor for the period. Manager/admin/admin_viewer only; {} when none of the branches is theirs.
+export async function fetchClassesReport({ branchIds, from, to }) {
+  try {
+    const { data, error } = await supabase.rpc('get_classes_report', { p_branch_ids: branchIds, p_from: from, p_to: to });
+    if (error) throw error;
+    return { data: data || {}, error: null };
+  } catch (error) {
+    console.error('[API] fetchClassesReport error:', error.message);
+    return { data: {}, error };
+  }
+}
+
 // Money owed in one call (get_report_money_owed, migration-372): rows, totals, age buckets, the total 30 days earlier, rollups by customer / branch /
 // staff. `asOf` null = now. Manager/admin/admin_viewer only; branchIds are cut to the caller's branches server-side.
 export async function fetchMoneyOwed({ branchIds, asOf = null }) {
