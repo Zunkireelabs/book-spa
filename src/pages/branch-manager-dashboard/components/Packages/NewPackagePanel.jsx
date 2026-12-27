@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../../../../components/AppIcon';
 import CustomerPick, { EMPTY_CUSTOMER, customerFromInitial, customerProblem, customerIdentity, resolveCustomer, useCustomerList } from '../../../../components/ui/CustomerPick';
+import PackageTypePanel from './PackageTypePanel';
 import SplitPayment, { usePaymentQrs, splitPendingQr, splitPrimaryLabel } from '../../../../components/ui/SplitPayment';
 import {
   PanelShell, FormBody, Field, SelectField, TextInput, MoneyInput, DateField, InfoRows, InlineError,
@@ -34,12 +35,14 @@ const intOnly = (v) => String(v).replace(/\D/g, '').slice(0, 4);
 // "New package": the right-hand panel (same shell, fields and footer as New voucher). Issues via issue_package() (migration-141).
 // There is no manual code (package_code stays NULL). Paid can be split across payment methods (SplitPayment → issue_package p_tenders).
 // Callbacks are unchanged: onClose(), onIssued(issuedPackage).
+// `forService`: sell only packs that work for this class (from a class; the booking goes on with the new pack).
 // Optional prefill (Packages page): `initialCustomer` ({ id?, full_name, phone }) for Renew, `initialPackageTypeId` for Renew / Sell.
-const NewPackagePanel = ({ userRole, onClose, onIssued, initialCustomer = null, initialPackageTypeId = null }) => {
+const NewPackagePanel = ({ userRole, onClose, onIssued, initialCustomer = null, initialPackageTypeId = null, forService = null, guardRef }) => {
   const { branchId, branchName, isOverall } = useBranch();
   const pickerBranchId = isOverall ? null : branchId;
   const { profile } = useAuth();
-  const { orgId, paymentMethods, requireCustomerPhone } = useOrg();
+  const { orgId, paymentMethods, requireCustomerPhone, industryType } = useOrg();
+  const isFitness = industryType === 'fitness';
   const qrs = usePaymentQrs();
   const isAdmin = (userRole || profile?.role) === 'admin';
   const today = toDateInputValue(new Date());
@@ -92,7 +95,8 @@ const NewPackagePanel = ({ userRole, onClose, onIssued, initialCustomer = null, 
   };
 
   const loadTypes = async ({ selectId } = {}) => {
-    const { data, error } = await fetchPackageTypes();
+    const { data: all, error } = await fetchPackageTypes();
+    const data = forService ? all?.filter((t) => t.service_ids?.includes(forService)) : all;
     if (error) { setLoadError(friendlyError(error, 'Failed to load package types.')); setTypes([]); return; }
     setTypes(data || []);
     const pick = (selectId && data?.find((t) => t.id === selectId)) || data?.[0];
@@ -129,7 +133,7 @@ const NewPackagePanel = ({ userRole, onClose, onIssued, initialCustomer = null, 
       || (!fixedSessions && sessionsTotal))));
 
   const reason = types === null ? 'Loading package types…'
-    : !packageTypeId ? 'Pick a package type'
+    : !packageTypeId ? (isFitness ? 'Pick a pack' : 'Pick a package type')
     : customers === null ? 'Loading customers…'
     : customerProblem(customer, customers, requireCustomerPhone) ? customerProblem(customer, customers, requireCustomerPhone)
     : !(sessionsTotalNum > 0) ? 'Enter the sessions'
@@ -262,11 +266,11 @@ const NewPackagePanel = ({ userRole, onClose, onIssued, initialCustomer = null, 
     return (
       <PanelShell
         variant="panel"
-        title="New package"
+        title={isFitness ? 'Sell pack' : 'New package'}
         onClose={() => onIssued(issued)}
         footerOverride={(
           <div className="flex items-center justify-end gap-3">
-            <button type="button" onClick={issueAnother} className="h-9 px-3 text-[13px] font-body font-body-medium text-text-secondary hover:text-text-primary hover:bg-black/4 rounded-spa spa-transition-fast whitespace-nowrap">Issue another</button>
+            {!forService && <button type="button" onClick={issueAnother} className="h-9 px-3 text-[13px] font-body font-body-medium text-text-secondary hover:text-text-primary hover:bg-black/4 rounded-spa spa-transition-fast whitespace-nowrap">Issue another</button>}
             <button type="button" onClick={() => onIssued(issued)} className="h-9 px-4 text-[13px] font-body font-body-medium bg-primary text-white rounded-spa hover:bg-primary/90 transition-colors whitespace-nowrap">Done</button>
           </div>
         )}
@@ -275,7 +279,7 @@ const NewPackagePanel = ({ userRole, onClose, onIssued, initialCustomer = null, 
           <div className="w-12 h-12 rounded-full bg-success/10 flex items-center justify-center mx-auto mb-3">
             <Icon name="Check" size={24} className="text-success" />
           </div>
-          <h4 className="font-heading font-heading-semibold text-[15px] text-text-primary">Package issued</h4>
+          <h4 className="font-heading font-heading-semibold text-[15px] text-text-primary">{isFitness ? 'Pack sold' : 'Package issued'}</h4>
           {issued.package_code ? (
             <>
               <p className="mt-3 font-data font-data-medium text-2xl text-primary tracking-wide break-all">{issued.package_code}</p>
@@ -295,11 +299,16 @@ const NewPackagePanel = ({ userRole, onClose, onIssued, initialCustomer = null, 
     );
   }
 
+  if (isFitness && showNewType) {
+    return <PackageTypePanel onClose={() => setShowNewType(false)} onSaved={(saved) => { setShowNewType(false); setExpiryTouched(false); loadTypes({ selectId: saved.id }); }} />;
+  }
+
   return (
     <PanelShell
       variant="panel"
-      title="New package"
+      title={isFitness ? 'Sell pack' : 'New package'}
       onClose={onClose}
+      guardRef={guardRef}
       dirty={dirty}
       busy={submitting}
       reason={reason}
@@ -328,12 +337,12 @@ const NewPackagePanel = ({ userRole, onClose, onIssued, initialCustomer = null, 
               <span className="inline-flex items-center gap-1.5 text-xs font-body text-text-secondary whitespace-nowrap"><span className="w-1.5 h-1.5 rounded-full bg-primary" aria-hidden="true" />{tierName} member{tierStatus && tierStatus !== 'active' ? ` · ${tierStatus}` : ''}</span>
             ) : null} />
 
-          <Field label="Package type" required id="pkg-type" error={errors.type}>
+          <Field label={isFitness ? 'Pack' : 'Package type'} required id="pkg-type" error={errors.type}>
             <SelectField
               value={packageTypeId}
               onChange={handleTypeChange}
               options={typeOptions}
-              placeholder={types === null ? 'Loading…' : 'Select package type'}
+              placeholder={types === null ? 'Loading…' : forService && !types.length ? 'No pack for this class yet' : isFitness ? 'Select pack' : 'Select package type'}
               disabled={types === null || (types || []).length === 0}
             />
             {selectedType?.service && (

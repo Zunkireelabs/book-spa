@@ -11,6 +11,15 @@ export const fromMinutes = (n) => formatTimeFromSlot(Math.floor(n / 60), n % 60)
 
 export const canManageClasses = (role) => role === 'manager' || role === 'admin';
 
+// The "Add" menu, fitness only (undefined = this login or business has no such menu). An item the login may not use is left out.
+export function classAddOptions({ isFitness, role, overall, book, addClass, sellPack }) {
+  if (!isFitness || role === 'admin_viewer' || overall) return undefined;
+  return [
+    { key: 'booking', label: 'Booking', icon: 'CalendarPlus', run: book },
+    ...(canManageClasses(role) ? [{ key: 'class', label: 'Class', icon: 'Users', run: addClass }, { key: 'pack', label: 'Sell pack', icon: 'Layers', run: sellPack }] : []),
+  ];
+}
+
 const stamp = (date, time) => `${date} ${hm(time)}`;
 export const hasStarted = (date, time, now = nepalNow()) => stamp(date, time) <= stamp(now.today, now.hm);
 
@@ -89,17 +98,16 @@ export function stillToPay(people) {
 
 export function personState(p) {
   if (p.status === 'Completed') return 'came';
-  if (p.status === 'Cancelled') return 'cancelled';
+  if (p.status === 'Cancelled') return p.pack && p.reason === 'Late cancellation' ? 'late' : 'cancelled'; // late on a pack: the class stays used
   if (p.status === 'No Show') return p.reason === 'Late cancellation' ? 'late' : 'noshow';
   return null;
 }
 
 // Why nobody can be added now; '' = they can.
-export function whyNoAdd(cls, { dropIns = true } = {}, now = nepalNow()) {
+export function whyNoAdd(cls, now = nepalNow()) {
   if (cls.status === 'cancelled') return 'This class is cancelled, so no one can be added.';
   if (cls.status === 'closed') return 'This class is closed, so no one can be added.';
   if (cls.day_closed) return 'This day is closed, so no one can be added.';
-  if (!dropIns) return 'Drop-ins are switched off in Settings, so no one can be added.';
   if (cls.booked >= cls.spots) return `This class is full.${hasStarted(cls.date, cls.start_time, now) ? '' : ' Cancel someone to free a spot, or add people to the waitlist.'}`;
   return '';
 }

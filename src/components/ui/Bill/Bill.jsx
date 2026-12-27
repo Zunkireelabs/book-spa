@@ -72,7 +72,7 @@ export const Bill = ({ bill, layout = 'a4' }) => {
 
       <div className="meta">
         <div><div className="lbl">Billed to</div><b>{customer.name || 'Customer'}</b>{customer.phone && <div className="muted">{customer.phone}</div>}{customer.pan && <div className="muted">PAN {customer.pan}</div>}</div>
-        <div style={thermal ? { marginTop: 6 } : { textAlign: 'right' }}><div className="lbl">Visit</div><b>{bill.dateRange}</b>{bill.visitTimes && <div className="muted">{bill.visitTimes}</div>}</div>
+        <div style={thermal ? { marginTop: 6 } : { textAlign: 'right' }}><div className="lbl">{bill.dateWord || 'Visit'}</div><b>{bill.dateRange}</b>{bill.visitTimes && <div className="muted">{bill.visitTimes}</div>}</div>
       </div>
 
       <table>

@@ -11,7 +11,8 @@ import { useOrg } from '../../../../contexts/OrgContext';
 import { displayStatus, isLive, valuePerSession, shortName, daysUntil, tendersLine, ENDS_SOON_DAYS } from '../../../../services/packagesView';
 import { buildWhatsAppUrl } from '../../../../utils/checkoutReceipt';
 import { nepalNow } from '../../../../utils/customerDirectory';
-import { Avatar, StatusPill, longDate, shortDate, tileDate, timeLeft, npr, phoneOf, phoneLabel } from './packageBits';
+import { PackPayments, TakePackPayment } from './packPayments';
+import { Avatar, MiniButton, StatusPill, longDate, shortDate, tileDate, timeLeft, npr, phoneOf, phoneLabel } from './packageBits';
 
 const SECTION = 'text-[11.5px] text-text-tertiary font-medium uppercase tracking-wider mb-2 flex items-baseline justify-between gap-3';
 
@@ -27,8 +28,9 @@ const PackageDetailPanel = ({ packageId, today: todayProp, readOnly = false, can
   const [pkg, setPkg] = useState(null);
   const [redemptions, setRedemptions] = useState([]);
   const [loadError, setLoadError] = useState(null);
-  const [view, setView] = useState('detail'); // detail | correct
+  const [view, setView] = useState('detail'); // detail | correct | pay
   const [notice, setNotice] = useState('');
+  const [showPayments, setShowPayments] = useState(false);
 
   const loadData = useCallback(async () => {
     setLoadError(null);
@@ -37,7 +39,7 @@ const PackageDetailPanel = ({ packageId, today: todayProp, readOnly = false, can
     setPkg(packageRes.data);
     setRedemptions(redemptionsRes.data || []);
   }, [packageId]);
-  useEffect(() => { setPkg(null); setView('detail'); loadData(); }, [loadData]);
+  useEffect(() => { setPkg(null); setView('detail'); setShowPayments(false); loadData(); }, [loadData]);
   useEffect(() => {
     if (!notice) return undefined;
     const t = setTimeout(() => setNotice(''), 6000);
@@ -58,6 +60,10 @@ const PackageDetailPanel = ({ packageId, today: todayProp, readOnly = false, can
     );
   }
 
+  if (pkg && !readOnly && view === 'pay') {
+    return <TakePackPayment pkg={pkg} onClose={() => setView('detail')} onSaved={(message) => { setView('detail'); setNotice(message); loadData(); onChanged?.(); }} />;
+  }
+
   const status = pkg ? displayStatus(pkg, today) : null;
   const live = pkg ? isLive(pkg, today) : false;
   const phone = pkg ? phoneOf(pkg) : '';
@@ -66,8 +72,10 @@ const PackageDetailPanel = ({ packageId, today: todayProp, readOnly = false, can
   const profileUrl = pkg?.customerId ? `/${orgSlug}/customers/${pkg.customerId}` : null;
   const overflow = pkg && isAdmin && !readOnly ? [{ key: 'correct', label: 'Correct sessions', icon: 'Pencil', run: () => setView('correct') }] : [];
 
+  // A class pack is used on the day of the class, not the day it was booked.
+  const usedOn = (r) => (r.booking?.class_session_id ? r.booking.date : r.redeemed_date);
   // Session boxes in the order they were used (redemptions arrive newest first).
-  const usedAsc = [...redemptions].sort((a, b) => String(a.redeemed_date).localeCompare(String(b.redeemed_date)) || String(a.created_at).localeCompare(String(b.created_at)));
+  const usedAsc = [...redemptions].sort((a, b) => String(usedOn(a)).localeCompare(String(usedOn(b))) || String(a.created_at).localeCompare(String(b.created_at)));
   const total = pkg ? Number(pkg.sessionsTotal) || 0 : 0;
   const used = pkg ? Math.min(total, Number(pkg.sessionsUsed) || 0) : 0;
   const cols = total <= 6 ? Math.max(total, 1) : Math.ceil(total / 2);
@@ -154,7 +162,7 @@ const PackageDetailPanel = ({ packageId, today: todayProp, readOnly = false, can
                         const r = usedAsc[i];
                         return (
                           <div key={i} data-box="used" className="h-11 rounded-lg border border-border bg-[#FAFAF9] flex flex-col items-center justify-center text-[11px] text-text-tertiary tabular-nums">
-                            <Icon name="Check" size={13} className="text-text-primary" />{r ? shortDate(r.redeemed_date, today) : 'Used'}
+                            <Icon name="Check" size={13} className="text-text-primary" />{r ? shortDate(usedOn(r), today) : 'Used'}
                           </div>
                         );
                       }
@@ -197,7 +205,7 @@ const PackageDetailPanel = ({ packageId, today: todayProp, readOnly = false, can
                 <ul className="flex flex-col" data-timeline>
                   {redemptions.map((r) => {
                     const k = usedAsc.indexOf(r) + 1;
-                    const t = tileDate(r.redeemed_date);
+                    const t = tileDate(usedOn(r));
                     const bits = [r.branch?.name, r.booking?.therapist?.name ? `with ${shortName(r.booking.therapist.name)}` : null, r.booking?.booking_number ? `booking ${/^\d+$/.test(String(r.booking.booking_number)) ? '#' : ''}${r.booking.booking_number}` : null].filter(Boolean);
                     const usedBy = r.guest_name_used_by && r.guest_name_used_by !== pkg.guestName ? `Used by ${r.guest_name_used_by}` : null;
                     return (
@@ -207,7 +215,7 @@ const PackageDetailPanel = ({ packageId, today: todayProp, readOnly = false, can
                           <span className="text-[9.5px] text-text-tertiary font-semibold uppercase">{t.mon}</span>
                         </div>
                         <div className="min-w-0">
-                          <p className="text-[13px] font-medium text-text-primary">Session {k} · {pkg.serviceName}</p>
+                          <p className="text-[13px] font-medium text-text-primary">Session {k} · {r.booking?.service?.name || pkg.serviceName}</p>
                           {bits.length > 0 && <p className="text-[12.5px] text-text-tertiary mt-0.5">{bits.join(' · ')}</p>}
                           {(usedBy || r.notes) && <p className="text-[12.5px] text-text-tertiary mt-0.5">{[usedBy, r.notes].filter(Boolean).join(' · ')}</p>}
                         </div>
@@ -225,7 +233,7 @@ const PackageDetailPanel = ({ packageId, today: todayProp, readOnly = false, can
                   ['Price', npr(price)],
                   pkg.discountAmount > 0 ? [`Discount${pkg.discountType === 'percentage' && pkg.discountValue ? ` (${pkg.discountValue}%)` : ''}`, `−${npr(pkg.discountAmount)}`] : null,
                   [`Paid${tendersLine(pkg.tenders) ? ` · ${tendersLine(pkg.tenders)}` : (pkg.paymentMethod ? ` · ${pkg.paymentMethod}` : '')}`, npr(pkg.paidAmount)],
-                  pkg.dueAmount > 0 ? [`Due${pkg.dueHolderName ? ` · ${pkg.dueHolderName}` : ''}`, npr(pkg.dueAmount), 'due'] : null,
+                  pkg.dueAmount > 0 ? [`${pkg.serviceIds ? 'Left to pay' : 'Due'}${pkg.dueHolderName ? ` · ${pkg.dueHolderName}` : ''}`, npr(pkg.dueAmount), 'due'] : null,
                   perSession != null ? ['Value per session', npr(perSession), 'total'] : null,
                 ].filter(Boolean).map(([k, v, tone], i) => (
                   <div key={k} className={`flex items-center gap-2.5 px-3.5 py-2.5 ${i > 0 ? 'border-t border-[#F1F1EF]' : ''} ${tone === 'total' ? 'bg-[#FAFAF9] rounded-b-lg' : ''}`}>
@@ -234,6 +242,16 @@ const PackageDetailPanel = ({ packageId, today: todayProp, readOnly = false, can
                   </div>
                 ))}
               </dl>
+              {pkg.serviceIds && (
+                <div className="mt-2.5 space-y-2.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {pkg.dueAmount > 0 && <span className="text-[13px] font-medium text-[#B45309] tabular-nums mr-auto">{npr(pkg.dueAmount)} to pay</span>}
+                    {pkg.dueAmount > 0 && !readOnly && <MiniButton primary onClick={() => setView('pay')}>Take payment</MiniButton>}
+                    <MiniButton aria-expanded={showPayments} onClick={() => setShowPayments((v) => !v)}>Payments</MiniButton>
+                  </div>
+                  {showPayments && <PackPayments pkg={pkg} />}
+                </div>
+              )}
             </section>
 
             <div className="text-[12.5px] text-text-tertiary space-y-2">

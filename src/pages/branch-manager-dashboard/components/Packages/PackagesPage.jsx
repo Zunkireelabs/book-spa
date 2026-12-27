@@ -3,6 +3,7 @@ import { useAuth } from '../../../../contexts/AuthContext';
 import { useBranch } from '../../../../contexts/BranchContext';
 import { fetchPackages, fetchPackageTypes } from '../../../../services/api';
 import { leadParts } from '../../../../services/packagesView';
+import { useIndustry } from '../../../../hooks/useIndustry';
 import { nepalNow } from '../../../../utils/customerDirectory';
 import { friendlyError } from '../../../../utils/friendlyError';
 import { ListPageShell, useToast, useExportSlot, ExportButton, PrimaryButton, leadNodes } from '../Area/listKit';
@@ -16,6 +17,8 @@ import NewPackagePanel from './NewPackagePanel';
 const PackagesPage = ({ view, branchId, readOnly = false }) => {
   const { profile } = useAuth();
   const { isOverall } = useBranch();
+  const { isFitness } = useIndustry();
+  const word = isFitness ? 'pack' : 'package';
   const role = profile?.role;
   const canExport = role === 'manager' || role === 'admin';
 
@@ -40,19 +43,19 @@ const PackagesPage = ({ view, branchId, readOnly = false }) => {
   const scoped = useMemo(() => (packages ? (isOverall ? packages : packages.filter((p) => p.branchId === branchId)) : null), [packages, isOverall, branchId]);
   const lead = view === 'packages'
     ? (scoped ? leadNodes(leadParts(scoped, today)) : ' ')
-    : 'The packages you offer. Guests buy them up front and use the sessions over time.';
+    : `The ${word}s you offer. Guests buy them up front and use the ${isFitness ? 'classes' : 'sessions'} over time.`;
   const openSell = useCallback((prefill = {}) => setSell(prefill), []);
 
   return (
     <ListPageShell
       view={view}
-      title="Packages"
+      title={isFitness ? 'Packs' : 'Packages'}
       lead={lead}
       counts={{ packages: scoped?.length, 'package-overview': types?.length }}
       actions={(
         <>
           {canExport && <ExportButton onClick={runExport} disabled={!exportReady} />}
-          {!readOnly && <PrimaryButton onClick={() => openSell()}>Sell package</PrimaryButton>}
+          {!readOnly && <PrimaryButton onClick={() => openSell()}>Sell {word}</PrimaryButton>}
         </>
       )}
     >
@@ -67,7 +70,7 @@ const PackagesPage = ({ view, branchId, readOnly = false }) => {
                 initialCustomer={sell.customer || null}
                 initialPackageTypeId={sell.typeId || null}
                 onClose={() => setSell(null)}
-                onIssued={(issued) => { setSell(null); if (issued) notify('Package sold'); load(); }}
+                onIssued={(issued) => { setSell(null); if (issued) notify(isFitness ? 'Pack sold' : 'Package sold'); load(); }}
               />
             )}
             {toastNode}

@@ -3,7 +3,7 @@ import CustomerPick, { EMPTY_CUSTOMER, customerIdentity, customerProblem, useCus
 import CollectCheckout from 'components/ui/CollectCheckout';
 import BillActions from 'components/ui/Bill/BillActions';
 import { Field, FormBody, InlineError, PanelShell, Segmented, TextInput, formatShortDate } from 'components/ui/PanelFormKit';
-import { fetchClassPayments, getCustomerOutstandingBalance } from '../../../../services/api';
+import { fetchClassPayments, fetchPackDue, getCustomerOutstandingBalance } from '../../../../services/api';
 import { humanizePaymentMethod } from '../../../../services/paymentMethods';
 import { viewerAccess } from '../../../../services/dataMasking';
 import { isViewOnlyCalendar } from '../../../../services/staffAccessRules';
@@ -12,19 +12,19 @@ import { useOrg } from '../../../../contexts/OrgContext';
 import { useUse24h } from '../../../../hooks/useUse24h';
 import { formatClockTime } from '../../../../utils/clockTime';
 import { formatPhoneGrouped } from '../../../../utils/phone';
-import { NEPAL_TZ } from '../../../../utils/nepalTime';
 import { Avatar, npr } from '../Area/listKit';
+import { PaymentLines } from '../Area/PaymentLines';
 import { hm } from './classes';
 
 // The people of a class: picking one, their checkout, their payments and the list to call after a change.
 
-// What this login may do in a class. An own-only login runs the classes it teaches but takes no money for them.
+// What this login may do in a class. An own-only login runs the classes it teaches but takes no money for them. Only managers and admins sell packs.
 export function useClassAccess() {
   const { profile } = useAuth();
   const access = viewerAccess(profile);
   const act = ['staff', 'manager', 'admin'].includes(profile?.role) && !isViewOnlyCalendar(profile?.calendar_visibility);
   const seeMoney = access.canViewPrices && !access.ownOnly;
-  return { act, seeMoney, takeMoney: act && seeMoney, seeDetails: access.canViewCustomerDetails };
+  return { act, seeMoney, takeMoney: act && seeMoney, sell: act && ['manager', 'admin'].includes(profile?.role), seeDetails: access.canViewCustomerDetails };
 }
 
 const EMPTY_WHO = { ...EMPTY_CUSTOMER, walkIn: false, label: '', gender: '' };
@@ -46,10 +46,23 @@ export function useClassPerson(branchId) {
     problem: value.walkIn ? '' : isNew && customers === null ? 'Loading customers' : customerProblem(value, customers, requireCustomerPhone),
     name: value.walkIn ? value.label.trim() || 'Walk-in' : name,
     requestId: () => requestId.current,
+    renew: () => { requestId.current = crypto.randomUUID(); }, // the same person, paying another way
     who: value.walkIn ? { walkIn: true, name: value.label.trim() }
       : { customerId: isNew ? null : value.customer?.id, name: isNew ? name : null, phone: isNew ? phone : null, email: isNew ? email : null, gender: askGender ? value.gender : null },
   };
 }
+
+// The booking goes on with whoever bought the pack: a new customer is a real one now, and the sell form can also change the customer.
+export const soldTo = (value, issued) => (value.customer?.id === issued.customer_id ? value : {
+  ...EMPTY_WHO, kind: 'existing', name: issued.guest_name || '',
+  customer: { id: issued.customer_id, full_name: issued.guest_name, phone: /@/.test(issued.guest_info || '') ? null : issued.guest_info, gender: '' },
+});
+// What the sell form starts with.
+export const buyerOf = (value) => {
+  if (value.kind === 'existing') return value.customer;
+  const { name, phone } = customerIdentity(value);
+  return name || phone ? { full_name: name, phone } : null;
+};
 
 export const ClassPersonField = ({ person, branchId, id, title = 'Customer', allowWalkIn = true }) => {
   const { value: v, change } = person;
@@ -59,7 +72,8 @@ export const ClassPersonField = ({ person, branchId, id, title = 'Customer', all
   useEffect(() => {
     if (!customerId || !seeMoney) return undefined;
     let live = true;
-    getCustomerOutstandingBalance({ customerId, branchId }).then(({ data }) => { if (live && data) setOwes({ id: customerId, due: data.totalDue }); });
+    Promise.all([getCustomerOutstandingBalance({ customerId, branchId }), fetchPackDue(customerId)])
+      .then(([visits, packs]) => { if (live) setOwes({ id: customerId, due: (visits.data?.totalDue || 0) + (packs.data || 0) }); });
     return () => { live = false; };
   }, [customerId, branchId, seeMoney]);
   const swap = allowWalkIn && (
@@ -112,8 +126,6 @@ export const ClassCheckout = ({ cls, person, onNotice, onChanged, onClose }) => 
   );
 };
 
-const paidAt = (iso) => new Date(iso).toLocaleString('en-GB', { timeZone: NEPAL_TZ, day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true });
-
 // Every payment and refund of one spot, what is left, and the bill.
 export const PaymentHistory = ({ person }) => {
   const [history, setHistory] = useState(null);
@@ -132,24 +144,10 @@ export const PaymentHistory = ({ person }) => {
     ...history.refunds.map((x) => ({ ...x, title: 'Refund', who: 'given', back: true })),
   ].sort((a, b) => String(a.at).localeCompare(String(b.at)));
   return (
-    <section aria-label={`Payments from ${person.name}`} className="w-full border border-border rounded-spa px-3 pt-1 pb-3 text-[13px]">
-      <ul className="divide-y divide-border">
-        {lines.map((x) => (
-          <li key={x.id} className="flex items-start justify-between gap-3 py-2">
-            <span className="min-w-0">
-              <span className="block font-body-medium text-text-primary">{x.title}</span>
-              <span className="block text-[12.5px] text-text-tertiary">{paidAt(x.at)}{x.by ? ` · ${x.who} by ${x.by}` : ''}</span>
-            </span>
-            <span className={`tabular-nums whitespace-nowrap ${x.back ? 'text-error' : 'text-text-primary'}`}>{x.back ? '− ' : ''}{npr(x.amount)}</span>
-          </li>
-        ))}
-      </ul>
-      <p className="flex justify-between gap-3 border-t border-border py-2 font-body-medium">
-        {person.due > 0 ? <><span>Left to pay</span><span className="tabular-nums text-warning">{npr(person.due)}</span></> : <span>{kept ? 'Payment kept' : person.refunded >= person.paid ? 'Refunded in full' : 'Nothing left to pay'}</span>}
-      </p>
-      {person.due > 0 && history.due_holder && <p className="text-[12.5px] text-text-tertiary pb-2">Responsible: {history.due_holder}</p>}
+    <PaymentLines label={`Payments from ${person.name}`} lines={lines} left={person.due} holder={history.due_holder}
+      done={kept ? 'Payment kept' : person.refunded >= person.paid ? 'Refunded in full' : undefined}>
       {seeDetails && <BillActions bookingId={person.booking_id} />}
-    </section>
+    </PaymentLines>
   );
 };
 

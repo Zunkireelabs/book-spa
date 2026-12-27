@@ -17,7 +17,7 @@ import TransferManagementModal from '../../../../components/ui/TransferManagemen
 import CalendarGrid, { MIN_ZOOM, MAX_ZOOM, clampZoom } from './CalendarGrid';
 import MonthGridView from './MonthGridView';
 import ClassPanels from './ClassPanels';
-import { canManageClasses, canDragClass, classDrop, fromMinutes, hm, needAttendance, shownClasses } from './classes';
+import { canManageClasses, canDragClass, classAddOptions, classDrop, fromMinutes, hm, needAttendance, shownClasses } from './classes';
 import { withClassBusy } from '../../../../utils/classBusy';
 import { useClassAccess } from './classPeople';
 import { useIndustry } from '../../../../hooks/useIndustry';
@@ -410,11 +410,11 @@ const OperationalCalendar = ({ branchId }) => {
   // Own-only and view-only logins (and the all-branches view) cannot assign, so they get no bar and no link.
   const canAssign = !ownOnly && profile?.role !== 'admin_viewer' && !isOverallBranch(branchId);
 
-  // Fitness has one "Add" menu where others have "New booking". An item the login may not use is left out.
-  const addOptions = !isFitness || viewOnly || isOverallBranch(branchId) ? undefined : [
-    { key: 'booking', label: 'Booking', icon: 'CalendarPlus', run: canBookClass ? handleBookClass : handleNewBooking },
-    ...(canAddClass ? [{ key: 'class', label: 'Class', icon: 'Users', run: handleNewClass }] : []),
-  ];
+  // Fitness has one "Add" menu where others have "New booking".
+  const addOptions = classAddOptions({
+    isFitness, role: userRole, overall: isOverallBranch(branchId),
+    book: canBookClass ? handleBookClass : handleNewBooking, addClass: handleNewClass, sellPack: () => openClassPanel({ type: 'sell' }),
+  });
   // get_calendar_screen sends a combo step's service and a room without requires_therapist: fill them in from the lists this page already has (ZNLY-791)
   const assignRef = useMemo(() => ({ services: new Map((servicesCache || []).map((x) => [x.id, x])), rooms: new Map((calendarData?.rooms || []).map((x) => [x.id, x])) }), [servicesCache, calendarData?.rooms]);
   const assignCount = useMemo(() => dayAssignCount(calendarData?.bookings || [], currentDate, assignRef), [calendarData?.bookings, currentDate, assignRef]);

@@ -1,11 +1,23 @@
 import { describe, it, expect } from 'vitest';
-import { attendance, canDragClass, classDrop, classState, needAttendance, personState, reasonInClock, stillToPay, weeklyDates, whyNoAdd } from './classes';
+import { attendance, canDragClass, classAddOptions, classDrop, classState, needAttendance, personState, reasonInClock, stillToPay, weeklyDates, whyNoAdd } from './classes';
 import { groupPeople } from './classPeople';
 
 const now = { today: '2026-12-27', hm: '12:00' };
 const cls = (over = {}) => ({ id: 'c1', date: '2026-12-28', start_time: '09:00:00', end_time: '10:00:00', minutes: 60, spots: 12, booked: 0, status: 'open', therapist_id: 't1', room_id: 'r1', ...over });
 const rooms = [{ id: 'r1', name: 'Studio A', capacity: 15 }, { id: 'r2', name: 'Studio B', capacity: 8 }];
 const slot = (over = {}) => ({ day: '2026-12-28', colId: 't1', hour: 9, minute: 0, ...over });
+
+describe('the Add menu', () => {
+  const keys = (over) => classAddOptions({ isFitness: true, role: 'manager', overall: false, ...over })?.map((o) => o.key);
+  it('managers and admins add a class or sell a pack; staff only book', () => {
+    expect(keys()).toEqual(['booking', 'class', 'pack']);
+    expect(keys({ role: 'admin' })).toEqual(['booking', 'class', 'pack']);
+    expect(keys({ role: 'staff' })).toEqual(['booking']);
+  });
+  it('is not there for other businesses, view-only logins and all locations', () => {
+    expect([keys({ isFitness: false }), keys({ role: 'admin_viewer' }), keys({ overall: true })]).toEqual([undefined, undefined, undefined]);
+  });
+});
 
 describe('class drag rules', () => {
   it('only a manager or admin drags an open class that has not started', () => {
@@ -58,9 +70,9 @@ describe('people of a class', () => {
     expect([p('a', 'No Show', { reason: 'Late cancellation' }), p('b', 'No Show'), p('c', 'Completed'), p('d', 'Cancelled'), p('e')].map(personState)).toEqual(['late', 'noshow', 'came', 'cancelled', null]);
   });
   it('people can be added to a running or ended class until it is closed', () => {
-    expect(whyNoAdd(cls({ date: '2026-12-27' }), {}, now)).toBe('');
-    expect(whyNoAdd(cls({ booked: 12 }), {}, now)).toMatch(/full.*waitlist/);
-    expect(whyNoAdd(cls({ booked: 12, date: '2026-12-27' }), {}, now)).toBe('This class is full.');
+    expect(whyNoAdd(cls({ date: '2026-12-27' }), now)).toBe('');
+    expect(whyNoAdd(cls({ booked: 12 }), now)).toMatch(/full.*waitlist/);
+    expect(whyNoAdd(cls({ booked: 12, date: '2026-12-27' }), now)).toBe('This class is full.');
   });
   it('asks for attendance only for today\'s ended, open classes', () => {
     const today = { date: '2026-12-27' };

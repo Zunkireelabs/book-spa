@@ -21,7 +21,7 @@ import { useViewOnly } from '../../../contexts/AuthContext';
 
 export const PRINT_CHOICES = [['a4', 'A4 page'], ['thermal', 'Receipt printer (80 mm)']];
 
-const PrintMenu = ({ onPick, busy, up, className = '' }) => {
+export const PrintMenu = ({ onPick, busy, up, className = '' }) => {
   const [open, setOpen] = useState(false);
   const menuRef = useRef(null);
   const triggerRef = useRef(null);
@@ -124,7 +124,7 @@ function useBillDoc(bookingId, extraIds, withLink) {
   return { state, link, setLink };
 }
 
-const BillDocBody = ({ state }) => (
+export const BillDocBody = ({ state }) => (
   <>
     <style data-bill-panel>{BILL_CSS}</style>
     {state.loading && <p className="p-6 text-sm text-text-secondary">Preparing the bill…</p>}

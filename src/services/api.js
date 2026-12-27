@@ -5766,7 +5766,8 @@ export async function getTodayInsights(branchId, from, to) {
     if (packagesIssuedError) throw packagesIssuedError;
     const packageSold = {
       count: (packagesIssued || []).length,
-      value: (packagesIssued || []).reduce((sum, p) => sum + Number(p.paid_amount), 0),
+      // The money of the period, so the rest of a class pack counts on the day it was paid (migration-548). Same sum for every other package.
+      value: (packageTenders || []).reduce((sum, p) => sum + Number(p.amount), 0),
     };
     // Real tendered cash, same as memberships above — folds into totalSales/modeTotals.
     if (packageTendersError) throw packageTendersError;
@@ -17497,7 +17498,17 @@ export async function fetchVouchersForCustomer(customerId) {
 // ============================================================
 
 // Active types only by default (the Sell package dropdown); the Package types tab passes includeInactive to list hidden ones too.
-const PACKAGE_TYPE_SELECT = 'id, name, service_id, default_sessions, standard_price, validity_days, is_active, display_order, service:services ( id, name, duration_minutes, price_npr )';
+const PACKAGE_TYPE_SELECT = 'id, name, service_id, service_ids, default_sessions, standard_price, validity_days, is_active, display_order, service:services ( id, name, duration_minutes, price_npr )';
+
+// A class pack (service_ids, migration-548) has no single service to embed: put the names of its classes where the service name goes.
+// A failed read only leaves the names out.
+async function classNamesOf(rows) {
+  const ids = [...new Set(rows.flatMap((row) => row?.service_ids || []))];
+  if (!ids.length) return () => null;
+  const { data } = await supabase.from('services').select('id, name').in('id', ids);
+  const names = new Map((data || []).map((x) => [x.id, x.name]));
+  return (row) => row.service_ids?.map((id) => names.get(id)).filter(Boolean).sort().join(', ') || null;
+}
 
 export async function fetchPackageTypes({ includeInactive = false } = {}) {
   try {
@@ -17509,7 +17520,8 @@ export async function fetchPackageTypes({ includeInactive = false } = {}) {
     if (!includeInactive) query = query.eq('is_active', true);
     const { data, error } = await query;
     if (error) throw error;
-    return { data: data || [], error: null };
+    const classNames = await classNamesOf(data || []);
+    return { data: (data || []).map((t) => (t.service_ids ? { ...t, service: { id: null, name: classNames(t) || 'Classes' } } : t)), error: null };
   } catch (error) {
     console.error('[API] fetchPackageTypes error:', error.message);
     return { data: null, error };
@@ -17707,7 +17719,7 @@ export async function fetchPackages(customerId) {
       .from('packages')
       .select(`
         id, package_code, issued_date, expiry_date, guest_name, guest_info,
-        paid_amount, sessions_total, remarks, created_at,
+        paid_amount, sessions_total, remarks, created_at, service_ids,
         base_amount, discount_type, discount_value, discount_amount, final_amount, due_holder_name, payment_method,
         branch:branches ( id, name ),
         package_type:package_types ( id, name ),
@@ -17729,6 +17741,8 @@ export async function fetchPackages(customerId) {
 
     const balanceByPackage = new Map((balancesRes.data || []).map((b) => [b.package_id, b]));
 
+    const classNames = await classNamesOf(packagesRes.data || []);
+
     const rows = (packagesRes.data || []).map((p) => {
       const balance = balanceByPackage.get(p.id) || {};
       return {
@@ -17747,7 +17761,8 @@ export async function fetchPackages(customerId) {
         customerEmail: p.customer?.email || null,
         customerGender: p.customer?.gender || null,
         serviceId: p.service?.id || null,
-        serviceName: p.service?.name || '—',
+        serviceName: p.service?.name || classNames(p) || '—',
+        serviceIds: p.service_ids || null,
         serviceDurationMinutes: p.service?.duration_minutes || null,
         paidAmount: Number(p.paid_amount || 0),
         sessionsTotal: p.sessions_total,
@@ -17797,9 +17812,9 @@ export async function fetchPackage(packageId) {
         .from('packages')
         .select(`
           id, package_code, issued_date, expiry_date, guest_name, guest_info,
-          paid_amount, sessions_total, remarks, created_at,
+          paid_amount, sessions_total, remarks, created_at, service_ids,
           base_amount, discount_type, discount_value, discount_amount, final_amount, due_holder_name, payment_method,
-          branch:branches ( id, name ),
+          branch:branches ( id, name, address, phone ),
           package_type:package_types ( id, name ),
           service:services ( id, name, duration_minutes ),
           issuer:users!issued_by ( id, full_name ),
@@ -17819,6 +17834,7 @@ export async function fetchPackage(packageId) {
 
     const p = packageRes.data;
     const balance = balanceRes.data || {};
+    const classNames = await classNamesOf([p]);
     return {
       data: {
         id: p.id,
@@ -17829,6 +17845,8 @@ export async function fetchPackage(packageId) {
         guestInfo: p.guest_info || p.customer?.phone || '',
         branchId: p.branch?.id || null,
         branchName: p.branch?.name || '—',
+        branchAddress: p.branch?.address || null,
+        branchPhone: p.branch?.phone || null,
         packageTypeId: p.package_type?.id || null,
         packageTypeName: p.package_type?.name || '—',
         customerId: p.customer?.id || null,
@@ -17836,11 +17854,13 @@ export async function fetchPackage(packageId) {
         customerEmail: p.customer?.email || null,
         customerGender: p.customer?.gender || null,
         serviceId: p.service?.id || null,
-        serviceName: p.service?.name || '—',
+        serviceName: p.service?.name || classNames(p) || '—',
+        serviceIds: p.service_ids || null,
         serviceDurationMinutes: p.service?.duration_minutes || null,
         paidAmount: Number(p.paid_amount || 0),
         sessionsTotal: p.sessions_total,
         remarks: p.remarks,
+        createdAt: p.created_at,
         issuedByName: p.issuer?.full_name || '—',
         baseAmount: p.base_amount != null ? Number(p.base_amount) : null,
         discountType: p.discount_type,
@@ -17874,7 +17894,7 @@ export async function fetchPackageRedemptions(packageId) {
         id, redeemed_date, guest_name_used_by, notes, created_at, booking_id,
         branch:branches ( id, name ),
         performer:users!performed_by ( id, full_name ),
-        booking:bookings ( id, booking_number, therapist:therapists ( id, name ) )
+        booking:bookings ( id, booking_number, date, class_session_id, service:services ( name ), therapist:therapists ( id, name ) )
       `)
       .eq('package_id', packageId)
       .order('redeemed_date', { ascending: false });
@@ -21867,9 +21887,10 @@ const personArgs = (sessionId, who, requestId) => ({
   p_session: sessionId, p_customer: who.customerId || null, p_name: who.name || null, p_phone: who.phone || null, p_email: who.email || null,
   p_gender: who.gender || null, p_request_id: requestId,
 });
-export const bookClassSpot = ({ sessionId, who, requestId }) => classRpc('class_book', { ...personArgs(sessionId, who, requestId), p_walk_in: !!who.walkIn }, "Couldn't add them. Please try again.");
+export const bookClassSpot = ({ sessionId, who, requestId, packageId = null }) =>
+  classRpc('class_book', { ...personArgs(sessionId, who, requestId), p_walk_in: !!who.walkIn, p_package: packageId }, "Couldn't add them. Please try again.");
 export const addToClassWaitlist = ({ sessionId, who, requestId }) => classRpc('class_wait_add', personArgs(sessionId, who, requestId), "Couldn't add them. Please try again.");
-export const bookFromClassWaitlist = (id) => classRpc('class_wait_book', { p_wait: id }, "Couldn't add them. Please try again.");
+export const bookFromClassWaitlist = (id, packageId = null) => classRpc('class_wait_book', { p_wait: id, p_package: packageId }, "Couldn't add them. Please try again.");
 export const removeFromClassWaitlist = (id) => classRpc('class_wait_remove', { p_wait: id }, "Couldn't remove them. Please try again.");
 // keepPayment: null = the database asks (CHOOSE_REFUND) when it is late and paid; false = refund; true = keep the money.
 export const cancelClassSpot = ({ bookingId, keepPayment = null }) =>
@@ -21880,6 +21901,41 @@ export const fetchClassPayments = (bookingId) => classRpc('class_payment_history
 export const fetchClassSpot = (bookingId) => classRpc('class_spot_info', { p_booking: bookingId }, "Couldn't check this booking.");
 export const saveClassSettings = ({ cancelHours = null, dropIns = null }) =>
   classRpc('class_settings_save', { p_cancel_hours: cancelHours, p_drop_ins: dropIns }, "Couldn't save the setting. Please try again.");
+
+// ── Class packs (migration-548) ──
+// → { packs: [{ id, name, left, total, ends_on }], drop_ins, price }: what this customer can pay this class with.
+export const fetchClassPayOptions = (sessionId, customerId) =>
+  classRpc('class_pay_options', { p_session: sessionId, p_customer: customerId }, "Couldn't load how they can pay.");
+export const giveBackClass = (bookingId) => classRpc('class_give_back', { p_booking: bookingId }, "Couldn't give the class back. Please try again.");
+export const saveClassPackType = ({ id = null, name, serviceIds, sessions, price, days, active = true }) =>
+  classRpc('class_pack_type_save', { p_id: id, p_name: name, p_service_ids: serviceIds, p_sessions: sessions, p_price: price, p_days: days, p_active: active },
+    "Couldn't save the pack. Please try again.");
+// Takes (part of) what is left on a class pack. The same requestId never takes the money twice.
+export const collectPackPayment = ({ packageId, tenders, dueHolder = null, requestId }) =>
+  classRpc('class_pack_collect', { p_package: packageId, p_tenders: tenders, p_request_id: requestId, p_due_holder: dueHolder }, "Couldn't save the payment. Please try again.");
+
+// Every payment of a pack, oldest first: [{ id, mode, amount, at, by }]. A pack nobody collected on has no rows, so the sale itself is the payment.
+export async function fetchPackPayments(pkg) {
+  try {
+    const { data, error } = await supabase.from('package_payments').select('id, amount, payment_mode, recorded_by, created_at').eq('package_id', pkg.id).order('created_at').order('id');
+    if (error) throw error;
+    if (!data?.length) return { data: pkg.paidAmount > 0 ? [{ id: pkg.id, mode: pkg.paymentMethod || 'Cash', amount: pkg.paidAmount, at: pkg.createdAt, by: pkg.issuedByName }] : [], error: null };
+    // recorded_by has no foreign key to embed; a failed read only leaves the names out.
+    const { data: users } = await supabase.from('users').select('id, full_name').in('id', [...new Set(data.map((x) => x.recorded_by))]);
+    const names = new Map((users || []).map((u) => [u.id, u.full_name]));
+    return { data: data.map((x) => ({ id: x.id, mode: x.payment_mode, amount: Number(x.amount), at: x.created_at, by: names.get(x.recorded_by) || null })), error: null };
+  } catch (error) {
+    console.error('[API] fetchPackPayments error:', error.message);
+    return { data: null, error: classError(error, "Couldn't load the payments.") };
+  }
+}
+
+// What a customer still owes on packs they bought.
+export async function fetchPackDue(customerId) {
+  const { data, error } = await supabase.from('packages').select('final_amount, paid_amount').eq('customer_id', customerId);
+  if (error) return { data: 0, error };
+  return { data: (data || []).reduce((sum, p) => sum + Math.max(0, Number(p.final_amount || 0) - Number(p.paid_amount || 0)), 0), error: null };
+}
 
 // Classes of a day that still hold people and are not closed, with the bookings in them: they stop the day from closing.
 export async function fetchClassesToClose(branchId, date) {

@@ -10,6 +10,7 @@ import {
 import { buildWhatsAppUrl } from '../../../../utils/checkoutReceipt';
 import NeedsYouNow from '../Bookings/NeedsYouNow';
 import PackageDetailPanel from './PackageDetailPanel';
+import { TakePackPayment } from './packPayments';
 import { StatusPill, SessionMeter, relativeUntil, phoneOf, phoneLabel } from './packageBits';
 import {
   useMinWidth, useSlashFocus, isTyping, useStickyBlock, thClass, LifecycleStrip, SearchBox, SortMenu, ClearableChip, Avatar, MiniButton, MiniLink,
@@ -25,13 +26,14 @@ const uniqueOptions = (list, idOf, labelOf) => {
 
 // Guest packages (V20): lifecycle strip → Needs you now → sticky toolbar + column headings → one row per sold package.
 // Row click opens the package in the right-hand panel (it overlays; nothing underneath reflows). All list state lives in the URL.
-const PackageListPanel = ({ packages, today, error, onRetry, onChanged, readOnly, isOverall, stickyTop, onSell, registerExport }) => {
+const PackageListPanel = ({ packages, today, error, onRetry, onChanged, readOnly, isOverall, stickyTop, onSell, notify, registerExport }) => {
   const navigate = useNavigate();
   const { orgName } = useOrg();
   const [sp, setSp] = useSearchParams();
   const isSm = useMinWidth(640);
   const isMd = useMinWidth(768);
   const isLg = useMinWidth(1024);
+  const [paying, setPaying] = useState(null); // the class pack whose rest is being paid
 
   // ── URL state ────────────────────────────────────────────────────────────────────────────────────
   const segParam = sp.get('seg');
@@ -91,6 +93,7 @@ const PackageListPanel = ({ packages, today, error, onRetry, onChanged, readOnly
   }), [navigate]);
   const rowAction = (p, status) => {
     if (readOnly) return null;
+    if (p.serviceIds && p.dueAmount > 0) return { label: 'Take payment', primary: true, always: true, run: () => setPaying(p) };
     if (status === 'endsSoon') {
       const url = remindUrl(p);
       return url ? { label: 'Remind', icon: 'MessageSquare', href: url } : null;
@@ -218,6 +221,11 @@ const PackageListPanel = ({ packages, today, error, onRetry, onChanged, readOnly
               <div className="min-w-0">
                 <div className="font-medium text-[13.5px] tracking-[-0.1px] text-text-primary truncate">{p.guestName}</div>
                 <div className="text-[12.5px] text-text-tertiary mt-0.5 truncate tabular-nums">{showPackage ? (phoneLabel(p) || '—') : p.packageTypeName}</div>
+                {!showPaid && p.serviceIds && p.dueAmount > 0 && (
+                  <div className="text-[12.5px] mt-0.5 pb-1.5 font-medium text-text-primary tabular-nums">
+                    {npr(p.dueAmount)} to pay{!readOnly && <> · <button type="button" onClick={(e) => { e.stopPropagation(); setPaying(p); }} className="text-primary hover:underline max-md:min-h-11">Take payment</button></>}
+                  </div>
+                )}
               </div>
             </div>
           </td>
@@ -251,7 +259,7 @@ const PackageListPanel = ({ packages, today, error, onRetry, onChanged, readOnly
                 {(p.dueAmount > 0 || p.paymentMethod) && (
                   <div className="text-[12.5px] mt-0.5 whitespace-nowrap" data-paid-sub>
                     {p.dueAmount > 0
-                      ? <span className="inline-flex items-center gap-1.5 font-medium text-text-primary tabular-nums" data-due><i className="w-1.5 h-1.5 rounded-full bg-[#F59E0B]" />{npr(p.dueAmount)} due</span>
+                      ? <span className="inline-flex items-center gap-1.5 font-medium text-text-primary tabular-nums" data-due><i className="w-1.5 h-1.5 rounded-full bg-[#F59E0B]" />{npr(p.dueAmount)} {p.serviceIds ? 'to pay' : 'due'}</span>
                       : <span className="text-text-tertiary">{p.paymentMethod}</span>}
                   </div>
                 )}
@@ -262,7 +270,7 @@ const PackageListPanel = ({ packages, today, error, onRetry, onChanged, readOnly
           <td className="h-[58px] border-b border-[#F1F1EF] pr-1">
             <div className="flex gap-1.5 justify-end items-center text-text-tertiary">
               {action && (
-                <span className={`${selected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'} transition-opacity`}>
+                <span className={`${selected || action.always ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'} transition-opacity`}>
                   {action.href ? (
                     <MiniLink href={action.href} icon={action.icon} data-row-action={action.label}>{action.label}</MiniLink>
                   ) : (
@@ -325,7 +333,8 @@ const PackageListPanel = ({ packages, today, error, onRetry, onChanged, readOnly
         <div className="flex items-center h-[52px] text-[12.5px] text-text-tertiary tabular-nums">{filtered.length} package{filtered.length === 1 ? '' : 's'}</div>
       )}
 
-      {openId && (
+      {paying && <TakePackPayment pkg={paying} onClose={() => setPaying(null)} onSaved={(message) => { setPaying(null); notify(message); onChanged(); }} />}
+      {openId && !paying && (
         <PackageDetailPanel
           packageId={openId}
           today={today}

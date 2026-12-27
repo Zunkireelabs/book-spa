@@ -36,7 +36,7 @@ const viewHref = (basePath, view, extra = '') => `${basePath}?view=${view}${extr
 
 // ── Pages + Actions (from the registries, already role / flag / Overall filtered) ─────────────────────────────────────
 export const buildPages = ({ hidePrices, restricted, role, isOverall, staffLabel, staffLabelPlural, productLabel, enableRooms, locationLabelPlural, industryType, basePath, roleAccess }) => {
-  const nav = getNav({ role, isOverall, staffLabelPlural, productLabel, roleAccess, restricted });
+  const nav = getNav({ role, isOverall, staffLabelPlural, productLabel, roleAccess, restricted, industryType });
   const pages = [];
   const seenViews = new Set();
   const add = (item) => { if (!seenViews.has(item.view)) { seenViews.add(item.view); pages.push(item); } };

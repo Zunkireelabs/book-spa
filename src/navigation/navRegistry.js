@@ -37,7 +37,7 @@ export const NAV_SECTIONS = [
   { id: 'sales', label: 'Sales', items: [
     // ZNLY-476: one Sales item over Daily summary + All sales (tabs). Money pages = report-level access (the Reports area gate), money tabs hide from no-prices logins.
     { id: 'sales-overview', label: 'Sales', icon: 'Receipt', view: 'sales-daily', keywords: 'sales revenue takings daily summary day close end of day all sales', roles: MGR_ADMIN_VIEWER, area: 'reports', activeViews: ['sales-daily', 'sales-all'] },
-    { id: 'packages', label: 'Packages', icon: 'Layers', view: 'packages', keywords: 'sessions bundles', roles: MGR_ADMIN_VIEWER, activeViews: ['package-overview', 'packages'] },
+    { id: 'packages', label: ({ industryType }) => (industryType === 'fitness' ? 'Packs' : 'Packages'), icon: 'Layers', view: 'packages', keywords: 'sessions bundles', roles: MGR_ADMIN_VIEWER, activeViews: ['package-overview', 'packages'] },
     ...flagged(MEMBERSHIP_ENABLED, [
       { id: 'memberships', label: 'Memberships', icon: 'CreditCard', view: 'memberships', keywords: 'wallet tiers', roles: MGR_ADMIN_VIEWER, activeViews: ['memberships', 'membership-collection', 'wallet-usage'] },
     ]),
@@ -86,9 +86,9 @@ export const isNavItemActive = (item, view) =>
  */
 export const MAX_UNLABELLED = 4;
 
-export const getNav = ({ role, isOverall, staffLabelPlural, productLabel, roleAccess, restricted }) => {
+export const getNav = ({ role, isOverall, staffLabelPlural, productLabel, roleAccess, restricted, industryType }) => {
   const visible = (item) => item.roles.includes(role) && !(restricted && item.hideForRestricted) && !(isOverall && item.overallHidden) && (!item.area || canOpenArea(role, item.area, roleAccess)); // ZNLY-411: an area the owner took away
-  const resolve = (item) => ({ ...item, label: typeof item.label === 'function' ? item.label({ staffLabelPlural, productLabel }) : item.label });
+  const resolve = (item) => ({ ...item, label: typeof item.label === 'function' ? item.label({ staffLabelPlural, productLabel, industryType }) : item.label });
 
   const sections = NAV_SECTIONS
     .map((s) => ({ ...s, items: s.items.filter(visible).map(resolve) }))

@@ -35,7 +35,7 @@ const StaffSidebar = ({ userRole: propRole, userName: propName, branchName: prop
   const { branchName: contextBranchName, branchId, isOverall } = useBranch();
   const [pendingApprovals, setPendingApprovals] = useState(() => pendingRead.count); // a remount shows the kept count, not 0, until it is re-read
   const { unreadCount: inboxUnread } = useNotifications();
-  const { staffLabelPlural, productLabel } = useIndustry();
+  const { staffLabelPlural, productLabel, industryType } = useIndustry();
   const palette = useOptionalCommandPalette();
   const openPalette = palette?.openPalette;
   // Shared across pages (hooks/useSidebarCollapsed); the arrow below is the only thing that changes it.
@@ -107,7 +107,7 @@ const StaffSidebar = ({ userRole: propRole, userName: propName, branchName: prop
   // The nav is generated from the module registry (src/navigation/navRegistry.js): flat items under section labels, Settings pinned
   // at the bottom. Labels are hidden when the role sees only a handful of items (staff).
   const roleAccess = useOrg().orgSettings?.role_access; // ZNLY-411: areas the owner took away from a role
-  const { sections, footer, showLabels } = getNav({ role: userRole, isOverall, staffLabelPlural, productLabel, roleAccess, restricted: isRestricted(profile) });
+  const { sections, footer, showLabels } = getNav({ role: userRole, isOverall, staffLabelPlural, productLabel, roleAccess, restricted: isRestricted(profile), industryType });
 
   // The current `?view=`; the bare dashboard URL is the landing view: the dashboard for managers/admins, the calendar for staff.
   const onDashboard = location.pathname === basePath;
