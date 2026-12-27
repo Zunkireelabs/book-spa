@@ -87,6 +87,14 @@ const BoardSpecialties = ({ value, onChange, disabled }) => {
   );
 };
 
+// Outside ProfileEdit on purpose: defined inside, every keystroke would rebuild the form and drop focus.
+const Group = ({ title, hint, children }) => (
+  <section className="flex flex-col gap-3 rounded-2xl border border-border-button-default p-4">
+    <div><p className="text-body-medium text-text-primary">{title}</p>{hint && <p className="text-body-2-regular text-text-secondary">{hint}</p>}</div>
+    {children}
+  </section>
+);
+
 const ProfileEdit = ({
   form, setForm, changed, readOnly, isAdmin, enableStaffRatings, allPositionNames, staffLabel,
   photoPreview, uploadingPhoto, onPhotoChange, onRemovePhoto, isCreate, branchField, inDrawer,
@@ -97,12 +105,6 @@ const ProfileEdit = ({
 
   // The Edit profile drawer and the new-staff form: grouped cards on BoardUI fields (the mockup's layout).
   {
-    const Group = ({ title, hint, children }) => (
-      <section className="flex flex-col gap-3 rounded-2xl border border-border-button-default p-4">
-        <div><p className="text-body-medium text-text-primary">{title}</p>{hint && <p className="text-body-2-regular text-text-secondary">{hint}</p>}</div>
-        {children}
-      </section>
-    );
     const pick = (key, items, onPick) => ({ selectedKey: key || null, onSelectionChange: (k) => k && onPick(String(k)), isDisabled: readOnly, children: items });
     const positions = [...new Set([...(allPositionNames || []), ...(form.positions[0] ? [form.positions[0]] : [])])];
     const body = (

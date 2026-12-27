@@ -1752,7 +1752,7 @@ const PaymentModal = ({
               <button type="button" className="font-medium underline underline-offset-2" onClick={() => Object.keys(lineStale).filter((id) => lineStale[id] === 'failed').forEach((id) => refreshLine(id))}>Retry</button>
             </div>
           )}
-          <SectionLabel>{visitList ? `This booking · ${1 + visitCandidates.length + waitingRows.length} services` : 'Paying for'}</SectionLabel>
+          <SectionLabel>{visitList ? `This booking · ${1 + visitCandidates.length + waitingRows.length} ${visitCandidates.length + waitingRows.length ? 'services' : 'service'}` : 'Paying for'}</SectionLabel>
           <div className="rounded-xl border border-border-button-default bg-background-primary-default px-3 pb-1" data-checkout-lines>
           <div className="-mx-3 px-3 h-9 flex items-center rounded-t-xl bg-background-secondary-default border-b border-separator-border text-caption-1-medium text-text-tertiary">
             <span className="flex-1">Service</span><span>Price</span>

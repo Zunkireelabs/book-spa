@@ -599,7 +599,7 @@ const BookingsViewPanel = ({ branchId }) => {
   // ── Render ──────────────────────────────────────────────────────────────────────────────────────────────────────────
   const setFilter = (k) => (v) => patch({ [k]: v });
   const dateNav = <DateNavigator range={range} today={today} onChange={setRange} />;
-  const searchBox = <SearchBox ref={searchRef} value={searchText} onChange={setSearchText} placeholder="Search bookings" ariaLabel="Search bookings" className="w-full sm:w-[240px]" />;
+  const searchBox = <SearchBox ref={searchRef} value={searchText} onChange={setSearchText} placeholder="Search bookings" ariaLabel="Search bookings" className="w-full sm:w-[240px] md:w-auto md:min-w-0 md:max-w-[240px] md:flex-1 md:basis-[130px]" />;
   const statusSelect = (
     <Select aria-label="Status" className="shrink-0" popoverClassName="min-w-52" selectedKey={viewChip} onSelectionChange={(k) => patch({ bv: k === 'all' ? '' : String(k) })}
       renderValue={<span className="inline-flex items-center gap-1.5">{VIEWS.find((v) => v.id === viewChip)?.color && <i className="size-1.5 rounded-full" style={{ background: VIEWS.find((v) => v.id === viewChip).color }} />}{viewChip === 'all' ? 'All statuses' : VIEWS.find((v) => v.id === viewChip).label}<span className="tabular-nums text-text-tertiary" data-count={viewChip}>{hasData ? counts[viewChip] : null}</span></span>}>
@@ -795,7 +795,7 @@ const BookingsViewPanel = ({ branchId }) => {
         {!isMd && freeNow && <div className={needsLine ? 'pb-3' : 'py-3'}>{viewRow}</div>}
         <div className={`flex flex-col gap-3 pt-3 pb-3 ${CARD_TOP}`}>
           <div className="flex flex-wrap items-center gap-2">
-            <div className="mr-2"><p className="text-body-medium text-text-tertiary">Total Results</p><p className="text-body-medium text-text-primary">{visible.length.toLocaleString('en-US')} booking{visible.length === 1 ? '' : 's'}</p></div>
+            <div className="mr-2 md:max-[1439px]:hidden"><p className="text-body-medium text-text-tertiary">Total Results</p><p className="text-body-medium text-text-primary">{visible.length.toLocaleString('en-US')} booking{visible.length === 1 ? '' : 's'}</p></div>
             {isMd && dateNav}
             <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-2 max-md:hidden">
               {isMd && <>{freeNow}{chips}{sortCols}</>}
