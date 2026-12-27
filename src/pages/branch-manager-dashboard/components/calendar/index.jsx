@@ -18,6 +18,7 @@ import CalendarGrid, { MIN_ZOOM, MAX_ZOOM, clampZoom } from './CalendarGrid';
 import MonthGridView from './MonthGridView';
 import ClassPanels from './ClassPanels';
 import { canManageClasses, canDragClass, classDrop, fromMinutes, hm, needAttendance, shownClasses } from './classes';
+import { withClassBusy } from '../../../../utils/classBusy';
 import { useClassAccess } from './classPeople';
 import { useIndustry } from '../../../../hooks/useIndustry';
 import PrintReportModal from './PrintReportModal';
@@ -207,6 +208,8 @@ const OperationalCalendar = ({ branchId }) => {
   } = useCalendarData({ branchId, currentDate, viewMode, withClasses: isFitness });
   useScreenReady('calendar', { data: calendarData, error }); // ZNLY-515: the grid is drawn with the day's bookings (or the error)
   const classes = useMemo(() => shownClasses(calendarData?.classes || []), [calendarData?.classes]);
+  // The day's bookings plus its classes, only for the lists that say who and which studio is free.
+  const busyBookings = useMemo(() => withClassBusy(calendarData?.bookings, calendarData?.classes), [calendarData?.bookings, calendarData?.classes]);
   const canAddClass = isFitness && canManageClasses(userRole) && !isOverallBranch(branchId);
   // A dropped class writes nothing: it opens the confirm panel, or is refused at once.
   const classDropRef = useRef(null);
@@ -742,7 +745,7 @@ const OperationalCalendar = ({ branchId }) => {
               offStaff={offStaff}
               offDate={currentDate}
               rooms={calendarData?.rooms || []}
-              bookings={calendarData?.bookings || []}
+              bookings={busyBookings}
               onClose={handleQuickCreateClose}
               onBack={handleQuickCreateBack}
               onSubmit={handleQuickCreateSubmit}
@@ -783,7 +786,7 @@ const OperationalCalendar = ({ branchId }) => {
           lines={visitMove.lines}
           onConfirm={visitMove.onConfirm}
           staffIds={visitMove.staffIds}
-          dayBookings={calendarData?.bookings || []}
+          dayBookings={busyBookings}
           canOverride={['manager', 'admin'].includes(profile?.role)}
           onClose={() => setVisitMove(null)}
           onDone={() => { setVisitMove(null); if (visitMove.onConfirm) return; handleRebookCancel(); showToast('Booking moved.'); refreshLight(refreshCalendar); }}
@@ -853,7 +856,7 @@ const OperationalCalendar = ({ branchId }) => {
         clientDay={selectedClientDay}
         instantRows={instantRows}
         therapists={therapistsForModal}
-        dayBookings={viewMode === 'day' ? (calendarData?.bookings || []) : null}
+        dayBookings={viewMode === 'day' ? busyBookings : null}
         offStaff={offStaff}
         rooms={calendarData?.rooms || []}
         services={servicesCache || []}

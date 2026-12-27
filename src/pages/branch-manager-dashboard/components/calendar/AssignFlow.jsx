@@ -4,12 +4,14 @@ import SidePanel, { PANEL_WIDTH_BOOKING } from '../../../../components/ui/SidePa
 import StaffPicker from '../../../../components/ui/StaffPicker';
 import StaffPickRow from '../../../../components/ui/StaffPickRow';
 import Icon from '../../../../components/AppIcon';
-import { fetchUnassignedBookings, getCalendarBookings, fetchAttendance, fetchShiftsForRange, assignTherapist, LEAVE_LIKE_ATTENDANCE_STATUSES } from '../../../../services/api';
+import { fetchUnassignedBookings, getCalendarBookings, fetchAttendance, fetchClassSessions, fetchShiftsForRange, assignTherapist, LEAVE_LIKE_ATTENDANCE_STATUSES } from '../../../../services/api';
 import { indexShifts } from '../../../../services/availabilityShading';
 import { useAvailabilityGuard } from '../../../../contexts/AvailabilityOverrideContext';
 import { nepalNow } from '../../../../utils/customerDirectory';
 import { addDays } from '../../../../utils/reportPeriod';
 import { useOrg } from '../../../../contexts/OrgContext';
+import { useIndustry } from '../../../../hooks/useIndustry';
+import { withClassBusy } from '../../../../utils/classBusy';
 import { offStaffReasons, staffPickIncomplete, pickedRowStatusMulti, staffDayRanges, rangeLabel, clockToMin } from '../../../../utils/staffFit';
 import { buildAssignList, clock12, durationLabel, listSummary, dayTag, firstGroupLabel } from '../../../../utils/unassignedList';
 
@@ -24,6 +26,7 @@ const SECTION = 'px-4 pt-3 pb-1 text-[11px] font-medium uppercase tracking-wider
 // Free / Busy / Off for ONE day. The calendar's own data when that day is the one on screen, otherwise that day's bookings,
 // roster and attendance (never another day's attendance).
 function useDayContext({ branchId, date, currentDate, calendarData, attendanceMap, shiftsByTherapist, enabled }) {
+  const { isFitness } = useIndustry();
   const same = date === currentDate;
   const [other, setOther] = useState(null);
   const [failed, setFailed] = useState(false);
@@ -31,21 +34,21 @@ function useDayContext({ branchId, date, currentDate, calendarData, attendanceMa
     if (!enabled || !date || same) { setOther(null); setFailed(false); return undefined; }
     let live = true;
     setOther(null); setFailed(false);
-    Promise.all([getCalendarBookings(branchId, date, date), fetchAttendance({ branchId, date }), fetchShiftsForRange({ branchId, startDate: date, endDate: date })])
-      .then(([cal, att, sh]) => {
+    Promise.all([getCalendarBookings(branchId, date, date), fetchAttendance({ branchId, date }), fetchShiftsForRange({ branchId, startDate: date, endDate: date }), isFitness ? fetchClassSessions(branchId, date, date) : null])
+      .then(([cal, att, sh, classes]) => {
         if (!live) return;
-        if (cal.error || !cal.data) { setFailed(true); return; }
+        if (cal.error || !cal.data || classes?.error) { setFailed(true); return; }
         const attMap = {};
         for (const a of att.data || []) if (a.status === 'Absent' || LEAVE_LIKE_ATTENDANCE_STATUSES.includes(a.status)) attMap[a.therapistId] = a.status === 'Absent' ? 'Absent' : 'Leave';
-        setOther({ bookings: cal.data.bookings || [], therapists: cal.data.therapists || [], attendanceMap: attMap, shifts: indexShifts(sh.data) });
+        setOther({ bookings: withClassBusy(cal.data.bookings, classes?.data), therapists: cal.data.therapists || [], attendanceMap: attMap, shifts: indexShifts(sh.data) });
       })
       .catch(() => { if (live) setFailed(true); });
     return () => { live = false; };
-  }, [enabled, date, same, branchId]);
+  }, [enabled, date, same, branchId, isFitness]);
   return useMemo(() => {
     if (!enabled || !date) return { ready: false, failed: false };
     const src = same
-      ? { bookings: calendarData?.bookings || [], therapists: calendarData?.therapists || [], attendanceMap, shifts: shiftsByTherapist }
+      ? { bookings: withClassBusy(calendarData?.bookings, calendarData?.classes), therapists: calendarData?.therapists || [], attendanceMap, shifts: shiftsByTherapist }
       : other;
     if (!src) return { ready: false, failed };
     const people = src.therapists.filter((t) => t.is_service_staff !== false);

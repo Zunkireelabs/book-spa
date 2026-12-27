@@ -2,12 +2,15 @@ import React, { useEffect, useState } from 'react';
 import QuickCreatePanel from './QuickCreatePanel';
 import { submitQuickCreate } from './quickCreateSubmit';
 import { useAvailabilityGuard } from '../../../../contexts/AvailabilityOverrideContext';
-import { fetchAttendance, getCalendarBookings, updateBookingStatus } from '../../../../services/api';
+import { fetchAttendance, fetchClassSessions, getCalendarBookings, updateBookingStatus } from '../../../../services/api';
 import { usePickerList } from '../../../../lib/pickerData';
+import { useIndustry } from '../../../../hooks/useIndustry';
+import { withClassBusy } from '../../../../utils/classBusy';
 
 /** The Calendar's New-booking panel on a given day, prefilled from `slot` ({ day, hour, minute, colType, colId }). */
 export const CreateBookingHost = ({ slot, branchId, onClose, onBack, onCreated }) => {
   const { guard } = useAvailabilityGuard();
+  const { isFitness } = useIndustry();
   const [data, setData] = useState(null);
   const svcStore = usePickerList('services', branchId, !!slot); // ZNLY-474: shared picker store, no fetch of its own
   const [absent, setAbsent] = useState({});
@@ -17,13 +20,13 @@ export const CreateBookingHost = ({ slot, branchId, onClose, onBack, onCreated }
     if (!slot || !branchId) return undefined;
     let alive = true;
     (async () => {
-      const [cal, att] = await Promise.all([getCalendarBookings(branchId, day, day), fetchAttendance({ branchId, date: day })]);
+      const [cal, att, classes] = await Promise.all([getCalendarBookings(branchId, day, day), fetchAttendance({ branchId, date: day }), isFitness ? fetchClassSessions(branchId, day, day) : null]);
       if (!alive) return;
-      setData(cal.data || { therapists: [], rooms: [], bookings: [] });
+      setData(cal.data ? { ...cal.data, bookings: withClassBusy(cal.data.bookings, classes?.data) } : { therapists: [], rooms: [], bookings: [] });
       setAbsent(Object.fromEntries((att.data || []).filter((a) => a.status === 'Absent').map((a) => [a.therapistId, true])));
     })();
     return () => { alive = false; };
-  }, [slot, branchId, day]);
+  }, [slot, branchId, day, isFitness]);
 
   if (!slot) return null;
   const therapists = data?.therapists || [];

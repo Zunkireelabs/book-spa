@@ -15,14 +15,14 @@ const IDLE = new Set(['cancelled', 'no show']);
 // window, and a booking with lines in a room counts through them instead of its own row there. Raw calendar bookings: snake_case, HH:MM:SS.
 const roomWindows = (bookings, date) => {
   const byRoom = new Map();
-  const add = (room, s, e) => { if (!byRoom.has(room)) byRoom.set(room, []); byRoom.get(room).push([s, e]); };
+  const add = (room, s, e, whole = false) => { if (!byRoom.has(room)) byRoom.set(room, []); byRoom.get(room).push([s, e, whole]); };
   for (const b of bookings || []) {
     if (b.date !== date || IDLE.has(String(b.status || '').toLowerCase())) continue;
     const s = toMin(b.start_time);
     if (s == null) continue;
     const e = toMin(b.end_time) ?? s + 60;
     const lines = (b.booking_combo_items || []).filter((l) => l.room_id && toMin(l.start_time) != null);
-    if (b.room_id && !lines.some((l) => l.room_id === b.room_id)) add(b.room_id, s, e);
+    if (b.room_id && !lines.some((l) => l.room_id === b.room_id)) add(b.room_id, s, e, b.whole_room);
     for (const l of lines) add(l.room_id, toMin(l.start_time), toMin(l.end_time) ?? e);
     for (const bt of b.booking_therapists || []) {
       if (!bt.room_id) continue;
@@ -33,7 +33,8 @@ const roomWindows = (bookings, date) => {
   }
   return byRoom;
 };
-const used = (wins, s, e) => (wins || []).filter(([ws, we]) => s < we && e > ws).length;
+// A class (`whole_room`, see classBusy.js) takes every place.
+const used = (wins, s, e) => (wins || []).reduce((n, [ws, we, whole]) => (s < we && e > ws ? n + (whole ? Infinity : 1) : n), 0);
 
 export function roomStates({ rooms, bookings, date, startTime, durationMin, minCapacity = 0 }) {
   const s = toMin(startTime);
