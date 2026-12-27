@@ -23,3 +23,14 @@ describe('staff profile phone (PhoneField)', () => {
     expect(screen.getByText(/isn't valid for Nepal/)).toBeTruthy();
   });
 });
+
+describe('staff profile form typing', () => {
+  it('keeps the same, focused name box for a whole word', () => {
+    render(<Harness />);
+    const box = screen.getByPlaceholderText('e.g. Anjali Thapa');
+    box.focus();
+    for (const value of ['Z', 'Ze', 'Zeb', 'Zebr', 'Zebra']) fireEvent.change(document.activeElement, { target: { value } });
+    expect(document.activeElement).toBe(box);
+    expect(box.value).toBe('Zebra');
+  });
+});
