@@ -821,7 +821,6 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
           multiServices: outRows.length > 0
             ? toGroupServices({ first: leadSvc, firstStart: leadStart, firstTherapistIds: leadStaff, firstPrice: leadPrice, rows: outRows, services, overrides: [lead ? ovr(lead) : !!precheck.warn, ...outRows.map(ovr)], overrideNotes: [lead ? ovNote(lead) : precheck.verdict?.message, ...outRows.map(ovNote)] })
             : undefined,
-          confirmNow: wizard || undefined,
           bookingDate,
           bookingTime: leadStart,
           serviceNumberOffset: svcOffset,
@@ -1207,7 +1206,7 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
     </button>
   );
 
-  // New booking: one full-width Confirm at the bottom (where the booking panel has Checkout) once a service is picked. It books and confirms every service.
+  // New booking: one full-width Save booking at the bottom (where the booking panel has Checkout) once a service is picked. It saves every service; the studio setting decides Waiting or Confirmed.
   const wizConfirm = wizard && !!serviceId;
   // A finished service card folds to a summary, unless it carries a "book anyway" warning.
   const foldCards = wizard && step < 3 && !!serviceId && useCard && !(precheck.warn || anyRowOverride);
@@ -1228,10 +1227,10 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
       </Button>}
       {wizard ? wizConfirm && (
         <Button key="create" type="submit" form="quick-create-form" className="flex-1" disabled={createDisabled} loading={submitting}>
-          {submitting ? 'Confirming...' : precheck.warn || anyRowOverride ? 'Book anyway…' : <>Confirm{canViewPrices && wizTotal.known && <span className="font-normal opacity-90 tabular-nums">{wizTotal.approx ? 'from ' : ''}{formatNPR(wizTotal.total)}</span>}</>}
+          {submitting ? 'Saving...' : precheck.warn || anyRowOverride ? 'Book anyway…' : <>Save booking{canViewPrices && wizTotal.known && <span className="font-normal opacity-90 tabular-nums">{wizTotal.approx ? 'from ' : ''}{formatNPR(wizTotal.total)}</span>}</>}
         </Button>
       ) : <Button key="create" type="submit" form="quick-create-form" disabled={createDisabled} loading={submitting} className="whitespace-nowrap">
-        {submitting ? (edit ? 'Saving...' : addMode ? 'Adding...' : 'Creating...') : edit ? 'Save changes' : bookingMode === 'group' ? `Create ${peopleCount} bookings` : (precheck.warn || anyRowOverride) ? 'Book anyway…' : addMode ? 'Add to booking' : 'Create booking'}
+        {submitting ? (addMode ? 'Adding...' : 'Saving...') : edit ? 'Save changes' : bookingMode === 'group' ? `Save ${peopleCount} bookings` : (precheck.warn || anyRowOverride) ? 'Book anyway…' : addMode ? 'Add to booking' : 'Save booking'}
       </Button>}
     </div>
   );

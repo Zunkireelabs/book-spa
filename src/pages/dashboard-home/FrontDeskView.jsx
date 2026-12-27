@@ -133,7 +133,7 @@ const FrontDeskView = ({ data, dataError, branchId, today, nowMin, role, staffLa
             handlers={{ booking: (id) => setPanel({ type: 'booking', id }) }} />
         </div>
       </div>
-      <DashPanels panel={panel} branchId={branchId} onClose={() => setPanel(null)} onChanged={refresh} onNotice={notify} />
+      <DashPanels panel={panel} branchId={branchId} onOpenBooking={(id) => setPanel({ type: 'booking', id })} onClose={() => setPanel(null)} onChanged={refresh} onNotice={notify} />
       {toastNode}
     </div>
   );

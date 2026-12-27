@@ -135,7 +135,7 @@ const MyDayView = ({ data, dataError, branchId, today, nowHm, role, staffLabelPl
       {open && <p className="text-caption-1-regular text-text-tertiary">Checked in at {open.checkIn}</p>}
       {punchError && <p className="text-caption-1-regular text-error">Couldn't load attendance. <LinkButton size="xs" onClick={loadPunches}>Retry</LinkButton></p>}
       {message && <p className="text-caption-1-regular text-error">{message}</p>}
-      <DashPanels panel={panel} branchId={branchId} onClose={() => setPanel(null)} onChanged={onReload} onNotice={notify} />
+      <DashPanels panel={panel} branchId={branchId} onOpenBooking={(id) => setPanel({ type: 'booking', id })} onClose={() => setPanel(null)} onChanged={onReload} onNotice={notify} />
       {toastNode}
     </div>
   );

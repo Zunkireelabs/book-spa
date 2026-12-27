@@ -48,10 +48,10 @@ export const CollectHost = ({ booking, branchId, onClose, onPaid }) => {
 };
 
 /** Renders whichever dashboard panel is open: { type: 'booking', id } | { type: 'create', slot } | { type: 'collect', booking }. */
-export const DashPanels = ({ panel, branchId, onClose, onChanged, onNotice }) => {
+export const DashPanels = ({ panel, branchId, onClose, onChanged, onNotice, onOpenBooking }) => {
   if (!panel) return null;
   if (panel.type === 'booking') return <InboxBookingPanel bookingId={panel.id} onClose={onClose} onChanged={onChanged} />;
-  if (panel.type === 'create') return <CreateBookingHost slot={panel.slot} branchId={branchId} onClose={onClose} onCreated={(t) => { onClose(); onChanged?.(); if (t?.type === 'error') onNotice?.(t.msg, 'error'); }} />; // a booking made but not confirmed says why (never swallowed)
+  if (panel.type === 'create') return <CreateBookingHost slot={panel.slot} branchId={branchId} onClose={onClose} onCreated={(t, info) => { if (info?.bookingId) onOpenBooking(info.bookingId); else onClose(); onChanged?.(); if (t?.type === 'error') onNotice?.(t.msg, 'error'); }} />; // a booking made but not confirmed says why (never swallowed)
   if (panel.type === 'collect') return <CollectHost booking={panel.booking} branchId={branchId} onClose={onClose} onPaid={onChanged} />;
   return null;
 };
