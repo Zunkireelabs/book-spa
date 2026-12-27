@@ -232,17 +232,21 @@ describe('confirmation step OFF (migration 531): confirm right after create, nev
   });
 });
 
-describe("the panel's one Confirm (confirmNow)", () => {
-  it('books and confirms every service', async () => {
-    createBookingGroup.mockResolvedValueOnce({ data: { bookings: [{ id: 'a' }, { id: 'b' }] }, error: null });
-    await submitQuickCreate({ formData: { ...form, multiServices: [{ id: 's1' }, { id: 's2' }], confirmNow: true }, branchId: 'br', guard });
-    expect(updateBookingStatus.mock.calls.map((c) => c[0].bookingId)).toEqual(['a', 'b']);
-  });
-  it('a refusal is shown, not swallowed', async () => {
-    updateBookingStatus.mockResolvedValueOnce({ data: null, error: { code: 'DAY_LOCKED', message: 'This day has been closed.' } });
-    const r = await submitQuickCreate({ formData: { ...form, confirmNow: true }, branchId: 'br', guard });
-    expect(r.toast.msg).toMatch(/Booked, but not confirmed: .*It is still waiting/);
-  });
+describe('ZNLY-566: status follows the studio setting, for every kind of booking', () => {
+  const kinds = {
+    'one service': {},
+    'several services': { multiServices: [{ id: 's1' }, { id: 's2' }] },
+    group: { mode: 'group', people: [{ serviceId: 's', customerName: 'A' }, { serviceId: 's', customerName: 'B' }] },
+  };
+  for (const [name, extra] of Object.entries(kinds)) {
+    it(`${name}: step ON leaves it Waiting, step OFF confirms all, and the panel gets a booking to open`, async () => {
+      const on = await submitQuickCreate({ formData: { ...form, ...extra }, branchId: 'br', guard });
+      expect(updateBookingStatus).not.toHaveBeenCalled();
+      expect(on.bookingId).toBeTruthy();
+      await submitQuickCreate({ formData: { ...form, ...extra, confirmAfterCreate: true }, branchId: 'br', guard });
+      expect(updateBookingStatus).toHaveBeenCalledTimes(name === 'one service' ? 1 : 2);
+    });
+  }
 });
 
 describe('a price changed in the New booking form', () => {

@@ -31,12 +31,10 @@ export const saveBirthday = async (customerId, dateOfBirth) => {
 export async function submitQuickCreate(args) {
   const madeIds = [];
   const r = await createAll({ ...args, madeIds });
-  // The panel's one Confirm books AND confirms (confirmNow); with the confirmation step OFF (migration 531) every new booking is confirmed too.
-  // Same call the walk-in auto-confirm in CreateBookingHost makes (state machine + server checks). A refusal is never swallowed: the booking stays
-  // Waiting and the toast says why. A group that failed part-way still confirms what the panel's Confirm already booked.
-  const { confirmAfterCreate, confirmNow } = args.formData;
-  const ids = confirmNow || confirmAfterCreate ? madeIds.filter(Boolean) : [];
-  if (!ids.length || (r.error && !confirmNow)) return r;
+  // ZNLY-566: status follows the studio setting. Confirmation step OFF (migration 531) or a walk-in at the desk: confirm what was made, else it stays Waiting.
+  // A refusal is never swallowed. A group that failed part-way still confirms what it made.
+  const ids = args.formData.confirmAfterCreate ? madeIds.filter(Boolean) : [];
+  if (!ids.length) return r;
   const results = await Promise.all(ids.map((bookingId) => updateBookingStatus({ bookingId, newStatus: 'Confirmed' })));
   const refused = results.map((c) => c?.error).filter(Boolean);
   if (!refused.length || r.error) return r;
@@ -122,8 +120,9 @@ async function createAll({ formData, branchId, guard, joinVisitOfBookingId = nul
       }
     }
     const priceProblem = await applyPrices(prices);
-    if (priceProblem) return { toast: { msg: priceProblem, type: 'error' } };
-    return { toast: { msg: `${created} bookings created for ${people[0]?.customerName || 'the group'}` } };
+    const bookingId = madeIds[0]; // the panel opens on the first guest's booking
+    if (priceProblem) return { toast: { msg: priceProblem, type: 'error' }, bookingId };
+    return { toast: { msg: `${created} bookings created for ${people[0]?.customerName || 'the group'}` }, bookingId };
   }
 
   // ZNLY-402: "+ Service" joins the source booking's visit (ON orgs; the source is stamped first when it has none). OFF org / no source: visitId stays null.

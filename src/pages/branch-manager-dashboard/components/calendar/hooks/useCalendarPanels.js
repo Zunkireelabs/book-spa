@@ -526,7 +526,6 @@ export function useCalendarPanels({ branchId, currentDate, calendarData, refresh
     if (back) { await refreshLight(refreshCalendar); setSelectedBooking(back); setModalOpen(true); return null; }
     refreshLight(refreshCalendar);
     // A new booking stays on screen: its panel opens here (Confirm, then Checkout / Collect payment) instead of dropping back to the grid.
-    // shortcut: a group booking has no single id, so it still returns to the grid.
     if (!formData.edit && r.bookingId) openBookingPanel({ bookingId: r.bookingId });
     return null;
   }, [branchId, refreshCalendar, guard, bookingWaitlistEntryId, showToast, multiServiceBookings]); // eslint-disable-line react-hooks/exhaustive-deps

@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import QuickCreatePanel from './QuickCreatePanel';
 import { submitQuickCreate } from './quickCreateSubmit';
 import { useAvailabilityGuard } from '../../../../contexts/AvailabilityOverrideContext';
-import { fetchAttendance, getCalendarBookings, updateBookingStatus } from '../../../../services/api';
+import { fetchAttendance, getCalendarBookings } from '../../../../services/api';
 import { usePickerList } from '../../../../lib/pickerData';
 
 /** The Calendar's New-booking panel on a given day, prefilled from `slot` ({ day, hour, minute, colType, colId }). */
@@ -41,10 +41,9 @@ export const CreateBookingHost = ({ slot, branchId, onClose, onBack, onCreated }
       onClose={onClose}
       onBack={onBack}
       onSubmit={async (formData) => {
-        const r = await submitQuickCreate({ formData, branchId, guard, joinVisitOfBookingId: slot?.joinVisitOfBookingId || null });
+        // A walk-in is already at the desk, so it starts Confirmed (never "late").
+        const r = await submitQuickCreate({ formData: slot?.walkIn ? { ...formData, confirmAfterCreate: true } : formData, branchId, guard, joinVisitOfBookingId: slot?.joinVisitOfBookingId || null });
         if (r.error) return { message: r.error, code: r.code, raw: r.raw, partial: r.partial, row: r.row };
-        // A walk-in is already at the desk, so it starts Confirmed (never "late"); a failed confirm leaves a normal Pending booking.
-        if (slot?.walkIn && r.bookingId) await updateBookingStatus({ bookingId: r.bookingId, newStatus: 'Confirmed' });
         onCreated?.(r.toast, { bookingId: r.bookingId, bookingNumber: r.bookingNumber, bookingDate: formData.bookingDate, visitId: r.visitId });
         return null;
       }}
