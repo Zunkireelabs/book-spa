@@ -4,10 +4,11 @@ vi.mock('../../../../services/api', () => ({
   createBooking: vi.fn(async () => ({ data: { id: 'new', booking_number: 'BK-1' }, error: null })),
   createBookingGroup: vi.fn(async () => ({ data: { bookings: [{ id: 'a', booking_number: 'BK-1' }, { id: 'b' }] }, error: null })),
   joinVisitOfBooking: vi.fn(),
+  editCheckoutLine: vi.fn(async () => ({ data: {}, error: null })),
   updateCustomerProfileDetails: vi.fn(async () => ({ data: {}, error: null })),
   fillCustomerDateOfBirth: vi.fn(async () => ({ data: null, error: null })),
 }));
-import { createBooking, createBookingGroup, joinVisitOfBooking, updateCustomerProfileDetails, fillCustomerDateOfBirth } from '../../../../services/api';
+import { createBooking, createBookingGroup, joinVisitOfBooking, updateCustomerProfileDetails, fillCustomerDateOfBirth, editCheckoutLine } from '../../../../services/api';
 import { visitUpdate } from '../../../../services/visitApi';
 import { submitQuickCreate } from './quickCreateSubmit';
 import { buildAddServiceSlot } from './addServiceSlot';
@@ -149,10 +150,11 @@ describe('group booking: Together / One by one, several services per guest', () 
     expect(new Set(calls.map((c) => c.bookingGroupId)).size).toBe(1);
     expect(r.toast.msg).toMatch(/^4 bookings/);
   });
-  it('One by one: each service keeps its own start, staff and typed price', async () => {
+  it('One by one: each service keeps its own start and staff, and its changed price is saved with the reason', async () => {
     createBooking.mockClear();
-    await submitQuickCreate({ formData: grp([{ serviceId: 's', customerName: 'A', startTime: '10:15', priceOverride: 700, extras: [{ serviceId: 'x', startTime: '11:15', therapistIds: ['t2'] }] }]), branchId: 'br', guard });
-    expect(createBooking.mock.calls.map((c) => [c[0].startTime, c[0].therapistIds ?? null, c[0].priceOverride])).toEqual([['10:15', null, 700], ['11:15', ['t2'], undefined]]);
+    await submitQuickCreate({ formData: grp([{ serviceId: 's', customerName: 'A', startTime: '10:15', priceEdit: { price: 700, reason: 'Agreed price' }, extras: [{ serviceId: 'x', startTime: '11:15', therapistIds: ['t2'] }] }]), branchId: 'br', guard });
+    expect(createBooking.mock.calls.map((c) => [c[0].startTime, c[0].therapistIds ?? null])).toEqual([['10:15', null], ['11:15', ['t2']]]);
+    expect(editCheckoutLine.mock.calls).toEqual([[{ bookingId: 'new', price: 700, reason: 'Agreed price' }]]);
   });
   it('a refused extra service stops the group and says how many were already made', async () => {
     createBooking.mockClear();
@@ -190,5 +192,25 @@ describe('combo save is one request (ZNLY-590)', () => {
   it('a plain booking sends no lines', async () => {
     await submitQuickCreate({ formData: form, branchId: 'br', guard });
     expect(createBooking.mock.calls[0][0].comboItems).toBeUndefined();
+  });
+});
+
+describe('a price changed in the New booking form', () => {
+  const priced = { ...form, priceEdit: { price: 800, reason: 'Regular customer' } };
+  it('is saved through the shared price rule once the booking exists', async () => {
+    const r = await submitQuickCreate({ formData: priced, branchId: 'br', guard });
+    expect(editCheckoutLine).toHaveBeenCalledWith({ bookingId: 'new', price: 800, reason: 'Regular customer' });
+    expect(r.toast.type).toBeUndefined();
+  });
+  it('several services: only the changed one is edited', async () => {
+    await submitQuickCreate({ formData: { ...form, multiServices: [{ id: 's1' }, { id: 's2', priceEdit: { price: 5, reason: 'Upgrade' } }] }, branchId: 'br', guard });
+    expect(editCheckoutLine.mock.calls).toEqual([[{ bookingId: 'b', price: 5, reason: 'Upgrade' }]]);
+  });
+  it('a refused price keeps the booking and says the price was not changed', async () => {
+    editCheckoutLine.mockResolvedValueOnce({ data: null, error: { message: 'Ask a manager.' } });
+    const r = await submitQuickCreate({ formData: priced, branchId: 'br', guard });
+    expect(r.bookingId).toBe('new');
+    expect(r.toast).toMatchObject({ type: 'error' });
+    expect(r.toast.msg).toMatch(/^Booking created, but a price was not changed/);
   });
 });

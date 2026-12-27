@@ -51,10 +51,10 @@ export function dayMeta(s) {
 
 /** The status chip of a My day row, using the Bookings list's status mapping (bookingsList.lateMinutes): "Late" ONLY for Pending/Confirmed past their start. */
 export function dayChip(b, { nowHm, today, nextId }) {
-  if (b.status === 'Completed') return ['Done', 'bg-gray-100 text-gray-500'];
-  if (b.status === 'No Show') return ['No show', 'bg-error/10 text-error'];
-  if (b.status === 'Cancelled') return ['Cancelled', 'bg-gray-100 text-gray-500'];
-  if (b.status === 'In-Progress') return ['With client', 'bg-primary/10 text-primary'];
-  if (nextId && b.id === nextId) return ['Next', 'bg-primary/10 text-primary'];
-  return lateMinutes({ status: b.status, date: today || '', startTime: b.start }, { today: today || '', nowHM: nowHm }) != null ? ['Late', 'bg-warning/10 text-warning'] : ['Booked', 'bg-gray-100 text-gray-500'];
+  if (b.status === 'Completed') return ['Done', 'neutral'];
+  if (b.status === 'No Show') return ['No show', 'rose'];
+  if (b.status === 'Cancelled') return ['Cancelled', 'neutral'];
+  if (b.status === 'In-Progress') return ['With client', 'lime'];
+  if (nextId && b.id === nextId) return ['Next', 'lime'];
+  return lateMinutes({ status: b.status, date: today || '', startTime: b.start }, { today: today || '', nowHM: nowHm }) != null ? ['Late', 'yellow'] : ['Booked', 'neutral'];
 }

@@ -118,12 +118,11 @@ export const ListPageShell = ({ view, title, lead, actions, counts = {}, childre
   useLayoutEffect(() => { setSlot(document.getElementById('app-header-slot')); }, []);
   const inBar = desktop && !!slot;
   return (
-    <div ref={rootRef} className="pb-6">
+    <div ref={rootRef} className="pb-6 lg:-mt-3">
       {inBar ? createPortal(
         <div className="flex items-center gap-3 min-w-0">
           <h1 className="text-title-2-medium text-text-primary shrink-0">{title}</h1>
           <span className="hidden xl:block truncate text-body-regular text-text-tertiary tabular-nums" data-lead>{lead}</span>
-          <div className="ml-auto flex items-center gap-2 shrink-0">{actions}</div>
         </div>, slot,
       ) : (
         <div className="flex items-start justify-between gap-3 flex-wrap">
@@ -137,8 +136,10 @@ export const ListPageShell = ({ view, title, lead, actions, counts = {}, childre
           </div>
         </div>
       )}
-      <div ref={tabsRef} className={`sticky top-0 z-sticky-filter bg-surface pt-1 ${tabs.length > 1 ? 'border-b border-border-button-default' : ''}`}>
-        <div role="tablist" aria-label={title} className="flex items-center gap-1 -ml-2.5 overflow-x-auto overflow-y-hidden">
+      <div ref={tabsRef} className={`sticky top-0 z-sticky-filter bg-surface pt-1 lg:pt-0`}>
+        {/* Desktop: the page's buttons share the tabs' line. */}
+        <div className="flex items-end gap-3">
+        <div role="tablist" aria-label={title} className="flex flex-1 min-w-0 items-center gap-1 -ml-2.5 overflow-x-auto overflow-y-hidden">
           {tabs.map((t) => {
             const on = t.view === view;
             return (
@@ -150,6 +151,8 @@ export const ListPageShell = ({ view, title, lead, actions, counts = {}, childre
               </Link>
             );
           })}
+        </div>
+        {inBar && actions && <div className="flex items-center gap-2 shrink-0 pb-1 [&_button]:h-8">{actions}</div>}
         </div>
       </div>
       {/* One 16px gap under the tab strip on every tab; the first block's own top margin is dropped so no tab adds to it. */}

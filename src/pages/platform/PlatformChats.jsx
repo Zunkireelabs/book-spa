@@ -201,7 +201,7 @@ export default function PlatformChats() {
             <div className="flex flex-wrap items-center gap-2.5 pt-[18px] pb-2">
               <ListTotal count={data ? data.total : null} noun={data?.total === 1 ? 'chat' : 'chats'} />
               <RangeMenu id={range.id} from={from} to={to} today={today} onPick={(id, f, t) => setRange(id === 'custom' ? { id, from: f, to: t } : { id, from: '', to: '' })} />
-              <div className="flex flex-wrap items-center gap-2.5 sm:ml-auto">
+              <div className="flex flex-wrap items-center gap-2.5 sm:flex-1 sm:min-w-0 sm:justify-end">
                 {isSm && chips}
                 <SearchBox ref={searchRef} value={searchText} onChange={setSearchText} placeholder="Search name, phone, email or question" ariaLabel="Search chats" className="w-full sm:w-[300px]" />
               </div>

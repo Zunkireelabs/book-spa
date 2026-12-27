@@ -10,11 +10,12 @@ import { dayStatus, dayMeta, dayChip, myEarnings, nextClient } from '../../lib/d
 import { fmtClock, fmtDuration, upcomingGaps } from '../../lib/dashboardFloor';
 import { friendlyError } from '../../utils/friendlyError';
 import Tooltip from 'components/ui/Tooltip';
+import { Chip } from 'components/base/badges/chip';
 
 const ordinal = (n) => { const v = n % 100; return `${n}${['th', 'st', 'nd', 'rd'][(v - 20) % 10] || ['th', 'st', 'nd', 'rd'][v] || 'th'}`; };
 
 /**
- * My day (mockup scene E phone, works at 375px): green next-client hero, my day list (Done / Next / Free), my earnings today and this month
+ * My day (mockup scene E phone, works at 375px): next-client card, my day list (Done / Next / Free), my earnings today and this month
  * (own tips + commission, never anyone else's), Check in / out + Request leave as two full-width buttons.
  * `data` is get_dashboard for the branch; its my_day follows the login's linked person (ZNLY-150).
  */
@@ -36,12 +37,12 @@ const MyDayView = ({ data, dataError, branchId, today, nowHm, role, staffLabelPl
   useEffect(() => { loadPunches(); }, [loadPunches]);
 
   if (dataError) return <Card icon="User" title="My day" error onRetry={onReload} />;
-  if (!data) return <Card icon="User" title="My day"><p className="text-sm text-gray-500">Loading…</p></Card>;
+  if (!data) return <Card icon="User" title="My day"><p className="text-body-regular text-text-tertiary">Loading…</p></Card>;
   if (!therapistId) {
     return (
       <Card icon="User" title="My day">
-        <p className="text-sm text-gray-700">{UNLINKED_LOGIN_MESSAGE}</p>
-        <p className="text-xs text-gray-500 mt-1">{role === 'manager' || role === 'admin'
+        <p className="text-body-regular text-text-secondary">{UNLINKED_LOGIN_MESSAGE}</p>
+        <p className="text-caption-1-regular text-text-tertiary mt-1">{role === 'manager' || role === 'admin'
           ? `Link it in ${staffLabelPlural} → open yourself → Login.`
           : `Ask your manager to link it in the ${staffLabelPlural} list (Login field).`}</p>
       </Card>
@@ -77,16 +78,16 @@ const MyDayView = ({ data, dataError, branchId, today, nowHm, role, staffLabelPl
   const chip = (b) => dayChip(b, { nowHm, today, nextId: next?.id });
 
   return (
-    <div className="space-y-3 sm:space-y-4 max-w-xl">
-      <section className="rounded-xl bg-primary text-white px-4 py-4" data-myday-hero>
+    <div className="space-y-3 max-w-xl">
+      <section className="rounded-2xl border border-border bg-surface px-4 py-4" data-myday-hero>
         {next ? (
           <>
-            <div className="text-caption-2-regular tracking-wide opacity-75">{clock12(nowHm).toUpperCase()} · {kicker}</div>
-            <div className="text-lg font-semibold mt-1">{nameWithTailDigits(next.customer, next.customer_tail) || next.number} · {next.service}</div>
-            <div className="text-caption-1-regular opacity-85">{meta}</div>
+            <div className="text-caption-2-regular tracking-wide text-text-tertiary">{clock12(nowHm).toUpperCase()} · {kicker}</div>
+            <div className="text-headline-semibold text-text-primary mt-1">{nameWithTailDigits(next.customer, next.customer_tail) || next.number} · {next.service}</div>
+            <div className="text-caption-1-regular text-text-secondary">{meta}</div>
           </>
         ) : (
-          <div className="text-sm">{!list.length ? 'Nothing booked for you today.' : day.allClosed ? 'All done for today.' : `No more clients today · ${day.open} not closed yet`}</div>
+          <div className="text-body-regular text-text-secondary">{!list.length ? 'Nothing booked for you today.' : day.allClosed ? 'All done for today.' : `No more clients today · ${day.open} not closed yet`}</div>
         )}
       </section>
 
@@ -94,16 +95,16 @@ const MyDayView = ({ data, dataError, branchId, today, nowHm, role, staffLabelPl
         <Card title="My day" meta={dayMeta(day)}>
           <div className="-mx-4 -my-4">
             {timeline.map((it) => it.b ? (
-              <div key={it.b.id} className="flex items-center gap-3 px-4 py-2.5 border-b border-gray-100 last:border-0">
-                <span className="font-data text-xs text-gray-600 w-[62px] shrink-0">{clock12(it.b.start)}</span>
-                <div className="min-w-0 flex-1 text-sm font-medium text-gray-900 truncate">{[nameWithTailDigits(it.b.customer, it.b.customer_tail) || it.b.number, it.b.service].filter(Boolean).join(' · ')}</div>
-                <span className={`text-caption-2-medium rounded-full px-2 py-0.5 ${chip(it.b)[1]}`}>{chip(it.b)[0]}</span>
+              <div key={it.b.id} className="flex items-center gap-3 px-4 py-2.5 border-b border-separator-border last:border-0">
+                <span className="font-data text-caption-1-regular text-text-secondary w-[62px] shrink-0">{clock12(it.b.start)}</span>
+                <div className="min-w-0 flex-1 text-body-medium text-text-primary truncate">{[nameWithTailDigits(it.b.customer, it.b.customer_tail) || it.b.number, it.b.service].filter(Boolean).join(' · ')}</div>
+                <Chip variant="caption" color={chip(it.b)[1]}>{chip(it.b)[0]}</Chip>
               </div>
             ) : (
-              <div key={`g${it.at}`} className="flex items-center gap-3 px-4 py-2.5 border-b border-gray-100 last:border-0">
-                <span className="font-data text-xs text-gray-600 w-[62px] shrink-0">{fmtClock(it.gap.from_min)}</span>
-                <div className="min-w-0 flex-1 text-sm text-gray-400">—</div>
-                <span className="text-caption-2-medium rounded-full px-2 py-0.5 bg-gray-100 text-gray-500">Free</span>
+              <div key={`g${it.at}`} className="flex items-center gap-3 px-4 py-2.5 border-b border-separator-border last:border-0">
+                <span className="font-data text-caption-1-regular text-text-secondary w-[62px] shrink-0">{fmtClock(it.gap.from_min)}</span>
+                <div className="min-w-0 flex-1 text-body-regular text-text-tertiary">—</div>
+                <Chip variant="caption" color="soft">Free</Chip>
               </div>
             ))}
           </div>
@@ -111,13 +112,13 @@ const MyDayView = ({ data, dataError, branchId, today, nowHm, role, staffLabelPl
       )}
 
       <Card title="My earnings" meta="Only you see this">
-        <div className="text-sm">
-          <div className="grid grid-cols-[1fr_auto_auto] gap-x-5 text-caption-2-regular text-gray-500 pb-1"><span /><span className="text-right w-24">Today</span><span className="text-right w-24">This month</span></div>
-          <div className="grid grid-cols-[1fr_auto_auto] gap-x-5 py-1.5 border-t border-gray-100"><span className="text-gray-600">Commission</span><b className="font-data text-right w-24">{earnToday.commission == null ? 'Not set up' : npr(earnToday.commission)}</b><b className="font-data text-right w-24">{month.commission == null ? 'Not set up' : npr(month.commission)}</b></div>
-          <div className="grid grid-cols-[1fr_auto_auto] gap-x-5 py-1.5 border-t border-gray-100"><span className="text-gray-600">Tips</span><b className="font-data text-right w-24">{npr(earnToday.tips)}</b><b className="font-data text-right w-24">{npr(month.tips)}</b></div>
-          <div className="grid grid-cols-[1fr_auto_auto] gap-x-5 py-2 border-t border-gray-100"><b>Total</b><b className="font-data text-right w-24">{npr(earnToday.total)}</b><b className="font-data text-right w-24">{npr(month.total)}</b></div>
+        <div className="text-body-regular text-text-primary">
+          <div className="grid grid-cols-[1fr_auto_auto] gap-x-5 text-caption-2-regular text-text-tertiary pb-1"><span /><span className="text-right w-24">Today</span><span className="text-right w-24">This month</span></div>
+          <div className="grid grid-cols-[1fr_auto_auto] gap-x-5 py-1.5 border-t border-separator-border"><span className="text-text-secondary">Commission</span><b className="font-data text-right w-24">{earnToday.commission == null ? 'Not set up' : npr(earnToday.commission)}</b><b className="font-data text-right w-24">{month.commission == null ? 'Not set up' : npr(month.commission)}</b></div>
+          <div className="grid grid-cols-[1fr_auto_auto] gap-x-5 py-1.5 border-t border-separator-border"><span className="text-text-secondary">Tips</span><b className="font-data text-right w-24">{npr(earnToday.tips)}</b><b className="font-data text-right w-24">{npr(month.tips)}</b></div>
+          <div className="grid grid-cols-[1fr_auto_auto] gap-x-5 py-2 border-t border-separator-border"><b>Total</b><b className="font-data text-right w-24">{npr(earnToday.total)}</b><b className="font-data text-right w-24">{npr(month.total)}</b></div>
         </div>
-        <p className="text-xs text-gray-400 mt-1">Commission counts paid, completed bookings. Pay day figures come from Payroll.</p>
+        <p className="text-caption-1-regular text-text-tertiary mt-1">Commission counts paid, completed bookings. Pay day figures come from Payroll.</p>
       </Card>
 
       <SuggestionsCard title="Suggestion" view="myday" branchIds={[branchId]} today={today} role={role}
@@ -129,9 +130,9 @@ const MyDayView = ({ data, dataError, branchId, today, nowHm, role, staffLabelPl
         </Button>
         <Tooltip label="Leave requests aren't available yet" className="contents"><Button className="flex-1" variant="outline" iconName="CalendarOff" disabled>Request leave</Button></Tooltip>
       </div>
-      {open && <p className="text-xs text-gray-500">Checked in at {open.checkIn}</p>}
-      {punchError && <p className="text-xs text-error">Couldn't load attendance. <LinkButton size="xs" onClick={loadPunches}>Retry</LinkButton></p>}
-      {message && <p className="text-xs text-error">{message}</p>}
+      {open && <p className="text-caption-1-regular text-text-tertiary">Checked in at {open.checkIn}</p>}
+      {punchError && <p className="text-caption-1-regular text-error">Couldn't load attendance. <LinkButton size="xs" onClick={loadPunches}>Retry</LinkButton></p>}
+      {message && <p className="text-caption-1-regular text-error">{message}</p>}
       <DashPanels panel={panel} branchId={branchId} onClose={() => setPanel(null)} onChanged={onReload} />
     </div>
   );

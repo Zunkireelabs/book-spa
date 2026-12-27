@@ -116,7 +116,7 @@ const WalletUsagePanel = ({ members, tiers, today, stickyTop, registerExport, on
     </>
   );
   const rangeMenu = <RangeMenu id={rangeId} from={from} to={to} today={today} onPick={(id, f, t) => patch(id === 'custom' ? { r: 'custom', from: f, to: t } : { r: id === 'month' ? '' : id, from: '', to: '' })} />;
-  const searchBox = <SearchBox ref={searchRef} value={searchText} onChange={setSearchText} placeholder="Search member or card no." ariaLabel="Search wallet activity" className="w-full sm:w-[260px]" />;
+  const searchBox = <SearchBox ref={searchRef} value={searchText} onChange={setSearchText} placeholder="Search member or card no." ariaLabel="Search wallet activity" className="w-full sm:min-w-[200px] sm:max-w-[260px] sm:flex-1" />;
 
   const scrollCols = !isSm; // phone: the same columns as desktop, the table scrolls sideways (BoardUI)
   const showBy = isLg || scrollCols;
@@ -182,7 +182,7 @@ const WalletUsagePanel = ({ members, tiers, today, stickyTop, registerExport, on
         <div className="flex items-center gap-2 pt-3 pb-2 flex-wrap">
           <ListTotal count={loading ? null : filtered.length} noun={filtered.length === 1 ? 'entry' : 'entries'} />
           {isSm && rangeMenu}
-          <div className="flex flex-wrap items-center gap-2.5 sm:ml-auto max-sm:w-full">
+          <div className="flex flex-wrap items-center gap-2.5 sm:flex-1 sm:min-w-0 sm:justify-end max-sm:w-full">
             {isSm && chips}
             {isSm && searchBox}
           </div>

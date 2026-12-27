@@ -940,14 +940,14 @@ const CalendarGrid = ({
     const tiny = ghostHeight < 22;
     const name = draftGhost.name ? (hideSensitive ? '•••••' : draftGhost.name) : 'New booking';
     const title = d.serviceName ? `${name} · ${d.serviceName}` : name;
-    const bad = draftGhost.overlap, pending = !bad && d.saved;   // saved but not confirmed: yellow
-    const tone = bad ? 'text-error' : pending ? 'text-warning' : 'text-primary';
+    const bad = draftGhost.overlap;
+    const tone = bad ? 'text-error' : 'text-primary';
     return (
       <div
         key={`draft-${i}`}
         data-draft-ghost="true"
         className={`absolute inset-x-0.5 rounded-spa pointer-events-none px-2 overflow-hidden z-4 border-dashed ${tiny ? 'border flex flex-col justify-center' : `border-[1.5px] ${ghostHeight >= 36 ? 'py-1' : 'py-px'}`} ${
-          bad ? 'border-error bg-error/6' : pending ? 'border-warning bg-warning/10' : 'border-primary bg-primary/6'
+          bad ? 'border-error bg-error/6' : 'border-primary bg-primary/6'
         }`}
         style={{ top: timeToTop(d.startTime), height: ghostHeight }}
       >

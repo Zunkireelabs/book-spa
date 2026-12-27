@@ -6,6 +6,7 @@ import ConfirmDialog from '../../components/ui/ConfirmDialog';
 import { useAuth } from 'contexts/AuthContext';
 import AppShell from '../../components/ui/AppShell';
 import SidePanel from '../../components/ui/SidePanel';
+import HeaderSlot from '../../components/ui/HeaderSlot';
 import { CUSTOMER_MESSAGES_ENABLED } from 'lib/featureFlags';
 import { supabase } from '../../lib/supabase';
 import { fetchConversations, fetchConversationMessages, fetchConversationCustomer, sendConversationReply, updateConversation, connectMeta, fetchChannelConnections, disconnectChannel } from '../../services/api';
@@ -144,7 +145,9 @@ const MessagesBody = () => {
   );
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-2 bg-background-primary-default">
+    <div className="flex h-full min-h-0 flex-col gap-2 bg-background-primary-default lg:pt-3">
+      {/* Subtitle under the breadcrumb, like every other page. */}
+      <HeaderSlot><p className="truncate text-body-regular text-text-secondary max-lg:hidden">Chats from your customers, in one place.</p></HeaderSlot>
       {error && <p role="alert" className="text-body-regular text-text-error-primary">{error}</p>}
       {notice && <p role="status" className="text-body-regular text-text-secondary">{notice}</p>}
       {whatsapp && <WhatsAppConnect onClose={() => setWhatsapp(false)} onDone={(name) => { setWhatsapp(false); setNotice(`Connected: ${name}.`); loadAccounts(); }} />}

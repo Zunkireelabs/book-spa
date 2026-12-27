@@ -445,7 +445,7 @@ const PayrollPanel = ({ branchId, isOverall, readOnly = false }) => {
   }
 
   return (
-    <div className="pb-6">
+    <div className="pb-6 lg:-mt-3">
       <HeaderSlot>
         <div className="flex items-center gap-3 min-w-0">
           <h1 className="text-title-2-medium text-text-primary shrink-0">Payroll</h1>

@@ -165,7 +165,7 @@ const ReportsLayout = ({ view, renderReport }) => {
               <h1 className="text-title-2-medium text-text-primary">{tab === 'favourites' ? 'Favourites' : 'Reports'}</h1>
               <span className="px-2 py-0.5 rounded-full bg-black/5 text-caption-2-medium text-text-secondary tabular-nums">{base.length}</span>
               <span className="hidden xl:block truncate text-body-regular text-text-secondary">{tab === 'favourites' ? 'Your starred reports.' : `How ${isOverall ? 'the business is' : `${scope} is`} doing, and where to look next.`}</span>
-              {needsHealth && <div className="ml-auto">{PeriodPick}</div>}
+              {needsHealth && <div className="ml-auto lg:-my-1.5">{PeriodPick}</div>}
             </div>
           </HeaderSlot>
           <p className="mt-1 text-body-2-regular text-text-secondary xl:hidden">{tab === 'favourites' ? 'Your starred reports.' : `How ${isOverall ? 'the business is' : `${scope} is`} doing, and where to look next.`}</p>
@@ -217,7 +217,7 @@ const ReportsLayout = ({ view, renderReport }) => {
         onBack={openHome}
         reopen={reopen}
         tabs={tabs.length > 1 ? (
-          <Tabs selectedKey={view} onSelectionChange={(k) => go(String(k))} aria-label="Report views" className="-ml-2.5 mt-2 -mb-3">
+          <Tabs selectedKey={view} onSelectionChange={(k) => go(String(k))} aria-label="Report views" className="-ml-2.5">
             <TabList>
               {tabs.map((t) => <Tab key={t.view} id={t.view}>{t.label}</Tab>)}
             </TabList>

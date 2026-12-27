@@ -46,15 +46,18 @@ export const rowsIncompleteReason = (rows, offset = 0) => {
   return k < 0 ? '' : `Pick a service for service ${k + 2 + offset}`;
 };
 
+/** A changed price with its reason, saved through edit_checkout_line once the booking exists; undefined = the list price. */
+export const priceEditOf = (price, reason) => (price !== '' && price != null ? { price: Number(price), reason } : undefined);
+
 /** The `services` list createBookingGroup takes: the first service, then each extra row, with its own start and staff. */
-export function toGroupServices({ first, firstStart, firstTherapistIds, firstPrice = '', rows, services, overrides = [], overrideNotes = [], freeFrom }) {
+export function toGroupServices({ first, firstStart, firstTherapistIds, firstPrice, rows, services, overrides = [], overrideNotes = [], freeFrom }) {
   const byId = new Map((services || []).map((s) => [s.id, s]));
   const times = rowTimes(rows, services, firstStart, first?.duration_minutes, freeFrom);
   return [
-    { id: first.id, name: first.name, duration_minutes: first.duration_minutes, startTime: firstStart, therapistIds: firstTherapistIds?.length ? firstTherapistIds : null, ...(firstPrice !== '' ? { priceOverride: Number(firstPrice) } : {}), ...(overrides[0] ? { overrideNeeded: true, overrideNote: overrideNotes[0] } : {}) },
+    { id: first.id, name: first.name, duration_minutes: first.duration_minutes, startTime: firstStart, therapistIds: firstTherapistIds?.length ? firstTherapistIds : null, priceEdit: firstPrice, ...(overrides[0] ? { overrideNeeded: true, overrideNote: overrideNotes[0] } : {}) },
     ...rows.map((r, i) => {
       const s = byId.get(r.serviceId);
-      return { id: s.id, name: s.name, duration_minutes: s.duration_minutes, startTime: times[i].start, therapistIds: r.therapistId ? [r.therapistId] : null, ...(r.price ? { priceOverride: Number(r.price) } : {}), ...(overrides[i + 1] ? { overrideNeeded: true, overrideNote: overrideNotes[i + 1] } : {}) };
+      return { id: s.id, name: s.name, duration_minutes: s.duration_minutes, startTime: times[i].start, therapistIds: r.therapistId ? [r.therapistId] : null, priceEdit: priceEditOf(r.price, r.priceReason), ...(overrides[i + 1] ? { overrideNeeded: true, overrideNote: overrideNotes[i + 1] } : {}) };
     }),
   ];
 }

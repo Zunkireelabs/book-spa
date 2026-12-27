@@ -181,7 +181,7 @@ const DashboardHome = ({ hasBookingsToday = false }) => {
   );
 
   return (
-    <div className="space-y-3 sm:space-y-4">
+    <div className="space-y-3">
       {wide ? slotRow : (
       <header className="flex flex-wrap items-end gap-x-4 gap-y-3">
         <div>
@@ -194,9 +194,9 @@ const DashboardHome = ({ hasBookingsToday = false }) => {
       )}
 
       {dashLoading ? (
-        <div className="space-y-3 sm:space-y-4" aria-busy="true">
+        <div className="space-y-3" aria-busy="true">
           <div className="bg-surface border border-border rounded-2xl px-4 py-3 text-body-regular text-text-tertiary animate-pulse">Loading today…</div>
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 sm:gap-4">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
             <Card title="Today" loading />
             <Card title="Needs action" loading />
           </div>
@@ -218,7 +218,7 @@ const DashboardHome = ({ hasBookingsToday = false }) => {
           nowHm={now.hm} onOpenMyDay={() => pickView('myday')}
         />
       ) : (
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-3 sm:gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
         {blocks.map((name) => (
           <div key={name} className="bg-surface rounded-2xl border border-border p-4 min-h-[120px]">
             <div className="text-sm font-medium text-gray-900">{name}</div>

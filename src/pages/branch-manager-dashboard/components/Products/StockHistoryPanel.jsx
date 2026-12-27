@@ -132,7 +132,7 @@ const StockHistoryPanel = ({ catalog, branchId, branchName, isOverall, today, ca
     </Menu>
   );
   const label = (list, id) => list.find((o) => o.id === id)?.label;
-  const searchBox = <SearchBox ref={searchRef} value={searchText} onChange={setSearchText} placeholder="Search product, note or customer" ariaLabel="Search stock history" />;
+  const searchBox = <SearchBox ref={searchRef} value={searchText} onChange={setSearchText} placeholder="Search product, note or customer" ariaLabel="Search stock history" className="w-full sm:min-w-[200px] sm:max-w-[300px] sm:flex-1" />;
   const chips = (
     <>
       <FilterChip label="Reason" value={reason} options={options.reason} onChange={(v) => patch({ reason: v })} selectedLabel={label(options.reason, reason)} />
@@ -145,7 +145,7 @@ const StockHistoryPanel = ({ catalog, branchId, branchName, isOverall, today, ca
     <div className="flex items-center gap-2 pt-3.5 pb-2 flex-wrap">
       <ListTotal count={loading ? null : filtered.length} noun={filtered.length === 1 ? 'change' : 'changes'} />
       {monthMenu}
-      <div className="flex flex-wrap items-center gap-2.5 sm:ml-auto">{chips}{searchBox}</div>
+      <div className="flex flex-wrap items-center gap-2.5 sm:flex-1 sm:min-w-0 sm:justify-end">{chips}{searchBox}</div>
     </div>
   ) : <div className="pt-3 pb-1"><ListTotal count={loading ? null : filtered.length} noun={filtered.length === 1 ? 'change' : 'changes'} /></div>;
 

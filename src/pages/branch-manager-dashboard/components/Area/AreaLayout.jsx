@@ -81,23 +81,32 @@ export const AreaPage = ({ title, description, titleExtra = null, backLabel, onB
   useEffect(() => { window.dispatchEvent(new CustomEvent('page-title', { detail: title })); return () => window.dispatchEvent(new CustomEvent('page-title', { detail: '' })); }, [title]);
   // Desktop: the title row sits in the app header bar beside the bell (same as the Calendar toolbar), so the page has no row of its own.
   const desktop = useMediaQuery('(min-width: 1024px)');
-  const [slot, setSlot] = useState(null);
+  const [slot, setSlot] = useState(undefined);
   useLayoutEffect(() => { setSlot(document.getElementById('app-header-slot')); }, []);
+  // Children look up #area-header-actions once on mount, so mount them only after the header has found its final place.
+  const content = slot === undefined ? null : children;
   const inBar = desktop && !!slot;
+  // Pages can portal their header actions here (e.g. Bookings: Live + Export). Desktop with tabs: on the tabs' line.
+  const actionsSlot = <div id="area-header-actions" className={`ml-auto flex items-center gap-2 ${inBar && tabs ? '' : 'lg:-my-1.5'}`} />;
   const titleRow = (
-    <div className="flex items-center max-md:items-start gap-2 min-w-0">
+    <div className="flex items-center! max-md:items-start gap-2 min-w-0">
       {reopen}
       <h1 data-page-title className="text-title-2-medium text-text-primary shrink-0 max-lg:hidden">{title}</h1>
-      {titleExtra}
+      {!inBar && titleExtra}
       {inBar && description && <span className="hidden xl:block truncate text-body-regular text-text-secondary">{description}</span>}
-      {/* Pages can portal their header actions here (e.g. Bookings: Live + Export). */}
-      <div id="area-header-actions" className="ml-auto flex items-center gap-2" />
+      {inBar && titleExtra && <span className="flex shrink-0 lg:-my-1.5">{titleExtra}</span>}
+      {!(inBar && tabs) && actionsSlot}
     </div>
   );
   const header = inBar ? (
     <>
       {createPortal(titleRow, slot)}
-      {tabs && <div data-area-tabs={scrollHeader ? '' : undefined} className={`shrink-0 ${scrollHeader ? 'pt-1 sticky top-0 z-sticky-filter bg-white' : 'pt-[11px]'}`}>{tabs}</div>}
+      {tabs && (
+        <div data-area-tabs={scrollHeader ? '' : undefined} className={`shrink-0 flex items-stretch lg:pt-1 ${scrollHeader ? 'sticky top-0 z-sticky-filter bg-white' : ''}`}>
+          <div className="flex-1 min-w-0">{tabs}</div>
+          <div className="flex items-end -ml-2.5 pl-5 pb-1 [&_button]:h-8 empty:hidden">{actionsSlot}</div>
+        </div>
+      )}
     </>
   ) : scrollHeader ? (
     // Title and description scroll away; the tab row stays pinned and the page's own toolbar sticks right under it.
@@ -109,10 +118,10 @@ export const AreaPage = ({ title, description, titleExtra = null, backLabel, onB
         {titleRow}
         {description && <p className="text-body-regular text-text-secondary">{description}</p>}
       </div>
-      {tabs && <div data-area-tabs="" className="sticky top-0 z-sticky-filter bg-white border-b border-border shrink-0">{tabs}</div>}
+      {tabs && <div data-area-tabs="" className="sticky top-0 z-sticky-filter bg-white shrink-0">{tabs}</div>}
     </>
   ) : (
-    <div className="pt-4 pb-2.5 border-b border-border shrink-0">
+    <div className="pt-4 pb-2.5 shrink-0">
       {backLabel && (
         <Button variant="ghost" size="sm" iconName="ChevronLeft" onClick={onBack} className="hidden">{backLabel}</Button>
       )}
@@ -127,7 +136,7 @@ export const AreaPage = ({ title, description, titleExtra = null, backLabel, onB
     return (
       <div ref={scrollRef} className={`content-scroll flex-1 min-h-0 overflow-y-auto ${SCROLL_GUTTER}`}>
         {header}
-        <div className="py-3">{children}</div>
+        <div className="py-3">{content}</div>
       </div>
     );
   }
@@ -135,7 +144,7 @@ export const AreaPage = ({ title, description, titleExtra = null, backLabel, onB
     <>
       {header}
       <div ref={scrollRef} className={`content-scroll flex-1 min-h-0 overflow-y-auto py-3 ${SCROLL_GUTTER}`}>
-        {children}
+        {content}
       </div>
     </>
   );

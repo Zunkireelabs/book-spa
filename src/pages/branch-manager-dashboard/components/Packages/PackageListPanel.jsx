@@ -176,13 +176,13 @@ const PackageListPanel = ({ packages, today, error, onRetry, onChanged, readOnly
     </>
   );
   const sortMenu = <SortMenu sorts={SORTS} value={sort} onChange={(id) => patch({ sort: id === 'ends' ? '' : id })} />;
-  const searchBox = <SearchBox ref={searchRef} value={searchText} onChange={setSearchText} placeholder="Search guest, phone or package" ariaLabel="Search packages" />;
+  const searchBox = <SearchBox ref={searchRef} value={searchText} onChange={setSearchText} placeholder="Search guest, phone or package" ariaLabel="Search packages" className="w-full sm:min-w-[200px] sm:max-w-[300px] sm:flex-1" />;
   // Below sm only the search sticks; the chips and sort scroll with the page so the pinned block stays small.
   const toolbar = isSm
     ? (
       <div className="flex flex-wrap items-center gap-2.5 pt-3.5 pb-2">
         <ListTotal count={loading || error ? null : filtered.length} noun={filtered.length === 1 ? 'package' : 'packages'} />
-        <div className="flex flex-wrap items-center gap-2.5 sm:ml-auto">{chips}{sortMenu}{searchBox}</div>
+        <div className="flex flex-wrap items-center gap-2.5 sm:flex-1 sm:min-w-0 sm:justify-end">{chips}{sortMenu}{searchBox}</div>
       </div>
     )
     : <div className="pt-3 pb-1"><ListTotal count={loading || error ? null : filtered.length} noun={filtered.length === 1 ? 'package' : 'packages'} /></div>;

@@ -964,7 +964,7 @@ const AttendancePanel = ({ branchId }) => {
             );
           })}
           </ScrollRow>
-          <div className="flex flex-wrap items-center gap-2.5 sm:ml-auto max-sm:w-full">
+          <div className="flex flex-wrap items-center gap-2.5 sm:flex-1 sm:min-w-0 sm:justify-end max-sm:w-full">
             <SearchBox ref={searchRef} value={query} onChange={setQuery} placeholder={`Search ${staffLabelPlural.toLowerCase()}…`} ariaLabel="Search staff" className="w-full sm:w-[220px]" />
           </div>
         </div>

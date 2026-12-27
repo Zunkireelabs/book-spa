@@ -41,6 +41,14 @@ export const ToggleChip = ({ label, onClick }) => (
 );
 
 // Dashed filter chip: "+ Therapist"; once set it turns solid with the value and an × to clear.
+// "All services", "All branches", "All categories", "All statuses", "All staff"
+export const allLabel = (label) => {
+  const l = String(label).toLowerCase();
+  if (/(ss|us|x|ch|sh)$/.test(l)) return `All ${l}es`;
+  if (/[^aeiou]y$/.test(l)) return `All ${l.slice(0, -1)}ies`;
+  return `All ${/(s|ff)$/.test(l) ? l : `${l}s`}`;
+};
+
 export const FilterChip = ({ label, value, options, onChange, selectedLabel }) => {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
@@ -58,8 +66,7 @@ export const FilterChip = ({ label, value, options, onChange, selectedLabel }) =
   // Desktop: always the BoardUI Select (Customers data-table header; long lists scroll and type-ahead). Phone keeps the searchable bottom sheet.
   if (!phone) {
     const ALL = '__all';
-    const l = String(label).toLowerCase();
-    const allText = `All ${/(s|ff)$/.test(l) ? l : `${l}s`}`; // "All services", "All staff"
+    const allText = allLabel(label);
     return (
       <Select aria-label={String(label)} isDisabled={options.length === 0} className="shrink-0" popoverClassName="min-w-40" selectedKey={set ? String(value) : ALL}
         onSelectionChange={(k) => onChange(k === ALL ? '' : options.find((o) => String(o.id) === String(k))?.id)}>
@@ -79,7 +86,7 @@ export const FilterChip = ({ label, value, options, onChange, selectedLabel }) =
       {/* Phone: the same look as the desktop Select ("All categorys ▾", grey, rounded-2lg); a tap opens the searchable bottom sheet. */}
       <span className={`h-10 rounded-2lg inline-flex items-center text-body-medium border border-border-button-default ${set ? 'bg-background-primary-default text-text-primary' : 'bg-background-secondary-default text-text-secondary'}`}>
         <Button variant="ghost" size="sm" onClick={() => setOpen((o) => !o)} className="h-full rounded-2lg" aria-haspopup="listbox" aria-expanded={open}>
-          {set ? `${label}: ${selectedLabel}` : (() => { const l = String(label).toLowerCase(); return `All ${/(s|ff)$/.test(l) ? l : `${l}s`}`; })()}
+          {set ? `${label}: ${selectedLabel}` : allLabel(label)}
           {!set && <Icon name="ChevronDown" size={16} />}
         </Button>
         {set && <Button variant="ghost" size="xs" iconOnly iconName="X" onClick={() => onChange('')} aria-label={`Clear ${label}`} className="mr-1 -ml-1" />}

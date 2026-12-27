@@ -463,8 +463,8 @@
 
 /* ONE page gutter: left/right of every page's content, the header bar and the shared page layouts (BoardUI look). Tune here only. */
 :root { --page-gutter: 16px; }
-@media (min-width: 640px) { :root { --page-gutter: 24px; } }
-@media (min-width: 1024px) { :root { --page-gutter: 32px; } }
+@media (min-width: 640px) { :root { --page-gutter: 16px; } }
+@media (min-width: 1024px) { :root { --page-gutter: 25px; } }
 @utility px-gutter { padding-inline: var(--page-gutter); }
 
 @utility spa-shadow-resting {

@@ -90,10 +90,10 @@ describe('hand-set prices', () => {
     expect(bookingTotal(a, [{ serviceId: 'b', price: '450' }], [a, b], {}, '350').total).toBe(800);
     expect(bookingTotal(a, [{ serviceId: 'b', price: '' }], [a, b], {}, '').total).toBe(800);
   });
-  it('toGroupServices carries a typed price as priceOverride, and nothing when it is empty', () => {
-    const out = toGroupServices({ first: a, firstStart: '10:00', firstTherapistIds: [], firstPrice: '350', rows: [{ serviceId: 'b', therapistId: '', price: '' }], services: [a, b] });
-    expect(out[0].priceOverride).toBe(350);
-    expect(out[1].priceOverride).toBeUndefined();
+  it('toGroupServices carries a changed price and its reason, and nothing when it is empty', () => {
+    const out = toGroupServices({ first: a, firstStart: '10:00', firstTherapistIds: [], firstPrice: { price: 350, reason: 'Upgrade' }, rows: [{ serviceId: 'b', therapistId: '', price: '' }], services: [a, b] });
+    expect(out[0].priceEdit).toEqual({ price: 350, reason: 'Upgrade' });
+    expect(out[1].priceEdit).toBeUndefined();
   });
 });
 

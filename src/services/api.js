@@ -7674,7 +7674,6 @@ export async function createBooking({
   referralSourceDetail,
   customerAccountId,
   overrideReason,
-  priceOverride,   // staff desk: a hand-set price for this service (replaces the list price as base_amount); undefined = the list price
   // Set only when the caller already knows the real customer record — e.g.
   // converting a waitlist entry (see migration-327 / WaitlistPanel). Bypasses
   // the phone/name lookup-and-rename below entirely: customerName/customerPhone
@@ -8143,7 +8142,6 @@ export async function createBooking({
       if (tierPriceError) throw tierPriceError;
       if (tierPrice != null) resolvedBaseAmount = tierPrice;
     }
-    if (priceOverride != null && priceOverride !== '' && Number.isFinite(Number(priceOverride)) && Number(priceOverride) >= 0) resolvedBaseAmount = Number(priceOverride);
 
     const insertPayload = {
       branch_id: resolvedBranchId,
@@ -8389,7 +8387,6 @@ export async function createBookingGroup({ services, date, startTime, therapistI
       date,
       startTime,
       therapistId,
-      priceOverride: services[0].priceOverride,
     });
     return { data: data ? { bookings: [data], bookingGroupId: null } : null, error };
   }
@@ -8418,7 +8415,6 @@ export async function createBookingGroup({ services, date, startTime, therapistI
       startTime: slotStart,
       therapistId: service.therapistIds ? undefined : therapistId,
       therapistIds: service.therapistIds || undefined,
-      priceOverride: service.priceOverride,
       overrideReason: service.overrideReason,   // only the rows that needed it (staff multi-service); the online flow passes none
       // ZNLY-402 (A5): the desk's one-person visit on an ON org carries ONLY visit_id. booking_group_id means a party of several people.
       // The online flow keeps it: its rollback RPC (public_cancel_booking_group) finds the rows by it.

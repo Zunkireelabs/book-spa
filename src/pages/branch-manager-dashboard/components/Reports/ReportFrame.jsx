@@ -124,7 +124,7 @@ const ReportFrame = ({
   definitions = [], onExport, isFavourite, onToggleFav, children,
 }) => (
   <div className="content-scroll flex-1 min-h-0 overflow-y-auto">
-    <div className="pt-4 pb-10 flex flex-col gap-4 max-w-[1400px]">
+    <div className="pt-4 lg:pt-3 pb-10 flex flex-col gap-4 max-w-[1400px]">
       <Button variant="ghost" size="xs" onClick={onBack} className="lg:hidden self-start print:hidden" icon={<Icon name="ChevronLeft" />}>
         Reports
       </Button>
@@ -132,14 +132,16 @@ const ReportFrame = ({
         <div className="min-w-0">
           <div className="flex items-center gap-1.5 text-xs text-text-tertiary">
             {reopen}
-            <LinkButton variant="secondary" size="xs" onClick={onHome} className="print:no-underline">Reports</LinkButton>
-            <span>›</span><span>{groupLabel}</span>
+            <LinkButton variant="secondary" size="xs" onClick={onHome} className="lg:hidden print:inline print:no-underline">Reports</LinkButton>
+            <span className="lg:hidden print:inline">›</span><span className="lg:hidden print:inline">{groupLabel}</span>
           </div>
-          <HeaderSlot><div className="flex items-center gap-2 mt-1 lg:mt-0">
-            <h1 className="text-title-2-medium text-text-primary">{title}</h1>
+          {/* Same header as the other reports: the title joins the breadcrumb, the subtitle sits under it. */}
+          <HeaderSlot><div className="flex items-center! gap-2 mt-1 lg:mt-0 min-w-0">
+            <h1 data-page-title className="text-title-2-medium text-text-primary">{title}</h1>
+            <span className="hidden xl:block truncate text-body-regular text-text-secondary">{subtitle}</span>
             {titleExtra}
           </div></HeaderSlot>
-          <p className="text-body-2-regular text-text-secondary mt-0.5">{subtitle}</p>
+          <p className="text-body-2-regular text-text-secondary mt-0.5 xl:hidden print:block">{subtitle}</p>
           {range && <p className="hidden print:block text-xs text-text-tertiary mt-1">{range.from} to {range.to} ({range.label}, {range.vsLabel})</p>}
         </div>
         <div className="ml-auto flex flex-wrap items-center gap-2 print:hidden">

@@ -71,7 +71,7 @@ const VoucherTypesPanel = ({ vouchers, types, today, error, onRetry, onChanged, 
       <div ref={blockRef} className={`sticky z-sticky-filter bg-white ${CARD_TOP}`} style={{ top: stickyTop }}>
         <div className="flex flex-wrap items-center gap-2.5 pt-[18px] pb-2">
           <ListTotal count={loading || error ? null : rows.length} noun={rows.length === 1 ? 'voucher type' : 'voucher types'} />
-          <div className="flex flex-wrap items-center gap-2.5 sm:ml-auto">
+          <div className="flex flex-wrap items-center gap-2.5 sm:flex-1 sm:min-w-0 sm:justify-end">
             {isSm && <FilterChip label="Kind" value={kind} options={KIND_OPTIONS} onChange={setKind} selectedLabel={KIND_OPTIONS.find((o) => o.id === kind)?.label} />}
             {isSm && <FilterChip label="Counts as" value={cat} options={cats} onChange={setCat} selectedLabel={cats.find((o) => o.id === cat)?.label} />}
             <SearchBox ref={searchRef} value={query} onChange={setQuery} placeholder="Search voucher types" ariaLabel="Search voucher types" />

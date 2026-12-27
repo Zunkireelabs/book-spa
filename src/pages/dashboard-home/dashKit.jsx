@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import StatCard from 'components/ui/StatCard';
+import { Chip } from 'components/base/badges/chip';
 import { LinkButton } from 'components/base/buttons/link-button';
 import Icon from '../../components/AppIcon';
 import { fmtClock } from '../../lib/dashboardFloor';
@@ -24,22 +25,22 @@ export const shortDay = (iso) => {
 export const clock12 = (t) => { const [h, m] = String(t).slice(0, 5).split(':').map(Number); return fmtClock(h * 60 + m); };
 
 export const LoadError = ({ onRetry }) => (
-  <p className="text-sm text-error flex items-center gap-2 flex-wrap">Couldn't load. <LinkButton size="small" onClick={onRetry}>Retry</LinkButton></p>
+  <p className="text-body-regular text-error flex items-center gap-2 flex-wrap">Couldn't load. <LinkButton size="small" onClick={onRetry}>Retry</LinkButton></p>
 );
 
 /** Grey placeholder bars shown instead of numbers while a card's data is still loading (never a zero or a green tick). */
 export const Skeleton = ({ rows = 2 }) => (
   <div className="space-y-2 animate-pulse" aria-busy="true" aria-label="Loading">
-    {Array.from({ length: rows }).map((_, i) => <div key={i} className={`h-4 rounded-sm bg-gray-100 ${i % 2 ? 'w-2/3' : 'w-full'}`} />)}
+    {Array.from({ length: rows }).map((_, i) => <div key={i} className={`h-4 rounded-sm bg-background-tertiary-default ${i % 2 ? 'w-2/3' : 'w-full'}`} />)}
   </div>
 );
 
 export const Card = ({ icon, title, count, meta, children, className = '', error = false, onRetry, loading = false, metaBelow = false }) => (
-  <section className={`bg-surface rounded-2xl border border-border ${className}`}>
+  <section className={`bg-surface rounded-[20px] border border-separator-border ${className}`}>
     <header className={`flex items-center gap-2 px-4 pt-3.5 pb-1 ${metaBelow ? 'max-md:flex-wrap' : ''}`}>
       {icon && <Icon name={icon} size={16} className="text-foreground-icon-secondary" />}
       <h2 className="text-headline-medium text-text-primary whitespace-nowrap">{title}</h2>
-      {!error && !loading && count > 0 && <span className="text-caption-1-medium bg-error/10 text-error rounded-full px-1.5 min-w-[18px] text-center">{count}</span>}
+      {!error && !loading && count > 0 && <Chip variant="caption" color="rose">{count}</Chip>}
       {!error && !loading && meta && <span className={`ml-auto text-caption-1-regular text-text-tertiary ${metaBelow ? 'max-md:basis-full max-md:ml-0 max-md:text-left' : ''}`}>{meta}</span>}
     </header>
     <div className="p-4">{error ? <LoadError onRetry={onRetry} /> : loading ? <Skeleton /> : children}</div>
@@ -53,7 +54,7 @@ export const Row = ({ tone = 'text-gray-500', icon, title, sub, actions, chip })
   <div className="flex items-center gap-3 py-2.5 border-b border-separator-border last:border-0">
     <span className={`w-[30px] h-[30px] rounded-[10px] flex items-center justify-center shrink-0 ${TILE[tone] || 'bg-gray-100'} ${TILE[tone] ? tone : 'text-gray-600'}`}><Icon name={icon} size={16} /></span>
     <div className="min-w-0 flex-1">
-      <div className="text-body-medium text-text-primary truncate max-md:whitespace-normal max-md:line-clamp-2">{title}{chip && <span className="ml-1.5 align-middle text-[10.5px] font-semibold text-gray-600 bg-gray-100 rounded-sm px-1.5 py-px">{chip}</span>}</div>
+      <div className="text-body-medium text-text-primary truncate max-md:whitespace-normal max-md:line-clamp-2">{title}{chip && <Chip variant="caption" color="soft" className="ml-1.5 align-middle">{chip}</Chip>}</div>
       {sub && <div className="text-caption-1-regular text-text-tertiary truncate max-md:whitespace-normal max-md:line-clamp-2">{sub}</div>}
     </div>
     {actions && <div className="flex gap-1.5 shrink-0 max-md:[&>button]:min-h-11 max-md:[&>a]:min-h-11">{actions}</div>}
@@ -116,8 +117,8 @@ export const SuggestionsCard = ({ title = 'Suggestions', view = 'branch', branch
       <header className="flex items-center gap-2 px-4 pt-3.5 pb-1">
         <span className="text-accent text-[15px] leading-none" aria-hidden="true">✦</span>
         <h2 className="text-headline-medium text-text-primary">{title}</h2>
-        <span className="text-[10.5px] max-md:text-xs font-semibold bg-accent/10 text-[#8a6a10] rounded-full px-2 py-px">Rule-based</span>
-        {total > shown.length && <span className="ml-auto text-xs text-gray-500">{shown.length} of {total}</span>}
+        <Chip variant="caption" color="yellow">Rule-based</Chip>
+        {total > shown.length && <span className="ml-auto text-caption-1-regular text-text-tertiary">{shown.length} of {total}</span>}
       </header>
       <div className="p-4">
         {shown.length === 0

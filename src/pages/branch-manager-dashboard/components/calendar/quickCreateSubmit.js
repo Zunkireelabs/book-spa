@@ -1,5 +1,5 @@
 import { visitUpdate } from '../../../../services/visitApi';
-import { createBooking, createBookingGroup, joinVisitOfBooking, fillCustomerDateOfBirth, updateBookingStatus } from '../../../../services/api';
+import { createBooking, createBookingGroup, joinVisitOfBooking, fillCustomerDateOfBirth, updateBookingStatus, editCheckoutLine } from '../../../../services/api';
 import { friendlyError } from '../../../../utils/friendlyError';
 import { wordBranch } from '../../../../utils/industryTerms';
 import { comboLineItems } from '../../../../utils/comboLines';
@@ -13,9 +13,16 @@ export const refusedRow = (rows) => {
 // The panel's Confirm books AND confirms: the new services open as Booked (Start / Mark completed next), not Waiting. Best effort: a refusal leaves them Waiting, to confirm from the booking.
 const confirmNow = async (formData, ids) => {
   if (!formData.confirmNow) return;
-  if (formData.confirmOnly != null && ids.length > 1) ids = [ids[formData.confirmOnly]]; // a row's own Confirm: the other services stay waiting
   // All at once: one round trip's wait for the whole booking, not one per service.
   await Promise.all(ids.filter(Boolean).map((bookingId) => updateBookingStatus({ bookingId, newStatus: 'Confirmed' }).catch(() => {})));
+};
+
+// Changed prices go through the same database rule as the booking panel and checkout (reason, role limit, history), so they are applied once the booking exists.
+// The booking is already made: a refusal keeps the list price and comes back as a sentence for the toast, never as a failed booking.
+const applyPrices = async (pairs) => {
+  const results = await Promise.all(pairs.filter(([id, p]) => id && p).map(([id, p]) => editCheckoutLine({ bookingId: id, price: p.price, reason: p.reason })));
+  const failed = results.find((r) => r.error);
+  return failed ? `Booking created, but a price was not changed: ${friendlyError(failed.error, 'change it from the booking.')}` : null;
 };
 
 // A birthday picked for a NEW customer is written to their profile once the booking exists (createBooking has no birthday field).
@@ -63,6 +70,7 @@ export async function submitQuickCreate({ formData, branchId, guard, joinVisitOf
     if (people.length === 0) return { error: 'Add at least one person.' };
     const groupId = crypto.randomUUID();
     let created = 0;
+    const prices = [];
     for (let i = 0; i < people.length; i++) {
       const person = people[i];
       const fields = (overrideReason) => ({
@@ -70,7 +78,6 @@ export async function submitQuickCreate({ formData, branchId, guard, joinVisitOf
         serviceId: person.serviceId,
         date,
         startTime: person.startTime || startTime,
-        priceOverride: person.priceOverride,
         customerName: person.customerName,
         customerPhone: person.customerPhone,
         customerEmail: person.customerEmail,
@@ -84,7 +91,8 @@ export async function submitQuickCreate({ formData, branchId, guard, joinVisitOf
         bookingGroupId: groupId,
         overrideReason,
       });
-      const fail = (error) => {
+      const fail = async (error) => {
+        await applyPrices(prices); // the guests already booked keep their changed prices
         const who = person.customerName || `person ${i + 1}`;
         const tail = created > 0 ? ` (${created} booking${created > 1 ? 's' : ''} already created)` : '';
         return { error: `Failed for ${who}: ${friendlyError(error, 'could not create booking.')}${tail}`, code: error.code, raw: error, partial: created > 0 ? { created, total: people.length } : undefined };
@@ -92,17 +100,21 @@ export async function submitQuickCreate({ formData, branchId, guard, joinVisitOf
       const result = await guard((overrideReason) => createBooking(fields(overrideReason)));
       if (result.error) return fail(result.error);
       created++;
+      prices.push([result.data?.id, person.priceEdit]);
       await confirmNow(formData, [result.data?.id]);
       await saveBirthday(result.data?.customer_id, person.dateOfBirth);
       // More services for this guest: one booking each, back to back (startTime from the panel), on the profile the first one resolved.
       const linkId = person.isWalkIn ? undefined : (result.data?.customer_id || person.knownCustomerId || undefined);
       for (const extra of person.extras || []) {
-        const more = await guard((overrideReason) => createBooking({ ...fields(overrideReason), serviceId: extra.serviceId, startTime: extra.startTime, therapistIds: extra.therapistIds || null, priceOverride: extra.priceOverride, knownCustomerId: linkId }));
+        const more = await guard((overrideReason) => createBooking({ ...fields(overrideReason), serviceId: extra.serviceId, startTime: extra.startTime, therapistIds: extra.therapistIds || null, knownCustomerId: linkId }));
         if (more.error) return fail(more.error);
         created++;
+        prices.push([more.data?.id, extra.priceEdit]);
         await confirmNow(formData, [more.data?.id]);
       }
     }
+    const priceProblem = await applyPrices(prices);
+    if (priceProblem) return { toast: { msg: priceProblem, type: 'error' } };
     return { toast: { msg: `${created} bookings created for ${people[0]?.customerName || 'the group'}` } };
   }
 
@@ -146,7 +158,8 @@ export async function submitQuickCreate({ formData, branchId, guard, joinVisitOf
     const first = multi.data?.bookings?.[0];
     await saveBirthday(first?.customer_id, formData.dateOfBirth);
     await confirmNow(formData, multi.data.bookings.map((b) => b.id));
-    return { toast: { msg: `Booking created: ${multi.data.bookings.length} services` }, bookingId: first?.id, bookingNumber: first?.booking_number, visitId };
+    const priceProblem = await applyPrices(multi.data.bookings.map((b, i) => [b.id, formData.multiServices[i].priceEdit]));
+    return { toast: priceProblem ? { msg: priceProblem, type: 'error' } : { msg: `Booking created: ${multi.data.bookings.length} services` }, bookingId: first?.id, bookingNumber: first?.booking_number, visitId };
   }
 
   // ZNLY-590: a combo's lines ride on the booking's own INSERT (migration 487): one request, so a refused line saves nothing and the form stays filled.
@@ -183,16 +196,16 @@ export async function submitQuickCreate({ formData, branchId, guard, joinVisitOf
     knownCustomerId: formData.knownCustomerId || undefined,
     isWalkIn: formData.isWalkIn || undefined, // ZNLY-327: no customer profile
     walkInLabel: formData.walkInLabel || undefined,
-    priceOverride: formData.priceOverride,
     overrideReason,
   }));
   if (result.error) return { error: friendlyError(result.error, 'Failed to create booking.'), code: result.error.code, raw: result.error };
 
   await saveBirthday(result.data?.customer_id, formData.dateOfBirth);
   await confirmNow(formData, [result.data?.id]);
+  const priceProblem = await applyPrices([[result.data?.id, formData.priceEdit]]);
 
   if (result.data?._therapistAssignmentWarning) {
     return { toast: { msg: `Booking created, but: ${result.data._therapistAssignmentWarning}`, type: 'error' }, bookingId: result.data?.id, bookingNumber: result.data?.booking_number };
   }
-  return { toast: { msg: 'Booking created successfully' }, bookingId: result.data?.id, bookingNumber: result.data?.booking_number, visitId };
+  return { toast: priceProblem ? { msg: priceProblem, type: 'error' } : { msg: 'Booking created successfully' }, bookingId: result.data?.id, bookingNumber: result.data?.booking_number, visitId };
 }

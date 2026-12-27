@@ -61,7 +61,7 @@ const AppHeader = ({
   <header className={`shrink-0 ${inFrame ? 'bg-transparent' : 'bg-surface-sidebar sticky top-0 z-header'}`}>
     {/* Desktop (BoardUI layout): row 1 = breadcrumb, row 2 = the page's title + actions (slot), full width.
         The bell always stays at the top right of row 1, on every page. A page that puts its own back-nav in the slot hides the default crumb. */}
-    <div className={`h-12 lg:h-auto ${inFrame ? '' : 'px-gutter'} flex items-center justify-between gap-2 lg:grid lg:grid-cols-[minmax(0,1fr)_auto] lg:gap-x-3 lg:gap-y-5 lg:pt-1 lg:has-[#app-header-slot_nav]:[&_.crumb-default]:hidden`}>
+    <div className={`h-12 lg:h-auto ${inFrame ? '' : 'px-gutter'} flex items-center justify-between gap-2 lg:grid lg:grid-cols-[minmax(0,1fr)_auto] lg:gap-x-3 lg:gap-y-1 lg:pt-1 lg:has-[#app-header-slot_nav]:[&_.crumb-default]:hidden`}>
       <div className="flex items-center gap-2 min-w-0 lg:col-start-1 lg:row-start-1 lg:min-h-8">
         <Button variant="ghost" iconOnly iconName="Menu" aria-label="Menu" onClick={onOpenMenu} className="lg:hidden" />
         {/* BranchSwitcher removed from the header for now; it moves inside another surface (component kept). */}
@@ -75,7 +75,7 @@ const AppHeader = ({
           </nav>
         )}
       </div>
-      <div id="app-header-slot" className="flex-1 min-w-0 lg:min-h-9 lg:flex lg:items-start lg:[&>*]:flex-1 lg:[&>*]:min-w-0 lg:[&>*]:items-start lg:[&_h1]:leading-none lg:[&_h1[hidden]+div]:ml-auto empty:hidden lg:col-span-2 lg:col-start-1 lg:row-start-2" />
+      <div id="app-header-slot" className="flex-1 min-w-0 lg:min-h-4 lg:flex lg:items-start lg:[&>*]:flex-1 lg:[&>*]:min-w-0 lg:[&>*]:items-start lg:[&_h1]:leading-none lg:[&_h1[hidden]+div]:ml-auto empty:hidden lg:col-span-2 lg:col-start-1 lg:row-start-2" />
       <div className="flex items-center gap-2 shrink-0 lg:col-start-2 lg:row-start-1">
         <RealtimeStatus status={realtimeStatus} />
         {(

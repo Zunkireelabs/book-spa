@@ -38,3 +38,28 @@ describe('EditLineSheet Reset', () => {
     expect(document.querySelector('[data-edit-line-apply]').disabled).toBe(true);
   });
 });
+
+describe('EditLineSheet draft (New booking form)', () => {
+  afterEach(cleanup);
+  it('needs a reason, then hands price + reason back without saving', async () => {
+    edit.mockClear();
+    const onDraft = vi.fn();
+    render(<EditLineSheet priceOnly role="manager" draft={{ name: 'Massage', listPrice: 1000, price: null, reason: '' }} onDraft={onDraft} onClose={() => {}} />);
+    const apply = () => document.querySelector('[data-edit-line-apply]');
+    await waitFor(() => expect(apply()).toBeTruthy());
+    fireEvent.change(document.querySelector('[data-edit-line-price]'), { target: { value: '800' } });
+    expect(apply().disabled).toBe(true);
+    fireEvent.click(screen.getByText('Regular customer'));
+    fireEvent.click(apply());
+    expect(onDraft).toHaveBeenCalledWith({ price: '800', reason: 'Regular customer' });
+    expect(edit).not.toHaveBeenCalled();
+  });
+  it('reopened, going back to the list price clears the change', async () => {
+    const onDraft = vi.fn();
+    render(<EditLineSheet priceOnly role="manager" draft={{ name: 'Massage', listPrice: 1000, price: 800, reason: 'Loyal guest' }} onDraft={onDraft} onClose={() => {}} />);
+    expect(await screen.findByDisplayValue('Loyal guest')).toBeTruthy();
+    fireEvent.click(screen.getByText('Reset'));
+    fireEvent.click(document.querySelector('[data-edit-line-apply]'));
+    expect(onDraft).toHaveBeenCalledWith({ price: '', reason: '' });
+  });
+});

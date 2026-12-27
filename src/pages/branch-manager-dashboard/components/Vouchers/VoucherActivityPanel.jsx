@@ -105,7 +105,7 @@ const VoucherActivityPanel = ({ vouchers, today, stickyTop, registerExport, onOp
     </>
   );
   const rangeMenu = <RangeMenu id={rangeId} from={from} to={to} today={today} onPick={(id, f, t) => patch(id === 'custom' ? { r: 'custom', from: f, to: t } : { r: id === 'month' ? '' : id, from: '', to: '' })} />;
-  const searchBox = <SearchBox ref={searchRef} value={searchText} onChange={setSearchText} placeholder="Search guest or voucher code" ariaLabel="Search voucher activity" className="w-full sm:w-[260px]" />;
+  const searchBox = <SearchBox ref={searchRef} value={searchText} onChange={setSearchText} placeholder="Search guest or voucher code" ariaLabel="Search voucher activity" className="w-full sm:min-w-[200px] sm:max-w-[260px] sm:flex-1" />;
 
   const scrollCols = !isSm; // phone: the same columns as desktop, the table scrolls sideways (BoardUI)
   const showWhen = isSm || scrollCols;
@@ -167,7 +167,7 @@ const VoucherActivityPanel = ({ vouchers, today, stickyTop, registerExport, onOp
         <div className="flex flex-wrap items-center gap-2.5 pt-[18px] pb-2">
           <ListTotal count={loading || error ? null : filtered.length} noun={filtered.length === 1 ? 'entry' : 'entries'} />
           {isSm && rangeMenu}
-          <div className="flex flex-wrap items-center gap-2.5 sm:ml-auto max-sm:w-full">
+          <div className="flex flex-wrap items-center gap-2.5 sm:flex-1 sm:min-w-0 sm:justify-end max-sm:w-full">
             {isSm && chips}
             {isSm && searchBox}
           </div>
