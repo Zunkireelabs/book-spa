@@ -2066,7 +2066,7 @@ const CalendarGrid = ({
           )}
         </div>
         {phoneDayNote && (
-          <div className={`${PIN_L} pointer-events-none flex justify-center items-start px-3 z-5`} style={{ width: viewportW, top: 96, marginTop: -totalHeight + 96, height: 0 }}>
+          <div className={`${PIN_L} pointer-events-none flex justify-center items-start px-3 z-5`} style={{ width: bodyW || viewportW, top: 96, marginTop: -totalHeight + 96, height: 0 }}>
             <div data-day-note="true" className="pointer-events-none max-w-[300px] text-center rounded-spa-lg border border-border bg-surface shadow-spa-resting px-4 py-3 font-body" style={{ marginLeft: TIME_COL_WIDTH }}>
               <div className="text-[13px] font-semibold text-text-primary">{phoneDayNote.title}</div>
               <div className="text-[12px] text-text-secondary mt-0.5">{phoneDayNote.sub}</div>
