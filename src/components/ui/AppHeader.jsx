@@ -70,14 +70,14 @@ const AppHeader = ({
         {leftExtra}
         {/* Default breadcrumb on every page: Org > current page. Hidden when a page puts its own in the header slot (HeaderSlot). */}
         {crumb && (
-          <nav aria-label="Breadcrumb" className="crumb-default flex items-center gap-2 min-w-0 text-body-medium text-text-tertiary">
-            {orgName && <><Link to={`/${orgSlug}/dashboard`} aria-label={`${orgName} dashboard`} className="shrink-0 w-6 h-6 rounded-full bg-primary/15 text-primary text-caption-1-medium flex items-center justify-center lg:pointer-events-none">{orgName.trim().charAt(0).toUpperCase()}</Link><Link to={`/${orgSlug}/dashboard`} className="truncate hover:text-text-primary hover:underline underline-offset-4 max-lg:hidden">{orgName}</Link><Icon name="ChevronRight" size={14} className="shrink-0" /></>}
-            {crumbTo ? <Link to={crumbTo} className={`${crumbSub ? 'text-text-tertiary hover:text-text-primary' : 'text-text-secondary'} truncate hover:underline underline-offset-4`}>{crumb}</Link> : <span className={`${crumbSub ? 'text-text-tertiary' : 'text-text-secondary'} truncate`}>{crumb}</span>}
-            {crumbSub && <><Icon name="ChevronRight" size={14} className="shrink-0" /><span className="text-text-secondary truncate">{crumbSub}</span></>}
+          <nav aria-label="Breadcrumb" className="crumb-default flex items-center gap-2 min-w-0 text-body-medium text-text-tertiary max-lg:shrink-0 max-lg:max-w-40">
+            {orgName && <><Link to={`/${orgSlug}/dashboard`} aria-label={`${orgName} dashboard`} className="shrink-0 w-6 h-6 rounded-full bg-primary/15 text-primary text-caption-1-medium flex items-center justify-center max-lg:hidden lg:pointer-events-none">{orgName.trim().charAt(0).toUpperCase()}</Link><Link to={`/${orgSlug}/dashboard`} className="truncate hover:text-text-primary hover:underline underline-offset-4 max-lg:hidden">{orgName}</Link><Icon name="ChevronRight" size={14} className="shrink-0 max-lg:hidden" /></>}
+            {crumbTo ? <Link to={crumbTo} className={`${crumbSub ? 'text-text-tertiary hover:text-text-primary' : 'text-text-secondary'} truncate hover:underline underline-offset-4 ${crumbSub ? 'max-lg:hidden' : ''}`}>{crumb}</Link> : <span className={`${crumbSub ? 'text-text-tertiary' : 'text-text-secondary'} truncate ${crumbSub ? 'max-lg:hidden' : ''}`}>{crumb}</span>}
+            {crumbSub && <><Icon name="ChevronRight" size={14} className="shrink-0 max-lg:hidden" /><span className="text-text-secondary truncate">{crumbSub}</span></>}
           </nav>
         )}
         {/* The branch switcher is on every page, as on stage. The Dashboard draws its own beside the date from xl up, so here it shows below xl only. */}
-        <div className={`min-w-0 ml-3 ${crumb === 'Dashboard' ? 'xl:hidden' : ''}`}><BranchSwitcher /></div>
+        <div className={`min-w-0 lg:ml-3 ${crumb === 'Dashboard' ? 'xl:hidden' : ''}`}><BranchSwitcher /></div>
       </div>
       <div id="app-header-slot" className="flex-1 min-w-0 lg:min-h-4 lg:flex lg:items-start lg:[&>*]:flex-1 lg:[&>*]:min-w-0 lg:[&>*]:items-start lg:[&_h1]:leading-none lg:[&_h1[hidden]+div]:ml-auto empty:hidden lg:col-span-2 lg:col-start-1 lg:row-start-2" />
       <div className="flex items-center gap-2 shrink-0 lg:col-start-2 lg:row-start-1">
