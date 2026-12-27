@@ -20,7 +20,7 @@ const TONE = {
 };
 
 export const DeltaChip = ({ delta }) => (delta
-  ? <span className={`inline-block rounded-full px-1.5 text-caption-1-medium ${TONE[delta.tone]}`}>{delta.text}</span>
+  ? <span className={`inline-block whitespace-nowrap rounded-full px-1.5 text-caption-1-medium ${TONE[delta.tone]}`}>{delta.text}</span>
   : null);
 
 // The one number card on every report, the same card as the Customers strip (listKit LifecycleStrip): colour chip, label, big figure, small print, 150px.
