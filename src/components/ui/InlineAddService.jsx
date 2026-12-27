@@ -10,6 +10,7 @@ import StaffPicker from './StaffPicker';
 import InlineServicePicker from '../../pages/branch-manager-dashboard/components/calendar/InlineServicePicker';
 import { submitQuickCreate } from '../../pages/branch-manager-dashboard/components/calendar/quickCreateSubmit';
 import { useAvailabilityGuard } from '../../contexts/AvailabilityOverrideContext';
+import { useOrg } from '../../contexts/OrgContext';
 import { formatClockRange } from '../../utils/clockTime';
 import { pickedRowStatusMulti, staffDayRanges, clockToMin } from '../../utils/staffFit';
 import { nepalNow } from '../../utils/customerDirectory';
@@ -26,6 +27,7 @@ const hhmm = (m) => `${pad(Math.floor(m / 60))}:${pad(m % 60)}`;
 // (right after the last service) and Add. Add only folds it into a "Not saved" card, like a service of the New booking form; its tick saves it. It saves with the same submitQuickCreate (join this booking's visit) the New booking form uses.
 const InlineAddService = ({ booking, rows, therapists, dayBookings, offStaff, branchId, canViewPrices, staffLabel = 'Team member', use24h, onAdded, onCancel, onDraftChange }) => {
   const { guard } = useAvailabilityGuard();
+  const { useConfirmationStep } = useOrg();
   const svcStore = usePickerList('services', branchId, true);
   const services = svcStore.data;
   const { tiers } = useServicePickerData(branchId);
@@ -66,11 +68,12 @@ const InlineAddService = ({ booking, rows, therapists, dayBookings, offStaff, br
         customerName: booking.customerName, customerPhone: booking.customerPhone || null, customerEmail: booking.customerEmail || null,
         knownCustomerId: booking.customerId || undefined, isWalkIn: walkIn || undefined, walkInLabel: walkIn ? (booking.walkInLabel || undefined) : undefined,
         specialRequests: null, serviceNumberOffset: live.length,
+        confirmAfterCreate: useConfirmationStep === false, // same rule as New booking
       },
     });
     setBusy(false);
     if (r.error) { setError(friendlyError({ message: r.error, code: r.code }, r.error)); return; }
-    await onAdded?.();
+    await onAdded?.(r.toast); // a refused confirm is said by the panel
   };
 
   if (!svc) {
