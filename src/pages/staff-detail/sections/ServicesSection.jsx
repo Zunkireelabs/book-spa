@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import Icon from '../../../components/AppIcon';
 import { Card, Loading, Problem, Pill, Note, Tag } from './ui';
+import { useIndustry } from '../../../hooks/useIndustry';
 import { categoryState, toggleCategory, serviceCounts, filterCategories } from '../profileModel';
 
 const CheckBox = ({ state, onChange, disabled, label }) => (
@@ -14,6 +15,7 @@ const CheckBox = ({ state, onChange, disabled, label }) => (
 );
 
 const ServicesEdit = ({ matrix, loading, error, onRetry, tickedSet, setTicked, readOnly, form, isCreate, staffLabel }) => {
+  const { isFitness } = useIndustry();
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('all');
   const firstName = (form.name || '').trim().split(/\s+/)[0] || `this ${staffLabel.toLowerCase()}`;
@@ -92,7 +94,7 @@ const ServicesEdit = ({ matrix, loading, error, onRetry, tickedSet, setTicked, r
           })}
         </div>
       )}
-      <p className="mt-3 text-xs text-text-tertiary">Services open to everyone can only be changed from the Services page.</p>
+      <p className="mt-3 text-xs text-text-tertiary">Services open to everyone can only be changed from the {isFitness ? 'Classes & sessions' : 'Services'} page.</p>
     </div>
   );
 };

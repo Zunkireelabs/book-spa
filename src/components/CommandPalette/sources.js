@@ -1,6 +1,6 @@
 import { getNav, navPath } from 'navigation/navRegistry';
 import { getSearchableReportViews, fillLabels } from 'pages/branch-manager-dashboard/components/Reports/reportRegistry';
-import { getVisibleSettings } from 'pages/branch-manager-dashboard/components/Settings/settingsRegistry';
+import { getVisibleSettings, forIndustry } from 'pages/branch-manager-dashboard/components/Settings/settingsRegistry';
 import { AREAS, getVisibleTabs } from 'pages/branch-manager-dashboard/components/Area/areaTabsRegistry';
 import { searchCustomers, searchBookings } from 'services/api';
 
@@ -35,7 +35,7 @@ const rank = (items, query) => items
 const viewHref = (basePath, view, extra = '') => `${basePath}?view=${view}${extra}`;
 
 // ── Pages + Actions (from the registries, already role / flag / Overall filtered) ─────────────────────────────────────
-export const buildPages = ({ hidePrices, restricted, role, isOverall, staffLabel, staffLabelPlural, productLabel, enableRooms, locationLabelPlural, basePath, roleAccess }) => {
+export const buildPages = ({ hidePrices, restricted, role, isOverall, staffLabel, staffLabelPlural, productLabel, enableRooms, locationLabelPlural, industryType, basePath, roleAccess }) => {
   const nav = getNav({ role, isOverall, staffLabelPlural, productLabel, roleAccess, restricted });
   const pages = [];
   const seenViews = new Set();
@@ -47,8 +47,8 @@ export const buildPages = ({ hidePrices, restricted, role, isOverall, staffLabel
   // Report pages (staff have none), settings pages, and the tabs of each area ("Bookings · New booking")
   getSearchableReportViews(role, roleAccess).forEach((r) =>
     add({ key: `page:${r.view}`, kind: 'page', label: fillLabels(r.title, { staffLabel, staffLabelPlural }), secondary: 'Reports', icon: r.icon, view: r.view, href: viewHref(basePath, r.view), keywords: r.keywords }));
-  getVisibleSettings({ role, isOverall, enableRooms, roleAccess }).forEach((s) =>
-    add({ key: `page:${s.view}`, kind: 'page', label: s.location ? (locationLabelPlural || s.title) : s.title, secondary: 'Settings', icon: s.icon, view: s.view, href: viewHref(basePath, s.view), keywords: s.keywords }));
+  getVisibleSettings({ role, isOverall, enableRooms, roleAccess }).map((s) => forIndustry(s, { industryType, locationLabelPlural })).forEach((s) =>
+    add({ key: `page:${s.view}`, kind: 'page', label: s.title, secondary: 'Settings', icon: s.icon, view: s.view, href: viewHref(basePath, s.view), keywords: s.keywords }));
   AREAS.forEach((area) => {
     const ctx = { hidePrices, role, isOverall, staffLabelPlural, productLabel, roleAccess };
     const tabs = getVisibleTabs(area, ctx);

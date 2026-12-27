@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef, useEffect } from 'react';
+import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
 import { refreshLight } from './refreshLight';
 import { buildVisitIndex, visitDayInfo } from './sameVisit';
 import { visitKey } from '../../../../utils/visit';
@@ -16,6 +16,9 @@ import TransferFromCalendarModal from './TransferFromCalendarModal';
 import TransferManagementModal from '../../../../components/ui/TransferManagementModal';
 import CalendarGrid, { MIN_ZOOM, MAX_ZOOM, clampZoom } from './CalendarGrid';
 import MonthGridView from './MonthGridView';
+import ClassPanels from './ClassPanels';
+import { canManageClasses, canDragClass, classDrop, fromMinutes, shownClasses } from './classes';
+import { useIndustry } from '../../../../hooks/useIndustry';
 import PrintReportModal from './PrintReportModal';
 import CalendarToolbar from './CalendarToolbar';
 import DragPreviewOverlay from './DragPreviewOverlay';
@@ -99,7 +102,12 @@ const OperationalCalendar = ({ branchId }) => {
   // View state
   // ?date=YYYY-MM-DD deep-links a day (the "falls outside" list's "Open in calendar").
   const [currentDate, setCurrentDate] = useState(() => (/^\d{4}-\d{2}-\d{2}$/.test(searchParams.get('date') || '') ? searchParams.get('date') : todayStr()));
-  const [viewMode, setViewMode] = useState('day'); // day | 4day | week | month
+  // Fitness studios open in Week view on a desktop; everyone else (and every phone) opens on the day.
+  const { isFitness } = useIndustry();
+  // Derived until the person picks a view: the organisation (and so the industry) can arrive after the first render.
+  const [pickedView, setViewMode] = useState(null);
+  const [wideScreen] = useState(() => window.innerWidth > PHONE_MAX);
+  const viewMode = pickedView ?? (isFitness && wideScreen ? 'week' : 'day'); // day | 4day | week | month
   const [printReportOpen, setPrintReportOpen] = useState(false);
 
   // Per-org, per-user client-side display preferences (never sent to the server): hide names/prices, 12h/24h, grid zoom.
@@ -195,8 +203,13 @@ const OperationalCalendar = ({ branchId }) => {
   const {
     calendarData, rawCalendarData, setCalendarData, holdBooking, rangeLoading, error, attendanceMap, attendanceByTherapist, shiftsByTherapist, blocksAvailable, transfersAvailable,
     fetchData, refreshCalendar, handleTherapistReorder, handleRoomReorder, lastFetchStartedAtRef,
-  } = useCalendarData({ branchId, currentDate, viewMode });
+  } = useCalendarData({ branchId, currentDate, viewMode, withClasses: isFitness });
   useScreenReady('calendar', { data: calendarData, error }); // ZNLY-515: the grid is drawn with the day's bookings (or the error)
+  const classes = useMemo(() => shownClasses(calendarData?.classes || []), [calendarData?.classes]);
+  const canAddClass = isFitness && canManageClasses(userRole) && !isOverallBranch(branchId);
+  // A dropped class writes nothing: it opens the confirm panel, or is refused at once.
+  const classDropRef = useRef(null);
+  const onClassDrop = useCallback((...args) => classDropRef.current?.(...args), []);
 
   // Available position options for filter (from service staff only)
   const calendarPositionOptions = useMemo(() => {
@@ -253,10 +266,10 @@ const OperationalCalendar = ({ branchId }) => {
   }, [attendanceMap, calendarData?.therapists]);
 
   const {
-    sensors, activeDragId, activeDragBooking, activeDragBlock, overSlotData, isRescheduling, pendingReassign, setPendingReassign,
+    sensors, activeDragId, activeDragBooking, activeDragBlock, activeDragClass, overSlotData, isRescheduling, pendingReassign, setPendingReassign,
     picked, pickBooking, cancelMove, confirmMove, backToDraft, touchDrag,
     handleDragStart, handleDragMove, handleDragOver, handleDragEnd, handleDragCancel, handleConfirmReassign,
-  } = useCalendarDnd({ calendarData, rawCalendarData, setCalendarData, holdBooking, columnMode, refreshCalendar, showToast, showGuide, gridRef });
+  } = useCalendarDnd({ calendarData, rawCalendarData, setCalendarData, holdBooking, columnMode, refreshCalendar, showToast, showGuide, gridRef, onClassDrop });
   // ZNLY-666: touch move mode + the faded copy at a booking's original spot while its move waits for a Confirm (desktop and touch)
   const pendingBooking = pendingReassign?.booking;
   const moveCtx = useMemo(() => ({
@@ -285,13 +298,23 @@ const OperationalCalendar = ({ branchId }) => {
     choiceMenuSlot, setChoiceMenuSlot, addBlockSlot, setAddBlockSlot, editingBlock, setEditingBlock,
     blockDeleteRequest, setBlockDeleteRequest, lastBlockWasRoomOnly,
     transferModalTarget, setTransferModalTarget, editingTransferTherapist, setEditingTransferTherapist,
-    blockPanelOpen, blockRetarget,
+    blockPanelOpen, blockRetarget, classPanel, setClassPanel,
     rebookSource, rebookCardRef, reschedulePending, visitMove, setVisitMove, handleRebookCancel,
     waitlistCollapsed, setWaitlistCollapsed, waitlistRefreshToken, handleBookInFromWaitlist,
     openQuickCreateForSlot, handleNewBooking, handleDragCreate, handleEmptySlotClick,
     handleDeleteManualBlock, handleResizeManualBlock, handleQuickCreateClose, handleQuickCreateBack, handleQuickCreateSubmit, handleAddServiceStart, handleEditFormStart, handleRebookStart, handleRescheduleStart,
     runThroughPanelGuard, openOnlyPanel, handleBookingClick, refreshOpenBooking, handleModalClose,
-  } = useCalendarPanels({ branchId, currentDate, calendarData, refreshCalendar, blocksAvailable, showToast, showGuide, gridRef, canViewCustomerDetails });
+  } = useCalendarPanels({ branchId, currentDate, calendarData, refreshCalendar, blocksAvailable, showToast, showGuide, gridRef, canViewCustomerDetails, offerClass: canAddClass });
+  const openClassPanel = (panel) => runThroughPanelGuard(() => openOnlyPanel(() => setClassPanel({ ...panel, nonce: Date.now() })));
+  const handleClassClick = (cls) => openClassPanel({ type: 'view', cls });
+  const handleNewClass = () => openClassPanel({ type: 'add', initial: {} }); // no slot was clicked: starts today, no day picked
+  useEffect(() => { setClassPanel(null); }, [branchId]); // eslint-disable-line react-hooks/exhaustive-deps -- a class panel belongs to one location
+  classDropRef.current = (cls, drawnColId, slot) => {
+    const drop = classDrop(cls, drawnColId, slot, columnMode, calendarData?.rooms || []);
+    if (!drop) return;
+    if (drop.error) { showToast(drop.error, 'error'); return; }
+    openClassPanel({ type: 'edit', cls, change: drop.change });
+  };
   // ZNLY-474: the service list is read from the shared picker store (preloaded after login / branch switch), not fetched on first open.
   const svcStore = usePickerList('services', branchId);
   const servicesCache = svcStore.data;
@@ -362,7 +385,7 @@ const OperationalCalendar = ({ branchId }) => {
 
   useGoTodaySignal(goToday);
   const viewOnly = userRole === 'admin_viewer'; // ZNLY-697: no drag, create, extend or block actions
-  useCalendarShortcuts({ goToday, goPrev, goNext, setViewMode, handleNewBooking: viewOnly ? () => {} : handleNewBooking, setTipOpen, disabled: !!picked }); // no panel opens under a move
+  useCalendarShortcuts({ goToday, goPrev, goNext, setViewMode, handleNewBooking: viewOnly ? () => {} : (canAddClass ? handleNewClass : handleNewBooking), setTipOpen, disabled: !!picked }); // no panel opens under a move
 
   // ── Therapist/room column reorder ────────────────────────────
   // Gates both onTherapistReorder and onRoomReorder below. Branch-scoped:
@@ -371,6 +394,11 @@ const OperationalCalendar = ({ branchId }) => {
   // Own-only and view-only logins (and the all-branches view) cannot assign, so they get no bar and no link.
   const canAssign = !ownOnly && profile?.role !== 'admin_viewer' && !isOverallBranch(branchId);
 
+  // Fitness has one "Add" menu where others have "New booking". An item the login may not use is left out.
+  const addOptions = !isFitness || viewOnly || isOverallBranch(branchId) ? undefined : [
+    { key: 'booking', label: 'Booking', icon: 'CalendarPlus', run: handleNewBooking },
+    ...(canAddClass ? [{ key: 'class', label: 'Class', icon: 'Users', run: handleNewClass }] : []),
+  ];
   // get_calendar_screen sends a combo step's service and a room without requires_therapist: fill them in from the lists this page already has (ZNLY-791)
   const assignRef = useMemo(() => ({ services: new Map((servicesCache || []).map((x) => [x.id, x])), rooms: new Map((calendarData?.rooms || []).map((x) => [x.id, x])) }), [servicesCache, calendarData?.rooms]);
   const assignCount = useMemo(() => dayAssignCount(calendarData?.bookings || [], currentDate, assignRef), [calendarData?.bookings, currentDate, assignRef]);
@@ -534,7 +562,8 @@ const OperationalCalendar = ({ branchId }) => {
             hiddenStaffIds={hiddenStaffIds}
             setHiddenStaffIds={setHiddenStaffIds}
             calendarPositionOptions={calendarPositionOptions}
-            onNewBooking={isOverallBranch(branchId) || viewOnly ? undefined : handleNewBooking}
+            onNewBooking={isOverallBranch(branchId) || viewOnly || isFitness ? undefined : handleNewBooking}
+            addOptions={addOptions}
             onOpenWaitlist={() => setWaitlistSheetOpen(true)}
             waitlistCount={waitlist.entries.length}
             branchId={branchId}
@@ -593,6 +622,8 @@ const OperationalCalendar = ({ branchId }) => {
                     use24h={use24h}
                     onDayClick={(date) => { setCurrentDate(date); setViewMode('day'); }}
                     onBookingClick={handleBookingClick}
+                    classes={classes}
+                    onClassClick={handleClassClick}
                   />
                 ) : (
                 <CalendarGrid
@@ -601,6 +632,9 @@ const OperationalCalendar = ({ branchId }) => {
                   therapists={filteredTherapists}
                   rooms={calendarData.rooms || []}
                   bookings={calendarData.bookings}
+                  classes={classes}
+                  onClassClick={handleClassClick}
+                  canDragClass={viewOnly || isOverallBranch(branchId) ? undefined : (cls) => canDragClass(cls, userRole)}
                   branchHours={calendarData.branchHours}
                   attendanceMap={attendanceMap}
                   attendanceByTherapist={attendanceByTherapist}
@@ -708,6 +742,7 @@ const OperationalCalendar = ({ branchId }) => {
         <DragPreviewOverlay
           activeDragBlock={activeDragBlock}
           activeDragBooking={activeDragBooking}
+          activeDragClass={activeDragClass}
           overSlotData={overSlotData}
           touchDrag={touchDrag}
           columnMode={columnMode}
@@ -880,6 +915,15 @@ const OperationalCalendar = ({ branchId }) => {
               disabled: !!choiceMenuSlot.reason && enforceStaffAvailability && !(['manager', 'admin'].includes(profile?.role) && choiceMenuSlot.reasonOverridable),
               note: 'not bookable',
             }]),
+            ...(canAddClass ? [{
+              key: 'class', label: 'Add class', icon: 'Users',
+              onSelect: () => openClassPanel({ type: 'add', initial: {
+                date: choiceMenuSlot.day,
+                time: fromMinutes(choiceMenuSlot.hour * 60 + choiceMenuSlot.minute),
+                therapistId: choiceMenuSlot.colType === 'therapist' ? choiceMenuSlot.colId : '',
+                roomId: choiceMenuSlot.colType === 'room' ? choiceMenuSlot.colId : '',
+              } }),
+            }] : []),
             ...(isOverallBranch(branchId) ? [] : [{ key: 'block', label: 'Add block', icon: 'Ban', onSelect: () => openOnlyPanel(() => setAddBlockSlot(choiceMenuSlot)) }]),
             // Transfer is a therapist-column action for managers/admins only (the RPC enforces it too).
             ...(!isOverallBranch(branchId) && transfersAvailable && choiceMenuSlot.colType === 'therapist' && ['manager', 'admin'].includes(profile?.role) ? [{
@@ -896,6 +940,16 @@ const OperationalCalendar = ({ branchId }) => {
           ]}
         />
       )}
+
+      <ClassPanels
+        key={classPanel?.nonce}
+        panel={classPanel}
+        setPanel={setClassPanel}
+        branchId={branchId}
+        canManage={isFitness && canManageClasses(userRole)}
+        guardRef={blockGuardRef}
+        onSaved={(message) => { showToast(message); refreshCalendar(); }}
+      />
 
       {transferModalTarget && (
         <TransferFromCalendarModal

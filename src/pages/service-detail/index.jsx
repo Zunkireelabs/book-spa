@@ -81,7 +81,7 @@ const ServiceDetailPage = () => {
   const staffScopeBranchId = branchId && branchId !== OVERALL_BRANCH_ID ? branchId : null;
   const savingRef = useRef(false);
   const { orgId } = useOrg();
-  const { isBeauty, staffLabel, staffLabelPlural, locationLabel, enableRooms, examples, branchWord, branchWordPlural } = useIndustry();
+  const { isBeauty, isFitness, staffLabel, staffLabelPlural, locationLabel, enableRooms, examples, branchWord, branchWordPlural } = useIndustry();
   const userRole = profile?.role || 'staff';
   const isEdit = !!serviceId;
 
@@ -392,7 +392,7 @@ const ServiceDetailPage = () => {
       if (!isEdit) {
         const rollback = await deleteService({ serviceId: targetId });
         const why = friendlyError(err, `Could not save ${what}.`).replace(/[.!?]?$/, '.');
-        setFormError(`${why}${rollback.error ? ' A partly saved service may remain in Services - check before retrying.' : ' Nothing was saved.'}`);
+        setFormError(`${why}${rollback.error ? ` A partly saved service may remain in ${isFitness ? 'Classes & sessions' : 'Services'} - check before retrying.` : ' Nothing was saved.'}`);
       } else {
         setFormError(`Saved, but ${what} failed: ${friendlyError(err, 'please try again.')}`);
       }
@@ -438,7 +438,7 @@ const ServiceDetailPage = () => {
     <AppShell variant="page" sidebar={{ userRole }} header={{ realtimeStatus: 'connected' }}>
       <div className="max-w-3xl mx-auto space-y-4 pb-24">
         <nav className="flex items-center gap-1.5 text-sm text-text-secondary" aria-label="Breadcrumb">
-          <button type="button" onClick={goBack} className="inline-flex items-center gap-1 hover:text-text-primary"><Icon name="ChevronLeft" size={14} />Services</button>
+          <button type="button" onClick={goBack} className="inline-flex items-center gap-1 hover:text-text-primary"><Icon name="ChevronLeft" size={14} />{isFitness ? 'Classes & sessions' : 'Services'}</button>
           <span>/</span>
           <span className="text-text-primary truncate">{isEdit ? (formData.name || 'Edit service') : 'New service'}</span>
         </nav>

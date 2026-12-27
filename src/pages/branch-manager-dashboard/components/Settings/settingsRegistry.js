@@ -39,6 +39,19 @@ export const SETTINGS = [
   { id: 'audit', view: 'audit', title: 'Audit Log', description: 'Every change made in your business, and who made it.', icon: 'History', category: 'account', roles: STAFF_UP, keywords: 'history log changes who' },
 ];
 
+// Fitness studios keep the same pages and view ids under their own words.
+const FITNESS_TEXT = {
+  services: { title: 'Classes & sessions', description: 'Group classes and private sessions, with length and price.', keywords: 'services classes sessions treatments prices' },
+  'price-tiers': { description: 'Groups of instructors with different private session prices.' },
+  categories: { description: 'Groups for your classes and sessions, with a calendar colour.' },
+};
+
+// The one place a settings page takes the industry's words (menu, page title, search).
+export const forIndustry = (item, { industryType, locationLabelPlural } = {}) => {
+  if (item.location) return { ...item, title: locationLabelPlural || item.title };
+  return industryType === 'fitness' && FITNESS_TEXT[item.id] ? { ...item, ...FITNESS_TEXT[item.id] } : item;
+};
+
 export const SETTINGS_VIEWS = new Set(SETTINGS.map((s) => s.view));
 // 'settings' is the landing alias; 'infrastructure' is the retired combined page and now maps to it as well.
 export const isSettingsView = (view) => view === 'settings' || view === 'infrastructure' || SETTINGS_VIEWS.has(view);

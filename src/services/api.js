@@ -503,6 +503,14 @@ async function filterServicesByBranchScope(services, branchId) {
   return scopeServicesByLinks(services, links, branchId);
 }
 
+// Class types (services.is_class, fitness studios) are never picked for a booking, package, voucher, membership or campaign. The offer-pricing
+// view does not carry the column (a view's * is fixed when it is created), so view readers drop these ids.
+async function fetchClassTypeIds(orgId) {
+  const { data, error } = await supabase.from('services').select('id').eq('org_id', orgId).eq('is_class', true);
+  if (error) throw error;
+  return new Set((data || []).map((s) => s.id));
+}
+
 export async function fetchServices(branchId) {
   try {
     const { profile, error: authError } = await getAuthenticatedUser();
@@ -523,7 +531,7 @@ export async function fetchServices(branchId) {
 
     // ZNLY-474: the services, the branch's excluded categories and the branch links are independent reads: one round trip, not three in a row.
     const resolvedBranchId = resolveBranchId(branchId || profile.branch_id);
-    const [svcRes, branchRes, links] = await Promise.all([
+    const [svcRes, branchRes, links, classIds] = await Promise.all([
       supabase
         .from('services_with_offer_pricing')
         .select(`id, name, duration_minutes, description, image_url, category, is_couple, is_combo, requires_therapist, price_type${priceCols}`)
@@ -532,11 +540,12 @@ export async function fetchServices(branchId) {
         .order('name'),
       resolvedBranchId ? supabase.from('branches').select('excluded_service_categories').eq('id', resolvedBranchId).single() : null,
       resolvedBranchId ? branchLinksQuery().catch(() => null) : null,
+      fetchClassTypeIds(profile.org_id),
     ]);
     const { data, error } = svcRes;
     if (error) throw error;
 
-    let filtered = data;
+    let filtered = data?.filter((s) => !classIds.has(s.id));
     if (resolvedBranchId && filtered) {
       const excluded = branchRes?.data?.excluded_service_categories;
       if (excluded?.length > 0) {
@@ -1418,7 +1427,7 @@ export async function fetchServiceStaffIndex(branchId = null) {
   try {
     const [staff, svcs, visitors] = await Promise.all([
       pageAllRows(() => supabase.from('therapists').select('id, branch_id').order('id')),
-      pageAllRows(() => supabase.from('services').select('id, name').order('id')),
+      pageAllRows(() => supabase.from('services').select('id, name').eq('is_class', false).order('id')),
       // only transfers that still matter: not reverted, and not already ended (revert_at empty or today/later, Nepal date)
       branchId ? supabase.from('staff_transfers').select('therapist_id').eq('to_branch_id', branchId).eq('reverted', false).or(`revert_at.is.null,revert_at.gte.${nepalToday()}`) : Promise.resolve({ data: [] }),
     ]);
@@ -7900,10 +7909,22 @@ export async function createBooking({
           }
         });
 
+        // A class takes its whole studio (fitness). The RPC, not class_sessions itself: an own-only login cannot read colleagues' classes.
+        const classRooms = new Set();
+        if (branchData?.organizations?.industry_type === 'fitness') {
+          await Promise.all(rooms.map(async (r) => {
+            const { data: held, error: heldError } = await supabase.rpc('_room_has_class', {
+              p_room: r.id, p_start: `${date}T${startTime.slice(0, 5)}:00+05:45`, p_end: `${date}T${endTime.slice(0, 5)}:00+05:45`,
+            });
+            if (heldError) throw heldError;
+            if (held) classRooms.add(r.id);
+          }));
+        }
+
         availableRoom = rooms.find(r => {
           const capacity = getRoomCapacity(r);
           const used = roomBookingCounts[r.id] || 0;
-          return used < capacity;
+          return !classRooms.has(r.id) && used < capacity;
         });
 
         if (!availableRoom) {
@@ -9209,6 +9230,7 @@ export async function fetchServicesForTherapist(therapistId, branchId) {
         .select('id, name, is_active')
         .eq('org_id', profile.org_id)
         .eq('is_active', true)
+        .eq('is_class', false)
         .order('name'),
       supabase
         .from('service_therapists')
@@ -9411,7 +9433,7 @@ export async function fetchTherapistsOverview(branchId, date) {
         .select('id, therapist_id, status, start_time, end_time, customer_name, service_name_snapshot, booking_therapists(therapist_id, start_time, end_time), booking_combo_items(therapist_id, start_time, end_time, service:services(name))')
         .eq('date', date).not('status', 'in', '("Cancelled","No Show")'), scopeBranch),
       serviceTherapistRows(),
-      supabase.from('services').select('id, name, is_active, requires_therapist').order('name'),
+      supabase.from('services').select('id, name, is_active, requires_therapist').eq('is_class', false).order('name'),
       canSeeRates
         ? withBranch(supabase.from('staff_compensation').select('therapist_id, monthly_salary, commission_rate, product_commission_rate, therapists!inner(branch_id)'), scopeBranch, 'therapists.branch_id')
         : Promise.resolve({ data: [], error: null }),
@@ -11025,7 +11047,7 @@ export async function updateRoomOrder({ branchId, orderedIds }) {
 // Phase 9B: Master Data Management — Service CRUD (Admin Only)
 // ============================================================
 
-export async function fetchServicesForManagement() {
+export async function fetchServicesForManagement({ includeClasses = false } = {}) {
   try {
     const { profile, error: authError } = await getAuthenticatedUser();
     if (authError) return { data: null, error: authError };
@@ -11046,11 +11068,13 @@ export async function fetchServicesForManagement() {
       .order('name');
 
     if (error) throw error;
+    const classIds = await fetchClassTypeIds(profile.org_id);
+    const rows = (data || []).filter((s) => includeClasses || !classIds.has(s.id)).map((s) => (classIds.has(s.id) ? { ...s, is_class: true } : s));
     // migration 522: a combo's own price override. The view above does not carry the column (a view's * is fixed when it is created), so read it from services.
     const { data: overrides, error: overrideError } = await supabase.from('services').select('id, combo_price_override').eq('org_id', profile.org_id).not('combo_price_override', 'is', null);
     if (overrideError) throw overrideError;
     const overrideById = Object.fromEntries((overrides || []).map((o) => [o.id, o.combo_price_override]));
-    return { data: (data || []).map((s) => ({ ...s, combo_price_override: overrideById[s.id] ?? null })), error: null };
+    return { data: rows.map((s) => ({ ...s, combo_price_override: overrideById[s.id] ?? null })), error: null };
   } catch (error) {
     console.error('[API] fetchServicesForManagement error:', error.message);
     return { data: null, error };
@@ -14637,6 +14661,7 @@ export async function fetchServicesByOrgId(orgId, branchId) {
       .select('id, name, duration_minutes, price_npr, description, image_url, category')
       .eq('org_id', orgId)
       .eq('is_active', true)
+      .eq('is_class', false)
       .order('name');
 
     if (error) throw error;
@@ -21768,4 +21793,112 @@ export async function checkReportsPin(pin) {
   const { data, error } = await supabase.rpc('check_reports_pin', { p_pin: pin });
   if (error) return { data: null, error };
   return { data, error: null };
+}
+
+// ============================================================
+// Group classes (fitness studios, migration-546)
+// ============================================================
+// The database refuses with 'CODE: sentence'; screens show the sentence.
+const classError = (error, fallback) => {
+  const m = /^([A-Z][A-Z_]+): ([\s\S]*)$/.exec(error?.message || '');
+  return m ? { code: m[1], message: m[2] } : { code: error?.code, message: friendlyError(error, fallback) };
+};
+
+async function classRpc(name, args, fallback = "Couldn't save the class. Please try again.") {
+  try {
+    const { data, error } = await supabase.rpc(name, args);
+    if (error) throw error;
+    return { data, error: null };
+  } catch (error) {
+    console.error(`[API] ${name} error:`, error.message);
+    return { data: null, error: classError(error, fallback) };
+  }
+}
+
+export async function fetchClassSessions(branchId, from, to) {
+  // The all-locations view reads one location at a time (the RPC takes one).
+  let branchIds = [resolveBranchId(branchId)];
+  if (isOverallBranch(branchId)) {
+    const { data, error } = await fetchAllBranches();
+    if (error) return { data: null, error: classError(error, "Couldn't load the classes.") };
+    branchIds = (data || []).map((b) => b.id);
+  }
+  const results = await Promise.all(branchIds.map((id) => classRpc('get_class_sessions', { p_branch: id, p_from: from, p_to: to }, "Couldn't load the classes.")));
+  const failed = results.find((r) => r.error);
+  return failed || { data: results.flatMap((r, i) => (r.data || []).map((c) => ({ ...c, branch_id: branchIds[i] }))), error: null };
+}
+
+export const saveClassType = ({ id = null, name, minutes, price, category, description }) =>
+  classRpc('class_type_save', { p_id: id, p_name: name, p_minutes: minutes, p_price: price, p_category: category, p_description: description || null });
+
+export const createClass = ({ branchId, serviceId, weekdays = null, startsOn = null, date = null, start, therapistId, roomId, spots, endsOn = null, skipClashes = false }) =>
+  classRpc('class_create', {
+    p_branch: branchId, p_service: serviceId, p_weekdays: weekdays, p_starts_on: startsOn, p_date: date, p_start: start,
+    p_therapist: therapistId, p_room: roomId, p_spots: spots, p_ends_on: endsOn, p_skip_clashes: skipClashes,
+  });
+
+export const changeClass = ({ sessionId, date, start, therapistId, roomId, spots }) =>
+  classRpc('class_change', { p_session: sessionId, p_date: date, p_start: start, p_therapist: therapistId, p_room: roomId, p_spots: spots });
+
+// A null field means "keep what each day has", so only what the person changed is sent.
+export const changeClassWeekly = ({ sessionId, allDays, weekday = null, start = null, therapistId = null, roomId = null, spots = null, skipClashes = false }) =>
+  classRpc('class_change_weekly', {
+    p_session: sessionId, p_all_days: allDays, p_weekday: allDays ? null : weekday, p_start: start,
+    p_therapist: therapistId, p_room: roomId, p_spots: spots, p_skip_clashes: skipClashes,
+  });
+
+export const cancelClass = ({ sessionId, reason = null }) => classRpc('class_cancel', { p_session: sessionId, p_reason: reason });
+
+export const stopClassWeekly = ({ sessionId, allDays }) => classRpc('class_stop_weekly', { p_session: sessionId, p_all_days: allDays, p_confirm: true });
+
+export async function fetchClassTypes() {
+  try {
+    const { profile, error: authError } = await getAuthenticatedUser();
+    if (authError) return { data: null, error: authError };
+    const { data, error } = await supabase
+      .from('services')
+      .select('id, name, duration_minutes, price_npr, category, description, is_active')
+      .eq('org_id', profile.org_id)
+      .eq('is_class', true)
+      .order('name');
+    if (error) throw error;
+    return { data: data || [], error: null };
+  } catch (error) {
+    console.error('[API] fetchClassTypes error:', error.message);
+    return { data: null, error: classError(error, "Couldn't load the classes.") };
+  }
+}
+
+// { [serviceId]: { weekdays: [0..6], oneOff: bool } } for the class types on this location's calendar from today.
+export async function fetchClassesOnCalendar(branchId) {
+  try {
+    const today = nepalToday();
+    // All locations: no branch filter (row security scopes the rows).
+    const here = (q) => (isOverallBranch(branchId) ? q : q.eq('branch_id', branchId));
+    const [weekly, once] = await Promise.all([
+      here(supabase.from('class_schedules').select('service_id, weekday, starts_on, ends_on')).or(`ends_on.is.null,ends_on.gte.${today}`),
+      here(supabase.from('class_sessions').select('service_id')).is('schedule_id', null).eq('status', 'open').gte('date', today),
+    ]);
+    if (weekly.error) throw weekly.error;
+    if (once.error) throw once.error;
+    const map = {};
+    const entry = (id) => (map[id] ||= { weekdays: [], oneOff: false });
+    for (const r of weekly.data || []) {
+      if (r.ends_on && r.ends_on < r.starts_on) continue; // replaced before its first date
+      const e = entry(r.service_id);
+      if (!e.weekdays.includes(r.weekday)) e.weekdays.push(r.weekday);
+    }
+    for (const r of once.data || []) entry(r.service_id).oneOff = true;
+    Object.values(map).forEach((e) => e.weekdays.sort((a, b) => a - b));
+    return { data: map, error: null };
+  } catch (error) {
+    console.error('[API] fetchClassesOnCalendar error:', error.message);
+    return { data: null, error: classError(error, "Couldn't load the classes.") };
+  }
+}
+
+// The length of a class type is locked while it has an open class today or later (the database refuses; this only greys the field).
+export async function isClassLengthLocked(serviceId) {
+  const { data, error } = await supabase.from('class_sessions').select('id').eq('service_id', serviceId).eq('status', 'open').gte('date', nepalToday()).limit(1);
+  return !error && (data || []).length > 0;
 }

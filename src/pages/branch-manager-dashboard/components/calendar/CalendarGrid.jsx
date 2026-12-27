@@ -16,6 +16,8 @@ import { toKathmanduParts, addDays, startOfWeek } from './calendarDates';
 import { formatClockTime, formatHourLabel, formatClockRange } from '../../../../utils/clockTime';
 import SharedBookingLines from './SharedBookingLines';
 import { STATUS_DOT_COLOR, isClosedByBlocks } from '../../../../utils/todayStatusLine';
+import ClassCard from './ClassCard';
+import { classItem } from './classes';
 import OverflowBadge from './OverflowBadge';
 import { overflowListBox } from './overflowList';
 import { useViewportWidth, PHONE_MAX } from '../../../../hooks/useViewportWidth';
@@ -195,6 +197,8 @@ const HeaderTooltip = ({ tip }) => {
   );
 };
 
+const NO_CLASSES = [];
+
 const CalendarGrid = ({
   loadFailed = false, // ZNLY-551: the day's load failed: never say "No bookings" for a day we could not read
   loading = false, // ZNLY-553: the day is still loading: never say "No bookings" before we know
@@ -244,6 +248,9 @@ const CalendarGrid = ({
   onOpenUnassigned, // phone Unassigned bar: opens the Assign list (undefined = this login cannot assign: no bar)
   assignCount = null, // therapist view: the Assign list's first-group count for the day shown (needsStaff), so bar, link and list agree
   onOpenAssignList, // desktop: "Assign ›" link under the count in the Unassigned column header
+  classes = NO_CLASSES, // fitness: group classes of the visible range, cancelled dates included
+  onClassClick,
+  canDragClass, // (cls) => boolean; undefined = nothing can be dragged
 }) => {
   const { locationLabel } = useIndustry();
   const scrollRef = useRef(null);
@@ -419,7 +426,8 @@ const CalendarGrid = ({
     let close = closeMins == null ? 21 : Math.ceil(closeMins / 60);
     open = Math.max(0, open - 1);
     close = Math.min(24, close + 1);
-    (bookings || []).forEach(b => {
+    const timed = [...(bookings || []), ...classes];
+    timed.forEach(b => {
       const date = b.date || (b.start_datetime ? b.start_datetime.split('T')[0] : null);
       if (!date || !days.includes(date)) return;
       const st = b.start_time || (b.start_datetime ? b.start_datetime.split('T')[1]?.slice(0, 8) : null);
@@ -433,7 +441,7 @@ const CalendarGrid = ({
     if (Number.isInteger(startHour) && Number.isInteger(endHour) && endHour > startHour) {
       // configured hours replace the branch-hours padding but never hide a booking that falls outside them
       let o = startHour; let c = endHour;
-      (bookings || []).forEach(b => {
+      timed.forEach(b => {
         const date = b.date || (b.start_datetime ? b.start_datetime.split('T')[0] : null);
         if (!date || !days.includes(date)) return;
         const st = b.start_time || (b.start_datetime ? b.start_datetime.split('T')[1]?.slice(0, 8) : null);
@@ -448,7 +456,7 @@ const CalendarGrid = ({
     const bizEnd = Number.isInteger(endHour) && endHour > bizStart ? endHour : (closeMins == null ? 21 : Math.ceil(closeMins / 60));
     if (showFullDay) return { openHour: 0, closeHour: 24, businessStartHour: bizStart, businessEndHour: bizEnd };
     return { openHour: open, closeHour: close, businessStartHour: bizStart, businessEndHour: bizEnd };
-  }, [branchHours, bookings, days, startHour, endHour, showFullDay]);
+  }, [branchHours, bookings, classes, days, startHour, endHour, showFullDay]);
 
   const TOP_PAD = 12;  // breathing room above the first hour line
 
@@ -471,7 +479,7 @@ const CalendarGrid = ({
         subtitle: null,
         attendance: null,
       }));
-      if (!phoneDay) cols.push({ id: 'unassigned', name: 'No Room', type: 'unassigned', icon: 'AlertCircle', subtitle: null, attendance: null });
+      if (!phoneDay || classes.some((c) => c.date === currentDate && !rooms.some((r) => r.id === c.room_id))) cols.push({ id: 'unassigned', name: 'No Room', type: 'unassigned', icon: 'AlertCircle', subtitle: null, attendance: null });
       return cols;
     }
     // therapist mode
@@ -495,9 +503,11 @@ const CalendarGrid = ({
       transferFromBranch: t.transferFromBranch,
       transferToBranch: t.transferToBranch,
     }));
-    if (!hideUnassigned && !phoneDay) cols.push({ id: 'unassigned', name: 'Unassigned', type: 'unassigned', icon: 'AlertCircle', subtitle: null, attendance: null });
+    // A phone has no Unassigned column; a class whose instructor has no column here still needs somewhere to show.
+    const stray = classes.some((c) => c.date === currentDate && !therapists.some((t) => t.id === c.therapist_id));
+    if (!hideUnassigned && (!phoneDay || stray)) cols.push({ id: 'unassigned', name: 'Unassigned', type: 'unassigned', icon: 'AlertCircle', subtitle: null, attendance: null });
     return cols;
-  }, [therapists, rooms, attendanceMap, columnMode, hideUnassigned, phoneDay]);
+  }, [therapists, rooms, attendanceMap, columnMode, hideUnassigned, phoneDay, classes, currentDate]);
 
   // ── Group bookings by day and column ─────────────────────
   const bookingsByDayAndCol = useMemo(() => {
@@ -666,8 +676,16 @@ const CalendarGrid = ({
       }
     });
 
+    // Group classes share the columns and lanes; `isClass` keeps them out of everything booking-only below.
+    classes.forEach((cls) => {
+      if (!map[cls.date]) return;
+      const own = columnMode === 'room' ? (roomMap[cls.room_id] !== undefined ? cls.room_id : null) : (therapistMap[cls.therapist_id] !== undefined ? cls.therapist_id : null);
+      const colId = own || 'unassigned';
+      (map[cls.date][colId] ||= []).push(classItem(cls, colId));
+    });
+
     return map;
-  }, [bookings, columns, days, columnMode, therapists, rooms]);
+  }, [bookings, classes, columns, days, columnMode, therapists, rooms]);
 
   // Expose selected bookings to parent for multi-drag
   const getSelectedBookings = useCallback(() => {
@@ -1683,6 +1701,26 @@ const CalendarGrid = ({
           style={{ top: clusterTop, height: clusterHeight }}
         >
           {cardsToDraw.map(({ booking, idx, lane }) => {
+            if (booking.isClass) {
+              const lanePos = phoneLanes
+                ? (phoneLanes.lanes > 1 ? { left: `calc(${OVERLAP_PADDING}px + ${lane} * (${laneW} + 2px))`, width: laneW } : null)
+                : layout.cards[idx];
+              return (
+                <ClassCard
+                  key={`class-${booking.id}`}
+                  cls={booking.cls}
+                  drawnColId={col.id}
+                  canDrag={!!canDragClass?.(booking.cls)}
+                  onClick={onClassClick}
+                  use24h={use24h}
+                  style={{
+                    top: timeToTop(booking.startTime) - clusterTop,
+                    height: timeToHeight(booking.startTime, booking.endTime) - CARD_GAP,
+                    ...(lanePos ? { left: lanePos.left, width: lanePos.width, right: 'auto' } : {}),
+                  }}
+                />
+              );
+            }
             const cardKey = (booking._colTherapistId || booking._colRoomId) ? `${booking.id}__${booking._colTherapistId || booking._colRoomId}${booking._comboIndex != null ? `__c${booking._comboIndex}` : ''}` : booking.id;
             const pos = phoneLanes
               ? (phoneLanes.lanes > 1 ? { left: `calc(${OVERLAP_PADDING}px + ${lane} * (${laneW} + 2px))`, width: laneW } : null)
@@ -1731,7 +1769,7 @@ const CalendarGrid = ({
               <button
                 type="button"
                 data-overflow-tile="true"
-                aria-label={`${phoneLanes.hidden.length} more booking${phoneLanes.hidden.length === 1 ? '' : 's'}, open the list`}
+                aria-label={`${phoneLanes.hidden.length} more ${phoneLanes.hidden.some((b) => b.isClass) ? 'item' : 'booking'}${phoneLanes.hidden.length === 1 ? '' : 's'}, open the list`}
                 className="absolute z-4 h-7 min-w-[30px] px-1.5 rounded-spa bg-surface border border-border text-[12px] font-semibold text-text-secondary flex items-center justify-center shadow-spa-resting"
                 style={{ top: tileTop, right: 6 }}
                 onClick={(e) => { e.stopPropagation(); if (!activeDragId) setOverflowSheet(phoneLanes.hidden); }}
@@ -1757,6 +1795,9 @@ const CalendarGrid = ({
               use24h={use24h}
               hideSensitive={hideSensitive}
               onBookingClick={onBookingClick}
+              onClassClick={onClassClick}
+              canDragClass={canDragClass}
+              drawnColId={col.id}
               onAdd={onEmptySlotClick ? () => {
                 if (activeDragId) return;
                 // Target the hidden segment's own start time, matching where this button
@@ -1858,7 +1899,7 @@ const CalendarGrid = ({
     if (!phoneDay || hideUnassigned) return [];
     const seen = new Set();
     return ((bookingsByDayAndCol[currentDate] || {}).unassigned || [])
-      .filter((b) => !['Completed', 'Cancelled', 'No Show'].includes(b.status) && !seen.has(b.bookingId) && seen.add(b.bookingId))
+      .filter((b) => !b.isClass && !['Completed', 'Cancelled', 'No Show'].includes(b.status) && !seen.has(b.bookingId) && seen.add(b.bookingId))
       .sort((a, b) => String(a.startTime).localeCompare(String(b.startTime)));
   }, [phoneDay, hideUnassigned, bookingsByDayAndCol, currentDate]);
   const barCount = columnMode === 'room' || assignCount == null ? phoneUnassigned.length : assignCount;
@@ -2030,16 +2071,23 @@ const CalendarGrid = ({
         </NestV>
         </NestWrap>
       </div>
-      <BottomSheet isOpen={!!overflowSheet} title={`${overflowSheet ? overflowSheet.length : 0} more booking${overflowSheet && overflowSheet.length === 1 ? '' : 's'}`} onClose={() => setOverflowSheet(null)}>
+      <BottomSheet isOpen={!!overflowSheet} title={`${overflowSheet ? overflowSheet.length : 0} more ${overflowSheet?.some((b) => b.isClass) ? 'item' : 'booking'}${overflowSheet && overflowSheet.length === 1 ? '' : 's'}`} onClose={() => setOverflowSheet(null)}>
         <div className="divide-y divide-border">
-          {(overflowSheet || []).map((b) => (
+          {(overflowSheet || []).map((b) => (b.isClass ? (
+            <button key={`class-${b.id}`} type="button" className="w-full text-left py-3 px-4 min-h-[56px]"
+              onClick={() => { setOverflowSheet(null); onClassClick?.(b.cls); }}>
+              <div className="font-data text-[12px] text-text-secondary">{formatClockRange(b.startTime, b.endTime, use24h)}</div>
+              <div className="font-body text-[14px] font-semibold text-text-primary truncate">{b.serviceName}</div>
+              <div className="font-body text-[12px] text-text-secondary truncate">{b.cls.therapist_name} · {b.cls.booked}/{b.cls.spots}</div>
+            </button>
+          ) : (
             <button key={`${b.id}-${b._comboIndex ?? ''}`} type="button" className="w-full text-left py-3 px-4 min-h-[56px]"
               onClick={() => { setOverflowSheet(null); onBookingClick?.(b); }}>
               <div className="font-data text-[12px] text-text-secondary">{formatClockRange(b.startTime, b.endTime, use24h)}</div>
               <div className="font-body text-[14px] font-semibold text-text-primary truncate">{hideSensitive ? '•••••' : coupleName(b.customerName || 'Guest', b.companionName)}</div>
               <div className="font-body text-[12px] text-text-secondary truncate">{b.serviceName}</div>
             </button>
-          ))}
+          )))}
         </div>
       </BottomSheet>
     </div>

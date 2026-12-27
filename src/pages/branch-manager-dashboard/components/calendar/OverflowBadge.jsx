@@ -80,6 +80,28 @@ const OverflowPopoverRow = ({ booking, onClick, onDragChange, use24h, hideSensit
   );
 };
 
+const OverflowClassRow = ({ cls, drawnColId, canDrag, onClick, onDragChange, use24h }) => {
+  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: `class-${cls.id}`, data: { type: 'class', cls, drawnColId }, disabled: !canDrag });
+  const prevDragging = useRef(false);
+  useEffect(() => {
+    if (prevDragging.current !== isDragging) { prevDragging.current = isDragging; onDragChange(isDragging); }
+  }, [isDragging, onDragChange]);
+  return (
+    <button
+      ref={setNodeRef}
+      type="button"
+      data-hold-drag="true"
+      className={`w-full text-left px-2.5 py-1.5 border-b border-border/50 last:border-b-0 hover:bg-background/80 ${canDrag ? 'cursor-grab active:cursor-grabbing' : ''}`}
+      onClick={() => { if (!isDragging) onClick(cls); }}
+      {...(canDrag ? { ...listeners, ...attributes } : {})}
+    >
+      <div className="text-[11px] font-medium text-text-primary truncate">{cls.name}</div>
+      <div className="text-[10px] text-text-secondary truncate">{cls.therapist_name} · {cls.booked}/{cls.spots}</div>
+      <div className="text-[10px] font-data text-text-secondary/80">{formatClockRange(cls.start_time, cls.end_time, use24h)}</div>
+    </button>
+  );
+};
+
 // Badge showing "+N" for overflow in compact overlap layout. Split into two
 // stacked regions: a small "+" strip on top (add a new booking at this same
 // time — onAdd) and the count below. Clicking the count expands — but not
@@ -91,7 +113,7 @@ const OverflowPopoverRow = ({ booking, onClick, onDragChange, use24h, hideSensit
 // NOT the 2 already-visible ones too: they're already rendered as their own
 // draggable CalendarBookingCard, and dnd-kit doesn't allow two draggable
 // elements sharing the same id in one DndContext.
-const OverflowBadge = ({ count, bookings, style, expandedStyle, onBookingClick, onAdd, use24h, hideSensitive, onOpenChange }) => {
+const OverflowBadge = ({ count, bookings, style, expandedStyle, onBookingClick, onClassClick, canDragClass, drawnColId, onAdd, use24h, hideSensitive, onOpenChange }) => {
   const [expanded, setExpanded] = useState(false);
   // The grid lifts this cluster above its neighbours and hides the hover time label while the list is open (ZNLY-712).
   useEffect(() => { onOpenChange?.(expanded); }, [expanded]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -149,7 +171,17 @@ const OverflowBadge = ({ count, bookings, style, expandedStyle, onBookingClick, 
           </button></Tooltip>
         </div>
         <div className="flex-1 min-h-0 overflow-y-auto">
-          {(bookings || []).map((booking) => (
+          {(bookings || []).map((booking) => (booking.isClass ? (
+            <OverflowClassRow
+              key={`class-${booking.id}`}
+              cls={booking.cls}
+              use24h={use24h}
+              drawnColId={drawnColId}
+              canDrag={!!canDragClass?.(booking.cls)}
+              onClick={(c) => { setExpanded(false); onClassClick?.(c); }}
+              onDragChange={(dragging) => { setRowDragging(dragging); if (!dragging) setExpanded(false); }}
+            />
+          ) : (
             <OverflowPopoverRow
               key={cardDragId(booking)}
               booking={booking}
@@ -164,7 +196,7 @@ const OverflowBadge = ({ count, bookings, style, expandedStyle, onBookingClick, 
                 if (!dragging) setExpanded(false);
               }}
             />
-          ))}
+          )))}
         </div>
       </div>
     );

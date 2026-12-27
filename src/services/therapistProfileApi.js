@@ -521,6 +521,8 @@ export async function fetchTherapistServiceMatrix({ therapistId, branchId, raw =
   try {
     const since = addDays(nepalNow().today, -90);
     // ZNLY-495: `raw` = get_staff_profile_tab('services'): the 90-day counts come grouped from SQL (one row per service instead of one row per booking).
+    // get_staff_profile_tab does not say which services are class types, so they are read here and left out of both paths.
+    const classQuery = supabase.from('services').select('id').eq('is_class', true);
     const [svcRes, catRes, eligRes, bookRes] = raw ? [
       { data: raw.services }, { data: raw.categories }, { data: raw.eligibility }, { data: [] },
     ] : await Promise.all([
@@ -530,6 +532,9 @@ export async function fetchTherapistServiceMatrix({ therapistId, branchId, raw =
       supabase.from('bookings').select('service_id').eq('therapist_id', therapistId).gte('date', since).not('status', 'in', '("Cancelled","No Show")'),
     ]);
     for (const r of [svcRes, catRes, eligRes, bookRes]) if (r.error) throw r.error;
+    const classRes = await classQuery;
+    if (classRes.error) throw classRes.error;
+    const classIds = new Set((classRes.data || []).map((s) => s.id));
     const restricted = new Set(); const mine = new Set();
     for (const r of eligRes.data || []) { restricted.add(r.service_id); if (r.therapist_id === therapistId) mine.add(r.service_id); }
     const booked = new Map();
@@ -537,7 +542,7 @@ export async function fetchTherapistServiceMatrix({ therapistId, branchId, raw =
     for (const r of raw?.booked_90d || []) booked.set(r.service_id, Number(r.n));
 
     const byCat = new Map();
-    for (const s of svcRes.data || []) {
+    for (const s of (svcRes.data || []).filter((x) => !classIds.has(x.id))) {
       const key = s.category || '';
       if (!byCat.has(key)) byCat.set(key, []);
       byCat.get(key).push({

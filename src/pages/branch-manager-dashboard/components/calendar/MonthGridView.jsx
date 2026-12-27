@@ -2,6 +2,7 @@ import { nepalToday } from '../../../../utils/nepalTime';
 import React, { useMemo } from 'react';
 import { nameForList } from '../../../../services/dataMasking';
 import { formatClockTime } from './timeFormat';
+import { classState } from './classes';
 
 const STATUS_DOT = {
   'Pending':     'bg-amber-500',
@@ -30,7 +31,9 @@ function addDaysToStr(dateStr, days) {
 // cells show a handful of booking chips (click -> open that booking) and the
 // date itself (click -> jump to Day view). No drag-and-drop, no per-staff
 // columns, no attendance — those stay Day/Week-only.
-const MonthGridView = ({ currentDate, bookings = [], branchHours, hideSensitive, use24h = false, onDayClick, onBookingClick }) => {
+const NO_CLASSES = [];
+
+const MonthGridView = ({ currentDate, bookings = [], branchHours, hideSensitive, use24h = false, onDayClick, onBookingClick, classes = NO_CLASSES, onClassClick }) => {
   const todayStr = nepalToday();
 
   const weeks = useMemo(() => {
@@ -80,11 +83,12 @@ const MonthGridView = ({ currentDate, bookings = [], branchHours, hideSensitive,
       };
       (map[b.date] ||= []).push(b);
     }
+    for (const cls of classes) (map[cls.date] ||= []).push({ id: cls.id, startTime: cls.start_time, cls });
     for (const list of Object.values(map)) {
       list.sort((a, b) => (a.startTime || '').localeCompare(b.startTime || ''));
     }
     return map;
-  }, [bookings]);
+  }, [bookings, classes]);
 
   const viewedMonth = new Date(currentDate + 'T00:00:00').getMonth();
 
@@ -104,7 +108,9 @@ const MonthGridView = ({ currentDate, bookings = [], branchHours, hideSensitive,
               const inMonth = new Date(dateStr + 'T00:00:00').getMonth() === viewedMonth;
               const isToday = dateStr === todayStr;
               const dayBookings = bookingsByDate[dateStr] || [];
-              const overflow = dayBookings.length - MAX_CHIPS_PER_DAY;
+              let privates = 0;
+              const shown = dayBookings.filter((b) => !!b.cls || ++privates <= MAX_CHIPS_PER_DAY);
+              const overflow = dayBookings.length - shown.length;
               return (
                 <button
                   type="button"
@@ -119,8 +125,23 @@ const MonthGridView = ({ currentDate, bookings = [], branchHours, hideSensitive,
                   }`}>
                     {Number(dateStr.slice(8, 10))}
                   </span>
-                  <div className="mt-1 space-y-0.5 overflow-hidden flex-1">
-                    {dayBookings.slice(0, MAX_CHIPS_PER_DAY).map((b, i) => (
+                  <div className="mt-1 space-y-0.5 overflow-y-auto flex-1">
+                    {/* Classes are all listed; the cap stays for private bookings. */}
+                    {shown.map((b, i) => (b.cls ? (
+                      <div
+                        key={`class-${b.id}`}
+                        role="button"
+                        tabIndex={0}
+                        data-month-class={b.id}
+                        onClick={(e) => { e.stopPropagation(); onClassClick?.(b.cls); }}
+                        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); onClassClick?.(b.cls); } }}
+                        className="flex items-center gap-1 px-1 py-0.5 rounded-sm bg-background text-left hover:bg-primary/10 spa-transition-fast"
+                      >
+                        <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${STATUS_DOT[classState(b.cls).status]}`} />
+                        <span className={`font-caption text-[10px] text-text-primary truncate ${b.cls.status === 'cancelled' ? 'line-through' : ''}`}>{formatClockTime(b.startTime, use24h)} {b.cls.name}</span>
+                        <span className="ml-auto font-data text-[10px] text-text-secondary shrink-0">{b.cls.status === 'cancelled' ? 'Cancelled' : `${b.cls.booked}/${b.cls.spots}`}</span>
+                      </div>
+                    ) : (
                       <div
                         key={b.bookingId || b.id || i}
                         role="button"
@@ -133,7 +154,7 @@ const MonthGridView = ({ currentDate, bookings = [], branchHours, hideSensitive,
                           {formatClockTime(b.startTime, use24h)} {hideSensitive ? '•••••' : (nameForList(b.customerName, b.customerPhone) || b.serviceName)}
                         </span>
                       </div>
-                    ))}
+                    )))}
                     {overflow > 0 && (
                       <p className="font-caption text-[10px] text-text-tertiary pl-1">+{overflow} more</p>
                     )}

@@ -36,7 +36,7 @@ const CalendarToolbar = ({
   currentDate, setCurrentDate, viewMode, setViewMode, goToday, goPrev, goNext,
   tipOpen, setTipOpen,
   showServiceOnly, setShowServiceOnly, selectedPositions, setSelectedPositions, calendarPositionOptions,
-  onNewBooking, onOpenWaitlist, waitlistCount = 0, branchId,
+  onNewBooking, addOptions, onOpenWaitlist, waitlistCount = 0, branchId,
   userRole, onPrint, onEditRoster, onBlockWholeCalendar, onCalendarSettings, onClosedDates,
   zoomScale, onZoomChange, minZoom, maxZoom, use24h, setUse24h, hideSensitive, setHideSensitive,
   ownOnly = false, onGroupByChange, staffOptions = [], teamUniverse = [], hiddenStaffIds = [], setHiddenStaffIds = () => {},
@@ -45,7 +45,7 @@ const CalendarToolbar = ({
   const [open, setOpen] = useState(null); // 'date' | 'filter' | 'view' | 'menu' | null
   const [awayExpanded, setAwayExpanded] = useState(false);
   const [iconsView, setIconsView] = useState(false); // ⋮ menu sub-view: 'Card icons'
-  const refs = { date: useRef(null), filter: useRef(null), view: useRef(null), menu: useRef(null) };
+  const refs = { date: useRef(null), filter: useRef(null), view: useRef(null), menu: useRef(null), add: useRef(null) };
   const toggle = (k) => setOpen((p) => (p === k ? null : k));
   const close = () => setOpen(null);
   useEffect(() => { if (open !== 'menu') setIconsView(false); }, [open]);
@@ -112,7 +112,7 @@ const CalendarToolbar = ({
       showServiceOnly={showServiceOnly} setShowServiceOnly={setShowServiceOnly}
       selectedPositions={selectedPositions} setSelectedPositions={setSelectedPositions} calendarPositionOptions={calendarPositionOptions}
       ownOnly={ownOnly} staffOptions={staffOptions} teamUniverse={teamUniverse} hiddenStaffIds={hiddenStaffIds} setHiddenStaffIds={setHiddenStaffIds} staffLabelPlural={staffLabelPlural} filterLabel={filterLabel}
-      onNewBooking={onNewBooking} onOpenWaitlist={onOpenWaitlist} waitlistCount={waitlistCount} branchId={branchId}
+      onNewBooking={onNewBooking} addOptions={addOptions} onOpenWaitlist={onOpenWaitlist} waitlistCount={waitlistCount} branchId={branchId}
       userRole={userRole} onPrint={onPrint} onEditRoster={onEditRoster} onBlockWholeCalendar={onBlockWholeCalendar}
       onCalendarSettings={onCalendarSettings} onClosedDates={onClosedDates}
       zoomScale={zoomScale} onZoomChange={onZoomChange} minZoom={minZoom} maxZoom={maxZoom}
@@ -345,7 +345,7 @@ const CalendarToolbar = ({
                     ['K / →', `Next ${STEP_NOUN[viewMode] || 'day'}`],
                     ['D', 'Day view'],
                     ['F', '4-Day view'],
-                    ['N', 'New booking'],
+                    ['N', addOptions?.some((o) => o.key === 'class') ? 'Add class' : 'New booking'],
                     ['Esc', 'Close popover, menu or panel'],
                     ['?', 'Show / hide this list'],
                   ].map(([key, label]) => (
@@ -358,6 +358,23 @@ const CalendarToolbar = ({
                 <p className="mt-3 pt-3 border-t border-border text-xs text-text-tertiary">
                   Drag a booking to reschedule it (Pending, or before its start time; not paid, in progress or closed). Drag on an empty column to start a new booking.
                 </p>
+              </div>
+            )}
+          </div>
+        )}
+        {addOptions && (
+          <div className="relative" ref={refs.add}>
+            <button type="button" onClick={() => toggle('add')} aria-haspopup="menu" aria-expanded={open === 'add'}
+              className="h-9 px-3.5 flex items-center justify-center gap-1.5 text-[13px] font-body font-body-medium text-white bg-primary hover:bg-primary/90 rounded-spa spa-transition-fast whitespace-nowrap">
+              <Icon name="Plus" size={14} />Add
+            </button>
+            {open === 'add' && (
+              <div role="menu" className="absolute right-0 top-full mt-1 w-44 bg-surface border border-border rounded-spa-lg shadow-spa-elevated z-dropdown py-1">
+                {addOptions.map((o) => (
+                  <button key={o.key} type="button" role="menuitem" onClick={() => { close(); o.run(); }} className={item}>
+                    <Icon name={o.icon} size={15} className="text-text-secondary" />{o.label}
+                  </button>
+                ))}
               </div>
             )}
           </div>

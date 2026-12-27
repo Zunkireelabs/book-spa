@@ -63,7 +63,7 @@ const CalendarMobileHeader = ({
   currentDate, setCurrentDate, viewMode, setViewMode, goToday, goPrev, goNext, setTipOpen,
   showServiceOnly, setShowServiceOnly, selectedPositions, setSelectedPositions, calendarPositionOptions,
   ownOnly = false, staffOptions = [], teamUniverse = [], hiddenStaffIds = [], setHiddenStaffIds = () => {}, staffLabelPlural = 'Team', filterLabel = 'All',
-  onNewBooking, onOpenWaitlist, waitlistCount = 0, branchId,
+  onNewBooking, addOptions, onOpenWaitlist, waitlistCount = 0, branchId,
   userRole, onPrint, onEditRoster, onBlockWholeCalendar, onCalendarSettings, onClosedDates,
   zoomScale, onZoomChange, minZoom, maxZoom, use24h, setUse24h, hideSensitive, setHideSensitive,
 }) => {
@@ -122,6 +122,17 @@ const CalendarMobileHeader = ({
           <Icon name="Plus" size={20} />
         </button>
       )}
+
+      {addOptions && (
+        <button type="button" onClick={() => setSheet('add')} aria-label="Add" aria-haspopup="dialog" className="h-11 w-11 flex items-center justify-center text-white bg-primary hover:bg-primary/90 rounded-spa spa-transition-fast">
+          <Icon name="Plus" size={20} />
+        </button>
+      )}
+      <BottomSheet isOpen={sheet === 'add'} title="Add" onClose={closeAll}>
+        <SheetSection>
+          {(addOptions || []).map((o) => <SheetRow key={o.key} icon={o.icon} label={o.label} onClick={tool(o.run)} />)}
+        </SheetSection>
+      </BottomSheet>
 
       {/* Date picker */}
       <BottomSheet isOpen={sheet === 'date'} title="Go to date" onClose={() => setSheet(null)}>

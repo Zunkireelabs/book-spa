@@ -23,7 +23,7 @@ import { heldPatchFor, peopleMainFirst, swapSlice } from '../heldBookings';
 
 // Drag-and-drop for the calendar grid: sensors, pointer tracking, drag start/move/over/end, block drag, the
 // cross-column confirm state and its execution.
-export function useCalendarDnd({ calendarData, rawCalendarData, setCalendarData, holdBooking, columnMode, refreshCalendar, showToast, showGuide, gridRef }) {
+export function useCalendarDnd({ calendarData, rawCalendarData, setCalendarData, holdBooking, columnMode, refreshCalendar, showToast, showGuide, gridRef, onClassDrop }) {
   // A refused move: the ✦ guidance card (or the calm system card). Falls back to a toast when no card host is wired.
   const failWith = (error, fallback) => (showGuide ? showGuide(error, {}, 'calendar-move') : showToast(error?.message || fallback, 'error'));
   const { guard } = useAvailabilityGuard();
@@ -60,6 +60,7 @@ export function useCalendarDnd({ calendarData, rawCalendarData, setCalendarData,
   const takePending = () => { const p = pendingRef.current; pendingRef.current = null; setPendingReassignState(null); return p; };
 
   const [activeDragBlock, setActiveDragBlock] = useState(null);
+  const [activeDragClass, setActiveDragClass] = useState(null); // a group class (fitness): its own drag data, never booking code
 
   // ZNLY-666: mouse / pen = 5 px as always; a finger holds 250 ms to pick + drag in one movement, the picked card then drags after 5 px.
   const sensors = useSensors(
@@ -198,6 +199,14 @@ export function useCalendarDnd({ calendarData, rawCalendarData, setCalendarData,
     }
     dragFromPickRef.current = startsPick;
 
+    if (active.data.current?.type === 'class') {
+      const { cls } = active.data.current;
+      setActiveDragClass(cls);
+      const ds = gridRef.current?.dataset;
+      setDragGrabOffset(gridRef.current ? grabOffset({ cursorY: startY ?? 0, gridTop: gridRef.current.getBoundingClientRect().top, openHour: parseInt(ds?.openHour || '9', 10), hourHeight: ds?.hourHeight || '120', startTime: cls.start_time }) : 0);
+      return;
+    }
+
     if (active.data.current?.type === 'manual-block') {
       setActiveDragBlock(active.data.current.block);
       // Align the block's TOP edge with the slot (not wherever on the block the cursor grabbed it).
@@ -301,7 +310,15 @@ export function useCalendarDnd({ calendarData, rawCalendarData, setCalendarData,
     const { active, over } = event;
     // a finger that drifted < 8 px between hold and lift is a hold, not a move (no draft, no saved block)
     if (event.activatorEvent?.type === 'touchstart' && Math.hypot(event.delta?.x || 0, event.delta?.y || 0) < 8) {
-      setActiveDragId(null); setActiveDragBooking(null); setActiveDragBlock(null); setOverSlotData(null); setDragGrabOffset(0); setTouchDrag(false);
+      setActiveDragId(null); setActiveDragBooking(null); setActiveDragBlock(null); setActiveDragClass(null); setOverSlotData(null); setDragGrabOffset(0); setTouchDrag(false);
+      return;
+    }
+
+    // A class drop writes nothing: the caller opens the confirm panel.
+    if (active.data.current?.type === 'class') {
+      const at = over?.data?.current ? calculateTimeFromPointer(over.data.current) : overSlotData;
+      setActiveDragId(null); setActiveDragClass(null); setOverSlotData(null); setDragGrabOffset(0); setTouchDrag(false);
+      if (at && at.hour !== undefined) onClassDrop?.(active.data.current.cls, active.data.current.drawnColId, at);
       return;
     }
 
@@ -474,7 +491,7 @@ export function useCalendarDnd({ calendarData, rawCalendarData, setCalendarData,
         timeOnly: true,
       });
     }
-  }, [refreshCalendar, calculateTimeFromPointer, columnMode, colNameMap, calendarData, handleMoveManualBlock, overSlotData, guard, holdBooking, setPendingReassign]);
+  }, [refreshCalendar, calculateTimeFromPointer, columnMode, colNameMap, calendarData, handleMoveManualBlock, overSlotData, guard, holdBooking, setPendingReassign, onClassDrop]);
 
   // Handle cross-column reassignment confirmation
   const handleConfirmReassign = useCallback(async (presetReason) => {
@@ -561,13 +578,14 @@ export function useCalendarDnd({ calendarData, rawCalendarData, setCalendarData,
     setActiveDragId(null);
     setActiveDragBooking(null);
     setActiveDragBlock(null);
+    setActiveDragClass(null);
     setOverSlotData(null);
     setDragGrabOffset(0);
   }, []);
 
 
   return {
-    sensors, activeDragId, activeDragBooking, activeDragBlock, overSlotData, isRescheduling, pendingReassign, setPendingReassign,
+    sensors, activeDragId, activeDragBooking, activeDragBlock, activeDragClass, overSlotData, isRescheduling, pendingReassign, setPendingReassign,
     picked, pickBooking, cancelMove, confirmMove, backToDraft, touchDrag,
     handleDragStart, handleDragMove, handleDragOver, handleDragEnd, handleDragCancel, handleConfirmReassign,
   };

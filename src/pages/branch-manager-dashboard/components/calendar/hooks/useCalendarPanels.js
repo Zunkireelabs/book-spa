@@ -30,7 +30,7 @@ import { CAL_STEP_MIN } from '../../../../../utils/calendarStep';
 // Panel routing for the calendar: which panel is open (booking details, quick-create, block / transfer forms), the
 // dirty-guard refs and open/switch/close helpers, the empty-slot / drag-to-create / new-booking entry points, the
 // rebook "pick and place" mode, and the create / block / transfer-cancel actions those panels trigger.
-export function useCalendarPanels({ branchId, currentDate, calendarData, refreshCalendar, blocksAvailable, showToast, showGuide, gridRef, canViewCustomerDetails = true }) {
+export function useCalendarPanels({ branchId, currentDate, calendarData, refreshCalendar, blocksAvailable, showToast, showGuide, gridRef, canViewCustomerDetails = true, offerClass = false }) {
   const failWith = (error, fallback) => (showGuide ? showGuide(error, {}, 'calendar-place') : showToast(friendlyError(error, fallback), 'error'));
   const [searchParams, setSearchParams] = useSearchParams();
   const { guard } = useAvailabilityGuard();
@@ -68,13 +68,15 @@ export function useCalendarPanels({ branchId, currentDate, calendarData, refresh
   const [transferModalTarget, setTransferModalTarget] = useState(null);   // create (from empty-slot menu)
   const [editingTransferTherapist, setEditingTransferTherapist] = useState(null); // manage (header badge / shading)
   // Block / transfer forms live in the docked SidePanel (one panel at a time, like quick-create and booking details).
-  const blockPanelOpen = !!(addBlockSlot || editingBlock || transferModalTarget || editingTransferTherapist);
+  // Group class panels (fitness) are form panels like the block ones: one panel at a time, same dirty guard.
+  const [classPanel, setClassPanel] = useState(null); // { type: 'view' | 'add' | 'edit', ... }
+  const blockPanelOpen = !!(addBlockSlot || editingBlock || transferModalTarget || editingTransferTherapist || classPanel);
   const blockPanelOpenRef = useRef(false);
   blockPanelOpenRef.current = blockPanelOpen;
   const blockGuardRef = useRef(null);
   const [blockRetarget, setBlockRetarget] = useState(null); // { slot, nonce } — empty-slot click while a block form is open
   const closeBlockPanels = useCallback(() => {
-    setAddBlockSlot(null); setEditingBlock(null); setTransferModalTarget(null); setEditingTransferTherapist(null); setBlockRetarget(null);
+    setAddBlockSlot(null); setEditingBlock(null); setTransferModalTarget(null); setEditingTransferTherapist(null); setBlockRetarget(null); setClassPanel(null);
   }, []);
   // Which waitlist entry (if any) the open quick-create panel is converting; it flips to 'booked' only once the booking saves.
   const [bookingWaitlistEntryId, setBookingWaitlistEntryId] = useState(null);
@@ -408,15 +410,25 @@ export function useCalendarPanels({ branchId, currentDate, calendarData, refresh
       return;
     }
 
+    // Class panel open: through its dirty guard first, then the usual choice.
+    if (classPanel) {
+      runThroughPanelGuard(() => {
+        setClassPanel(null);
+        if (!blocksAvailable && !offerClass) openQuickCreateForSlot(slotInfo);
+        else if (!isOverallBranch(branchId)) setChoiceMenuSlot(slotInfo);
+      });
+      return;
+    }
+
     // Normal flow — offer a choice (Add booking / Add block); with only one option, skip the menu.
-    if (!blocksAvailable) {
+    if (!blocksAvailable && !offerClass) {
       openQuickCreateForSlot(slotInfo);
       return;
     }
     // Overall is view-only for anything that creates data (booking, block, transfer): nothing to offer, so no menu.
     if (isOverallBranch(branchId)) return;
     setChoiceMenuSlot(slotInfo);
-  }, [rebookSource, allowStaffOverlap, branchId, refreshCalendar, calendarData, blocksAvailable, openQuickCreateForSlot, quickCreateSlot, modalOpen, addBlockSlot, editingBlock, transferModalTarget, editingTransferTherapist, guard]);
+  }, [rebookSource, allowStaffOverlap, branchId, refreshCalendar, calendarData, blocksAvailable, openQuickCreateForSlot, quickCreateSlot, modalOpen, addBlockSlot, editingBlock, transferModalTarget, editingTransferTherapist, guard, classPanel, offerClass]);
 
   // Block management from the calendar overlay: resize, and delete (via the in-app scope dialog).
   const handleDeleteManualBlock = useCallback(async ({ blockId, day, scope = 'this' }) => {
@@ -634,7 +646,7 @@ export function useCalendarPanels({ branchId, currentDate, calendarData, refresh
     choiceMenuSlot, setChoiceMenuSlot, addBlockSlot, setAddBlockSlot, editingBlock, setEditingBlock,
     blockDeleteRequest, setBlockDeleteRequest, lastBlockWasRoomOnly,
     transferModalTarget, setTransferModalTarget, editingTransferTherapist, setEditingTransferTherapist,
-    blockPanelOpen, blockRetarget,
+    blockPanelOpen, blockRetarget, classPanel, setClassPanel,
     rebookSource, rebookCardRef, reschedulePending, visitMove, setVisitMove, handleRebookCancel,
     bookingWaitlistEntryId, waitlistCollapsed, setWaitlistCollapsed, waitlistRefreshToken, handleBookInFromWaitlist,
     openQuickCreateForSlot, handleNewBooking, handleDragCreate, handleEmptySlotClick,

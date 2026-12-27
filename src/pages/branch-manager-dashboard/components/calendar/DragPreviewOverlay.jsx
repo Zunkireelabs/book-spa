@@ -10,11 +10,21 @@ import { isNoShow } from '../../../../services/bookingTransformers';
 
 // Floating preview that follows the pointer while a booking or block is dragged.
 const clockMinutes = (t) => { const [h, m] = String(t).split(':').map(Number); return h * 60 + (m || 0); };
-const DragPreviewOverlay = ({ touchDrag = false, activeDragBlock, activeDragBooking, overSlotData, columnMode = 'therapist', shiftsByTherapist = {}, therapists = [], enforce = false, canOverride = false }) => {
+const DragPreviewOverlay = ({ touchDrag = false, activeDragBlock, activeDragBooking, activeDragClass, overSlotData, columnMode = 'therapist', shiftsByTherapist = {}, therapists = [], enforce = false, canOverride = false }) => {
   const [use24h] = useUse24h();
   const { colorsFor } = useCategoryColors();
   return (
   <DragOverlay dropAnimation={touchDrag ? { duration: 120, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' } : undefined}>
+    {activeDragClass && (() => {
+      const start = overSlotData ? overSlotData.hour * 60 + overSlotData.minute : clockMinutes(activeDragClass.start_time);
+      const at = (n) => formatTimeFromSlot(Math.floor(n / 60) % 24, n % 60);
+      return (
+        <div data-class-preview className="bg-surface rounded-md border-2 border-primary shadow-spa-elevated px-3 py-2 min-w-[140px]">
+          <div className="font-data text-sm font-semibold text-text-primary">{formatClockRange(at(start), at(start + activeDragClass.minutes), use24h)}</div>
+          <div className="font-body font-semibold text-xs text-text-primary">{activeDragClass.name}</div>
+        </div>
+      );
+    })()}
     {activeDragBlock && (() => {
       const [fh, fm] = activeDragBlock.fromTime.split(':').map(Number);
       const [th, tm] = activeDragBlock.toTime.split(':').map(Number);

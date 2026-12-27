@@ -68,6 +68,7 @@ export const useIndustry = () => {
     isCleaning: industryType === 'cleaning',
     isSalon: industryType === 'salon',
     isBeauty: industryType === 'beauty',
+    isFitness: industryType === 'fitness',
   };
 };
 

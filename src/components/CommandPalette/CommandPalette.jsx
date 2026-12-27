@@ -26,7 +26,7 @@ const CommandPalette = ({ onClose }) => {
   const { orgSlug: urlOrgSlug } = useParams();
   const { profile } = useAuth();
   const { branchId, isOverall } = useBranch();
-  const { staffLabel, staffLabelPlural, productLabel, enableRooms, locationLabelPlural } = useIndustry();
+  const { staffLabel, staffLabelPlural, productLabel, enableRooms, locationLabelPlural, industryType } = useIndustry();
   const roleAccess = useOrg().orgSettings?.role_access;
 
   const role = profile?.role;
@@ -34,8 +34,8 @@ const CommandPalette = ({ onClose }) => {
   const orgSlug = urlOrgSlug || profile?.organizations?.slug;
   const basePath = orgSlug ? `/${orgSlug}/dashboard` : '/dashboard';
   const ctx = useMemo(
-    () => ({ hidePrices: profile?.role === 'staff' && profile?.can_view_prices === false, restricted: isRestricted(profile), role, isOverall, staffLabel, staffLabelPlural, productLabel, enableRooms, locationLabelPlural, basePath, branchId, orgSlug, roleAccess }),
-    [profile?.role, profile?.can_view_prices, role, isOverall, staffLabel, staffLabelPlural, productLabel, enableRooms, locationLabelPlural, basePath, branchId, orgSlug, roleAccess]
+    () => ({ hidePrices: profile?.role === 'staff' && profile?.can_view_prices === false, restricted: isRestricted(profile), role, isOverall, staffLabel, staffLabelPlural, productLabel, enableRooms, locationLabelPlural, industryType, basePath, branchId, orgSlug, roleAccess }),
+    [profile?.role, profile?.can_view_prices, role, isOverall, staffLabel, staffLabelPlural, productLabel, enableRooms, locationLabelPlural, industryType, basePath, branchId, orgSlug, roleAccess]
   );
 
   const [query, setQuery] = useState('');

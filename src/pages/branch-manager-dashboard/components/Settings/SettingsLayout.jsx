@@ -4,7 +4,7 @@ import { useAuth } from 'contexts/AuthContext';
 import { useBranch } from 'contexts/BranchContext';
 import { useIndustry } from 'hooks/useIndustry';
 import AreaLayout, { AreaPage } from '../Area/AreaLayout';
-import { SETTINGS_CATEGORIES, getSettingByView, canOpenSetting, getVisibleSettings } from './settingsRegistry';
+import { SETTINGS_CATEGORIES, getSettingByView, canOpenSetting, getVisibleSettings, forIndustry } from './settingsRegistry';
 import { localizeBranch } from '../../../../utils/industryTerms';
 import { useMediaQuery } from '../../../../components/ui/BottomSheet';
 import SettingsHome from './SettingsHome';
@@ -21,13 +21,13 @@ const SettingsLayout = ({ view, renderSetting }) => {
   const { profile } = useAuth();
   const { isOverall, loading: branchLoading, branchName } = useBranch();
   const belowLg = useMediaQuery('(max-width: 1023.98px)'); // read synchronously on first render: no flash of the wrong layout
-  const { locationLabelPlural, enableRooms } = useIndustry();
+  const { locationLabelPlural, enableRooms, industryType } = useIndustry();
   const role = profile?.role;
 
-  const withLabels = (s) => (s.location ? { ...s, title: locationLabelPlural || s.title } : s);
+  const withLabels = (s) => forIndustry(s, { industryType, locationLabelPlural });
   const visible = useMemo(
     () => getVisibleSettings({ role, isOverall, enableRooms }).map(withLabels),
-    [role, isOverall, enableRooms, locationLabelPlural] // eslint-disable-line react-hooks/exhaustive-deps
+    [role, isOverall, enableRooms, locationLabelPlural, industryType] // eslint-disable-line react-hooks/exhaustive-deps
   );
   const cats = SETTINGS_CATEGORIES.map((c) => ({ ...c, items: visible.filter((s) => s.category === c.id) })).filter((c) => c.items.length);
 

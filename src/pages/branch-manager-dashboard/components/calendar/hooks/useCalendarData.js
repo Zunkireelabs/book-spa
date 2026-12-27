@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { applyHolds, createHoldStore } from '../heldBookings';
 import {
+  fetchClassSessions,
   getCalendarBookings,
   getCalendarScreenRaw,
   fetchBlocksForRange,
@@ -19,7 +20,7 @@ import { indexShifts } from '../../../../../services/availabilityShading';
 // Calendar data for the visible range: bookings/therapists/rooms, block + transfer occurrences, attendance, the
 // blocks/transfers availability flags, and the optimistic column-reorder handlers. Auto-refresh is wired by the
 // caller (it needs the panel/drag state that decides when to pause).
-export function useCalendarData({ branchId, currentDate, viewMode }) {
+export function useCalendarData({ branchId, currentDate, viewMode, withClasses = false }) {
   // Calendar data state
   const [calendarData, setCalendarData] = useState(null);
   // ZNLY-546: dropped / resized cards held at their new place until the save is confirmed (see heldBookings.js)
@@ -56,7 +57,7 @@ export function useCalendarData({ branchId, currentDate, viewMode }) {
   // ZNLY-551/553: keep the columns (team, rooms, hours) for an empty grid of the new dates, drop everything dated from the old range.
   const dropDatedData = useCallback(() => {
     fullKeyRef.current = null;
-    setCalendarData((prev) => prev && { ...prev, bookings: [], checkedOutByTherapistAndDate: {}, blockOccurrences: [], transferOccurrences: [] });
+    setCalendarData((prev) => prev && { ...prev, bookings: [], classes: [], checkedOutByTherapistAndDate: {}, blockOccurrences: [], transferOccurrences: [] });
     setAttendanceMap({}); setAttendanceByTherapist({}); setShiftsByTherapist({});
   }, []);
 
@@ -70,14 +71,18 @@ export function useCalendarData({ branchId, currentDate, viewMode }) {
     // LIGHT (after a booking change): re-read only the bookings; attendance, blocks, transfers and shifts stay as loaded, and the API
     // reuses the saved branch hours / team / rooms. Without a matching full load it falls through to the full path below.
     if (light && fullKeyRef.current === key && fullPendingRef.current === 0) {
-      const rawLight = await getCalendarScreenRaw(branchId, startDate, endDate, { light: true, fresh: true });
+      const [rawLight, classRes] = await Promise.all([
+        getCalendarScreenRaw(branchId, startDate, endDate, { light: true, fresh: true }),
+        withClasses ? fetchClassSessions(branchId, startDate, endDate) : { data: [] },
+      ]);
       if (id !== reqRef.current) return;
+      if (classRes.error) { setError(classRes.error.message); return; }
       if (rawLight.error) { setError(friendlyError(rawLight.error, "Couldn't load the calendar.")); return; }
       const result = await getCalendarBookings(branchId, startDate, endDate, { reuseStatic: true, raw: rawLight.data });
       if (id !== reqRef.current) return;
       if (result.error) { setError(friendlyError(result.error, "Couldn't load the calendar.")); return; }
       setError(null);
-      setCalendarData((prev) => ({ ...result.data, blockOccurrences: prev?.blockOccurrences || [], transferOccurrences: prev?.transferOccurrences || [] }));
+      setCalendarData((prev) => ({ ...result.data, classes: classRes.data, blockOccurrences: prev?.blockOccurrences || [], transferOccurrences: prev?.transferOccurrences || [] }));
       holdStore.current.settle(startedAt);
       return;
     }
@@ -89,7 +94,10 @@ export function useCalendarData({ branchId, currentDate, viewMode }) {
     if (fullKeyRef.current !== key) { dropDatedData(); setRangeLoading(true); }
 
     // ZNLY-495: ONE request (get_calendar_screen) for everything; each function below turns its rows into the same result it always built.
-    const screen = await getCalendarScreenRaw(branchId, startDate, endDate);
+    const [screen, classRes] = await Promise.all([
+      getCalendarScreenRaw(branchId, startDate, endDate),
+      withClasses ? fetchClassSessions(branchId, startDate, endDate) : { data: [] },
+    ]);
     let result; let attResult; let blocksResult; let transferResult; let shiftsResult;
     if (screen.error) {
       result = { data: null, error: screen.error }; attResult = { data: null }; blocksResult = { data: null }; transferResult = { data: null }; shiftsResult = { data: [] };
@@ -106,8 +114,9 @@ export function useCalendarData({ branchId, currentDate, viewMode }) {
 
     fullPendingRef.current -= 1;
     if (id !== reqRef.current) return; // a newer refresh started while this one was loading
-    if (result.error) {
-      setError(friendlyError(result.error, "Couldn't load the calendar."));
+    // A class load that failed is the calendar's load failing: never a calendar that silently has no classes.
+    if (result.error || classRes.error) {
+      setError(result.error ? friendlyError(result.error, "Couldn't load the calendar.") : classRes.error.message);
       // ZNLY-551: a failed load of ANOTHER range shows an empty grid of the new dates (its dated data was dropped when it started);
       // a failed reload of the SAME range keeps its rows.
       setLoading(false); setRangeLoading(false);
@@ -119,7 +128,7 @@ export function useCalendarData({ branchId, currentDate, viewMode }) {
     const blocksTableMissing = ['PGRST205', '42P01'].includes(blocksResult.error?.code);
     setBlocksAvailable(!blocksTableMissing);
     setTransfersAvailable(!isTransferFeatureMissing(transferResult.error));
-    setCalendarData({ ...result.data, blockOccurrences: blocksResult.data || [], transferOccurrences: transferResult.data || [] });
+    setCalendarData({ ...result.data, classes: classRes.data, blockOccurrences: blocksResult.data || [], transferOccurrences: transferResult.data || [] });
     holdStore.current.settle(startedAt);
 
     const attMap = {};
@@ -134,7 +143,7 @@ export function useCalendarData({ branchId, currentDate, viewMode }) {
     setAttendanceByTherapist(Object.fromEntries((attResult.data || []).filter((a) => a.status).map((a) => [a.therapistId, { status: a.status, checkInTime: a.checkInTime || null, checkOutTime: a.checkOutTime || null }])));
     setShiftsByTherapist(indexShifts(shiftsResult.data));
     setLoading(false); setRangeLoading(false);
-  }, [branchId, dropDatedData]);
+  }, [branchId, dropDatedData, withClasses]);
 
   // Reload when date or view changes
   useEffect(() => {
