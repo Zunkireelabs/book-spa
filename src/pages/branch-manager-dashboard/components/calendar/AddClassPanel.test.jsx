@@ -63,4 +63,27 @@ describe('Add class', () => {
     fireEvent.click(screen.getByText('Add without these dates'));
     await waitFor(() => expect(api.createClass.mock.calls[1][0].skipClashes).toBe(true));
   });
+  it('a full course: a number of classes, its last date, one price, make-ups off', async () => {
+    api.createClass.mockResolvedValue({ data: { success: true, created: 13 }, error: null });
+    open();
+    fireEvent.click(screen.getByRole('button', { name: 'Full course' }));
+    expect(screen.getByText(/^Ends .*25 Mar/)).toBeTruthy(); // 12 Mondays
+    expect(screen.getByText(/No make-ups/)).toBeTruthy();
+    expect(add().disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText(/Course price/), { target: { value: '9000' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Increase' }));
+    await waitFor(() => expect(add().disabled).toBe(false));
+    fireEvent.click(screen.getByText('More options'));
+    expect(screen.queryByText('No end')).toBeNull();
+    fireEvent.click(add());
+    await waitFor(() => expect(api.createClass).toHaveBeenCalled());
+    expect(api.createClass.mock.calls[0][0]).toMatchObject({ weekdays: [1], endsOn: '2030-04-01', coursePrice: 9000, allowMakeups: false });
+  });
+  it('a weekly class sends no course price', async () => {
+    open();
+    await waitFor(() => expect(add().disabled).toBe(false));
+    fireEvent.click(add());
+    await waitFor(() => expect(api.createClass).toHaveBeenCalled());
+    expect(api.createClass.mock.calls[0][0]).toMatchObject({ coursePrice: null, allowMakeups: false });
+  });
 });

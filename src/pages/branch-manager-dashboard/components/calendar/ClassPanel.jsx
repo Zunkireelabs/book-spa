@@ -2,9 +2,10 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import ConfirmDialog from 'components/ui/ConfirmDialog';
 import { Checkbox } from 'components/ui/Checkbox';
 import { PANEL_WIDTH_BOOKING } from 'components/ui/SidePanel';
-import { PanelShell, FormBody, InfoRows, OverflowMenu, InlineError, formatShortDate } from 'components/ui/PanelFormKit';
+import { PanelShell, FormBody, InfoRows, OverflowMenu, InlineError, SwitchRow, formatShortDate } from 'components/ui/PanelFormKit';
 import {
-  addToClassWaitlist, bookClassSpot, bookFromClassWaitlist, cancelClass, cancelClassSpot, closeClass, fetchClass, giveBackClass, removeFromClassWaitlist, stopClassWeekly,
+  addToClassWaitlist, bookClassSpot, bookFromClassWaitlist, cancelClass, cancelClassSpot, closeClass, fetchClass, fetchPackage, giveBackClass, joinCourse, leaveCourse,
+  removeFromClassWaitlist, saveCourse, stopClassWeekly,
 } from '../../../../services/api';
 import { useIndustry } from '../../../../hooks/useIndustry';
 import { useOrg } from '../../../../contexts/OrgContext';
@@ -13,8 +14,10 @@ import { formatClockRange } from '../../../../utils/clockTime';
 import { Avatar, MiniButton, StatusPill, npr } from '../Area/listKit';
 import { WEEKDAYS, attendance, classState, hasStarted, isBooked, isHere, personState, reasonInClock, stillToPay, whyNoAdd } from './classes';
 import NewPackagePanel from '../Packages/NewPackagePanel';
-import { ClassCheckout, ClassPersonField, PaymentHistory, buyerOf, contactOf, soldTo, useClassAccess, useClassPerson } from './classPeople';
+import { TakePackPayment } from '../Packages/packPayments';
+import { AddButton, ClassCheckout, ClassPersonField, PaymentHistory, buyerOf, contactOf, soldTo, useClassAccess, useClassPerson } from './classPeople';
 import { PayPicker, useClassPay } from './classPay';
+import { CourseJoin, CoursePayments, MakeUpDate, MakeupPicker } from './coursePanels';
 
 const PERSON_STATUS = {
   came: { label: 'Came', dot: '#10B981', pill: 'bg-success/10 text-success' },
@@ -27,7 +30,8 @@ const people = (n) => count(n, 'person', 'people');
 const heading = 'text-[12px] font-body-medium text-text-tertiary';
 
 const moneyText = (p) => {
-  if (p.pack) return isBooked(p) ? p.pack : `${p.pack} · class used`;
+  if (p.made_up_on) return `Make-up class on ${formatShortDate(p.made_up_on)}`;
+  if (p.pack) return [p.pack, p.is_makeup && 'make-up class', !isBooked(p) && 'class used', p.course_due > 0 && `${npr(p.course_due)} to pay`].filter(Boolean).join(' · ');
   if (p.price == null) return '';
   const held = p.paid - p.refunded;
   if (p.status === 'Cancelled') return `${npr(p.refunded)} refunded`;
@@ -44,17 +48,20 @@ const ClassPanel = ({ cls, payFor = null, canManage = false, onEdit, onClose, on
   const [use24h] = useUse24h();
   const { act, seeMoney, takeMoney, sell } = useClassAccess();
   const [detail, setDetail] = useState(null);
-  const [ask, setAsk] = useState(null); // { kind: 'cancel' | 'weekday' | 'all' | 'close' | 'spot' | 'refund', person?, affected? }
+  const [ask, setAsk] = useState(null); // { kind: 'cancel' | 'weekday' | 'all' | 'close' | 'spot' | 'refund' | 'leave', person?, affected? }
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [ticks, setTicks] = useState({});
   const [payNow, setPayNow] = useState(false);
   const [paying, setPaying] = useState(null); // the person in the checkout
   const [seeing, setSeeing] = useState('');   // whose payments are open
+  const [makingUp, setMakingUp] = useState(''); // whose make-up class is being picked
+  const [payPack, setPayPack] = useState(null); // someone's place in the course, being paid
   const c = { ...cls, ...detail };
+  const { course } = c;
   const person = useClassPerson(c.branch_id);
-  // A full class takes nobody, so there is nothing to pay with yet.
-  const pay = useClassPay(c.booked >= c.spots ? null : cls.id, person.who.customerId);
+  // A full class takes nobody, and a full course is paid as a whole, so there is nothing to pay with.
+  const pay = useClassPay(c.booked >= c.spots || c.course_id ? null : cls.id, person.who.customerId);
   const [adding, setAdding] = useState(null);   // { id, packId } the waiting person being added
   const [selling, setSelling] = useState(null); // {} for the person being added, { wait } for someone on the waitlist
 
@@ -99,6 +106,10 @@ const ClassPanel = ({ cls, payFor = null, canManage = false, onEdit, onClose, on
     );
   }
 
+  if (payPack) {
+    return <TakePackPayment pkg={payPack} onClose={() => setPayPack(null)} onSaved={(message) => { setPayPack(null); notify(message); load(); onChanged?.(); }} />;
+  }
+
   const title = c.name || 'Class';
   if (!detail && !cls.date) {
     return (
@@ -119,7 +130,7 @@ const ClassPanel = ({ cls, payFor = null, canManage = false, onEdit, onClose, on
   const canChange = act && open && !!detail && !c.day_closed;
   const noAdd = whyNoAdd(c);
   const full = c.booked >= c.spots;
-  const toWaitlist = canChange && full && !started;
+  const toWaitlist = canChange && full && !started && !c.course_id;
   const taking = canChange && started;
   const { came, noShow } = attendance(list, ticks);
   const owing = stillToPay(list);
@@ -135,10 +146,22 @@ const ClassPanel = ({ cls, payFor = null, canManage = false, onEdit, onClose, on
   const bookWaiting = (w, packageId) => write(() => bookFromClassWaitlist(w.id, packageId), () => { setAdding(null); notify(`${w.name} added to ${c.name}`); });
   const giveBack = (p) => write(() => giveBackClass(p.booking_id), () => notify(`${p.name} has the class back on their pack`));
 
+  const join = (sale) => write(() => joinCourse({ courseId: course.id, sessionId: c.id, who: person.who, requestId: person.requestId(), ...sale }), (data) => {
+    notify(`${person.name} added to the full course (${count(data.classes, 'class', 'classes')})`);
+    person.clear();
+  });
+  const leave = (p) => write(() => leaveCourse(p.package_id), (d) => notify(`${p.name} is off the course. ${count(d.freed, 'spot is', 'spots are')} free.`)).then(() => setAsk(null));
+  const payCourse = async (p) => {
+    setBusy(true); setError('');
+    const r = await fetchPackage(p.package_id);
+    setBusy(false);
+    if (r.error) setError("Couldn't load what is left to pay. Please try again."); else setPayPack(r.data);
+  };
+
   const cancelSpot = async (p, keepPayment = null) => {
     const held = p.paid - p.refunded;
     const r = await write(() => cancelClassSpot({ bookingId: p.booking_id, keepPayment }), (d) => notify(
-      `${p.name} cancelled.${d.pack_returned ? ' The class is back on their pack.' : d.pack_used ? ' Cancelled late, so the class is used.' : ''}${d.kept ? ' The payment is kept.' : d.refunded ? (p.price == null ? ' Give the payment back.' : ` Give back ${npr(held)}.`) : ''}${d.waiting > 0 ? ` A spot is free. ${people(d.waiting)} waiting.` : ''}`));
+      `${p.name} cancelled.${d.course ? ' The class still counts as used.' : d.pack_returned ? ' The class is back on their pack.' : d.pack_used ? ' Cancelled late, so the class is used.' : ''}${d.kept ? ' The payment is kept.' : d.refunded ? (p.price == null ? ' Give the payment back.' : ` Give back ${npr(held)}.`) : ''}${d.waiting > 0 ? ` A spot is free. ${people(d.waiting)} waiting.` : ''}`));
     if (r.error?.code === 'CHOOSE_REFUND') { setError(''); setAsk({ kind: 'refund', person: p }); } else setAsk(null);
   };
 
@@ -157,9 +180,11 @@ const ClassPanel = ({ cls, payFor = null, canManage = false, onEdit, onClose, on
     notify(`Class closed. ${d.no_show ? `${people(d.no_show)} marked no-show.` : 'Everyone came.'}${owingAfterClose.count ? ` ${owingAfterClose.count} still to pay.` : ''}`);
   }).then(() => setAsk(null));
 
-  const bookedLine = c.booked > 0 ? ` ${people(c.booked)} ${c.booked === 1 ? 'is' : 'are'} booked. Their spots are cancelled, anything they paid is refunded, and classes go back to their packs.` : '';
+  // a course is paid as a whole, so cancelling its dates refunds nothing
+  const afterCancel = course ? 'Their spots are cancelled. No money is refunded.' : 'Their spots are cancelled, anything they paid is refunded, and classes go back to their packs.';
+  const bookedLine = c.booked > 0 ? ` ${people(c.booked)} ${c.booked === 1 ? 'is' : 'are'} booked. ${afterCancel}` : '';
   const ASK = {
-    cancel: { title: 'Cancel this date', message: `${c.name} on ${formatShortDate(c.date)} will not run.${bookedLine}`, confirm: 'Cancel this date', done: `${c.name} on ${formatShortDate(c.date)} is cancelled` },
+    cancel: { title: 'Cancel this date', message: `${c.name} on ${formatShortDate(c.date)} will not run.${bookedLine}${course ? ' You can make this class up: extend the course or add a replacement date.' : ''}`, confirm: 'Cancel this date', done: `${c.name} on ${formatShortDate(c.date)} is cancelled` },
     weekday: { title: `Stop every ${day}`, message: `${c.name} stops on ${day}s from ${formatShortDate(c.date)}.`, confirm: 'Stop', done: `${c.name} is stopped every ${day}` },
     all: { title: 'End on all days', message: `${c.name} stops on every class day from ${formatShortDate(c.date)}.`, confirm: 'End class', done: `${c.name} has ended` },
   };
@@ -196,14 +221,23 @@ const ClassPanel = ({ cls, payFor = null, canManage = false, onEdit, onClose, on
             [locationLabel, c.room_name || 'None'],
             ['Booked', `${c.booked} of ${c.spots}`],
             ['Length', `${c.minutes} min`],
-            c.price != null && ['Price', npr(c.price)],
+            course ? ['Full course', `${course.price != null ? `${npr(course.price)} for ` : ''}${count(course.total, 'class', 'classes')}`] : c.price != null && ['Price', npr(c.price)],
             state.label && ['State', state.label],
             c.cancel_reason && ['Reason', reasonInClock(c.cancel_reason, use24h)],
           ]} />
           <InlineError message={error} />
 
-          {act && detail && (noAdd ? (
+          {course && c.status === 'cancelled' && (course.made_up_on
+            ? <p className="px-3 py-2.5 border border-border rounded-spa bg-background text-[13px] text-text-secondary">Made up on {formatShortDate(course.made_up_on)}.</p>
+            : sell && <MakeUpDate cls={c} onAdded={onDone} />)}
+          {course && sell && c.status !== 'cancelled' && (
+            <SwitchRow id="course-makeups" label="Allow make-up classes" description="Staff can book another class for someone who missed one." checked={course.allow_makeups} disabled={busy} onChange={(on) => write(() => saveCourse({ courseId: course.id, allowMakeups: on }))} />
+          )}
+          {act && detail && !(course && c.status === 'cancelled') && (noAdd ? (
             <p className="px-3 py-2.5 border border-border rounded-spa bg-background text-[13px] text-text-secondary">{noAdd}</p>
+          ) : course ? (
+            sell ? <CourseJoin cls={c} person={person} busy={busy} onJoin={join} />
+              : <p className="px-3 py-2.5 border border-border rounded-spa bg-background text-[13px] text-text-secondary">This class is part of a full course. A manager can add someone to it.</p>
           ) : (
             <div className="border border-border rounded-spa p-3 space-y-3">
               <ClassPersonField person={person} branchId={c.branch_id} id="class-add" title="Add a customer" />
@@ -237,11 +271,15 @@ const ClassPanel = ({ cls, payFor = null, canManage = false, onEdit, onClose, on
                         : row(p)}
                     </div>
                     {personState(p) && <StatusPill status={personState(p)} config={PERSON_STATUS} />}
-                    {seeMoney && p.paid > 0 && !p.pack && <MiniButton aria-label={`Payments from ${p.name}`} aria-expanded={seeing === p.booking_id} onClick={() => setSeeing(seeing === p.booking_id ? '' : p.booking_id)}>Payments</MiniButton>}
+                    {seeMoney && (p.course_pack || (p.paid > 0 && !p.pack)) && <MiniButton aria-label={`Payments from ${p.name}`} aria-expanded={seeing === p.booking_id} onClick={() => setSeeing(seeing === p.booking_id ? '' : p.booking_id)}>Payments</MiniButton>}
                     {takeMoney && booked && p.due > 0 && <MiniButton primary aria-label={`Take payment from ${p.name}`} disabled={busy} onClick={() => setPaying(p)}>Take payment</MiniButton>}
-                    {act && p.pack && !booked && <MiniButton aria-label={`Give the class back to ${p.name}`} disabled={busy} onClick={() => giveBack(p)}>Give back</MiniButton>}
+                    {takeMoney && p.course_due > 0 && <MiniButton primary aria-label={`Take payment from ${p.name}`} disabled={busy} onClick={() => payCourse(p)}>Take payment</MiniButton>}
+                    {act && p.can_make_up && <MiniButton aria-label={`Make-up class for ${p.name}`} aria-expanded={makingUp === p.booking_id} disabled={busy} onClick={() => setMakingUp(makingUp === p.booking_id ? '' : p.booking_id)}>Make-up class</MiniButton>}
+                    {act && p.pack && !p.course_pack && !booked && <MiniButton aria-label={`Give the class back to ${p.name}`} disabled={busy} onClick={() => giveBack(p)}>Give back</MiniButton>}
                     {canChange && booked && <MiniButton aria-label={`Cancel ${p.name}`} disabled={busy} onClick={() => setAsk({ kind: 'spot', person: p })}>Cancel</MiniButton>}
-                    {seeing === p.booking_id && <PaymentHistory person={p} />}
+                    {sell && course?.left > 0 && (p.course_pack || p.made_up_on) && !p.is_makeup && !p.course_left && <MiniButton aria-label={`Take ${p.name} off the course`} disabled={busy} onClick={() => setAsk({ kind: 'leave', person: p })}>Leave course</MiniButton>}
+                    {seeing === p.booking_id && (p.course_pack ? <CoursePayments packageId={p.package_id} due={p.course_due} /> : <PaymentHistory person={p} />)}
+                    {makingUp === p.booking_id && p.can_make_up && <MakeupPicker cls={c} person={p} onBooked={(message) => { setMakingUp(''); notify(message); load(); onChanged?.(); }} />}
                   </li>
                 );
               })}
@@ -276,7 +314,7 @@ const ClassPanel = ({ cls, payFor = null, canManage = false, onEdit, onClose, on
       {ASK[ask?.kind] && (
         <ConfirmDialog title={ASK[ask.kind].title} requireReason={false} isSubmitting={busy} onConfirm={runClass} onClose={() => setAsk(null)} confirmLabel={ASK[ask.kind].confirm}
           message={ask.affected
-            ? `${people(ask.affected.people)} booked or waiting on ${ask.affected.dates.map((d) => formatShortDate(d)).join(', ')}. Their spots are cancelled, anything they paid is refunded, and classes go back to their packs. You get the list to call next.`
+            ? `${people(ask.affected.people)} booked or waiting on ${ask.affected.dates.map((d) => formatShortDate(d)).join(', ')}. ${afterCancel} You get the list to call next.`
             : ASK[ask.kind].message} />
       )}
       {ask?.kind === 'close' && (
@@ -285,7 +323,11 @@ const ClassPanel = ({ cls, payFor = null, canManage = false, onEdit, onClose, on
       )}
       {ask?.kind === 'spot' && (
         <ConfirmDialog title={`Cancel ${ask.person.name}'s spot?`} requireReason={false} isSubmitting={busy} onConfirm={() => cancelSpot(ask.person)} onClose={() => setAsk(null)} confirmLabel="Cancel spot" cancelLabel="Keep"
-          message={`${ask.person.name} is taken out of ${c.name} on ${formatShortDate(c.date)}.${ask.person.paid > ask.person.refunded ? ' If it is on time, what they paid is refunded.' : ask.person.pack ? ` If it is on time, the class goes back to their pack. Less than ${count(classCancelHours, 'hour')} before the class it is used.` : ''}`} />
+          message={`${ask.person.name} is taken out of ${c.name} on ${formatShortDate(c.date)}.${ask.person.course_pack ? ' The spot is free for someone else, and the class still counts as used.' : ask.person.paid > ask.person.refunded ? ' If it is on time, what they paid is refunded.' : ask.person.pack ? ` If it is on time, the class goes back to their pack. Less than ${count(classCancelHours, 'hour')} before the class it is used.` : ''}`} />
+      )}
+      {ask?.kind === 'leave' && (
+        <ConfirmDialog title={`Take ${ask.person.name} off the course?`} requireReason={false} isSubmitting={busy} onConfirm={() => leave(ask.person)} onClose={() => setAsk(null)} confirmLabel="Take off course" cancelLabel="Keep"
+          message="Their spots in the classes still to come become free. Any refund follows your studio's own policy and is not recorded in Zennly." />
       )}
       {ask?.kind === 'refund' && (
         <ConfirmDialog title="Late cancellation" tone="warning" confirmVariant="primary" requireReason={false} isSubmitting={busy} onClose={() => setAsk(null)}
@@ -308,15 +350,5 @@ const WaitBook = ({ cls, w, packId, busy, onBook, onSell }) => {
     </div>
   );
 };
-
-const AddButton = ({ label, person, problem = '', busy, onClick }) => (
-  <>
-    {person.touched && (person.problem || problem) && <p className="text-xs text-text-secondary">{person.problem || problem}</p>}
-    <button type="button" disabled={!person.touched || !!person.problem || !!problem || busy} onClick={onClick}
-      className="w-full h-10 max-md:h-11 px-4 rounded-spa bg-primary text-white text-[13px] font-body font-body-medium hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed">
-      {label}
-    </button>
-  </>
-);
 
 export default ClassPanel;

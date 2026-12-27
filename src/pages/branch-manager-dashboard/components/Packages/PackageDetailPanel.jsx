@@ -74,7 +74,8 @@ const PackageDetailPanel = ({ packageId, today: todayProp, readOnly = false, can
   const firstName = pkg ? String(pkg.guestName || '').trim().split(/\s+/)[0] : '';
   const messageUrl = pkg && !readOnly ? buildWhatsAppUrl(phone, `Hi ${firstName}, this is ${orgName || 'our team'} about your ${pkg.packageTypeName} ${say(`package: ${pkg.sessionsRemaining} of ${pkg.sessionsTotal} sessions left`)}, valid until ${longDate(pkg.expiryDate)}.`) : null;
   const profileUrl = pkg?.customerId ? `/${orgSlug}/customers/${pkg.customerId}` : null;
-  const overflow = pkg && isAdmin && !readOnly ? [{ key: 'correct', label: say('Correct sessions'), icon: 'Pencil', run: () => setView('correct') }] : [];
+  // the classes of a full course are its booked dates, so their number is not corrected here
+  const overflow = pkg && isAdmin && !readOnly && !pkg.courseId ? [{ key: 'correct', label: say('Correct sessions'), icon: 'Pencil', run: () => setView('correct') }] : [];
 
   // A class pack is used on the day of the class, not the day it was booked.
   const usedOn = (r) => (r.booking?.class_session_id ? r.booking.date : r.redeemed_date);
@@ -84,7 +85,7 @@ const PackageDetailPanel = ({ packageId, today: todayProp, readOnly = false, can
   const used = pkg ? Math.min(total, Number(pkg.sessionsUsed) || 0) : 0;
   const cols = total <= 6 ? Math.max(total, 1) : Math.ceil(total / 2);
   const d = pkg ? daysUntil(pkg.expiryDate, today) : null;
-  const warn = live && d != null && d <= ENDS_SOON_DAYS;
+  const warn = live && !pkg.courseId && d != null && d <= ENDS_SOON_DAYS;
   const perSession = pkg ? valuePerSession(pkg) : null;
   const price = pkg ? (pkg.baseAmount ?? pkg.finalAmount ?? pkg.paidAmount) : 0;
 
@@ -200,7 +201,7 @@ const PackageDetailPanel = ({ packageId, today: todayProp, readOnly = false, can
 
             <section>
               <div className={SECTION}>
-                <span>Used</span>
+                <span>{pkg.courseId ? 'Classes' : 'Used'}</span>
                 {redemptions.length > 0 && <span className="normal-case tracking-normal text-[#515152] font-normal text-[12px]">{say(`${redemptions.length} session${redemptions.length === 1 ? '' : 's'}`)}</span>}
               </div>
               {redemptions.length === 0 ? (

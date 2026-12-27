@@ -4,6 +4,8 @@ import { addDays, nepalNow } from '../../../../utils/nepalTime';
 import { dropColumnId, formatTimeFromSlot } from './calendarDates';
 
 export const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+// The days shown at once when picking a class to book someone into.
+export const CLASS_DAYS = 14;
 export const weekdayOf = (ymd) => new Date(`${ymd}T00:00:00Z`).getUTCDay();
 export const hm = (t) => String(t || '').slice(0, 5);
 export const toMinutes = (t) => { const [h, m] = hm(t).split(':').map(Number); return h * 60 + m; };
@@ -108,9 +110,13 @@ export function whyNoAdd(cls, now = nepalNow()) {
   if (cls.status === 'cancelled') return 'This class is cancelled, so no one can be added.';
   if (cls.status === 'closed') return 'This class is closed, so no one can be added.';
   if (cls.day_closed) return 'This day is closed, so no one can be added.';
+  if (cls.booked >= cls.spots && cls.course_id) return 'This class is full, so no one can join the full course.';
   if (cls.booked >= cls.spots) return `This class is full.${hasStarted(cls.date, cls.start_time, now) ? '' : ' Cancel someone to free a spot, or add people to the waitlist.'}`;
   return '';
 }
+
+// What the classes left of a full course cost, in whole rupees. '' for a login that may not see prices.
+export const suggestedCoursePrice = ({ price, left, total }) => (price == null ? '' : String(Math.min(price, Math.round((price * left) / total))));
 
 // Today's classes that have ended and are not closed yet.
 export const needAttendance = (list, now = nepalNow()) => list.filter((c) => c.date === now.today && c.status === 'open' && hasStarted(c.date, c.end_time, now));

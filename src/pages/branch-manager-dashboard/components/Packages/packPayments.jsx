@@ -51,7 +51,7 @@ export const TakePackPayment = ({ pkg, onClose, onSaved }) => {
       primary={{ label: saving ? 'Saving…' : splitPrimaryLabel(rows, qrs, paid, `Take ${npr(paid)}`), onClick: submit, disabled: !!reason, loading: saving }}>
       <FormBody>
         <InlineError message={error} />
-        <InfoRows rows={[['Customer', pkg.guestName], ['Pack', pkg.packageTypeName], ['Price', npr(pkg.finalAmount)], ['Paid so far', npr(pkg.paidAmount)], ['Left to pay', npr(pkg.dueAmount), 'total']]} />
+        <InfoRows rows={[['Customer', pkg.guestName], [pkg.courseId ? 'Full course' : 'Pack', pkg.packageTypeName], ['Price', npr(pkg.finalAmount)], ['Paid so far', npr(pkg.paidAmount)], ['Left to pay', npr(pkg.dueAmount), 'total']]} />
         <Field label="Paid amount" id="pack-paid" required>
           <MoneyInput id="pack-paid" value={amount} onChange={edit(setAmount)} />
         </Field>

@@ -2,7 +2,10 @@ import React, { useEffect, useState } from 'react';
 import { Field, TextInput, MoneyInput, NumberInput, SelectField, InlineError, formatShortDate } from 'components/ui/PanelFormKit';
 import { fetchActiveCategories, fetchRooms, fetchTherapists } from '../../../../services/api';
 import { useUse24h } from '../../../../hooks/useUse24h';
-import { reasonInClock } from './classes';
+import { formatClockTime } from '../../../../utils/clockTime';
+import { npr } from '../Area/listKit';
+import { addDays } from '../../../../utils/nepalTime';
+import { CLASS_DAYS, WEEKDAYS, hm, reasonInClock, weekdayOf } from './classes';
 
 // Shared by Add class, Edit class and the class type panel.
 export const EMPTY_TYPE = { name: '', category: '', minutes: '60', price: '', description: '' };
@@ -71,6 +74,41 @@ export function useStaffAndStudios(branchId) {
   }, [branchId]);
   return data;
 }
+
+// Pick one of the 14 days from `from`; a day without one of `classes` cannot be picked. null = still loading.
+export const ClassDays = ({ from, classes, value, onPick }) => (
+  <div className="grid grid-cols-7 gap-1" role="group" aria-label="Day">
+    {Array.from({ length: CLASS_DAYS }, (_, i) => addDays(from, i)).map((d) => {
+      const on = d === value;
+      return (
+        <button key={d} type="button" aria-pressed={on} aria-label={formatShortDate(d)} disabled={!classes?.some((c) => c.date === d)} onClick={() => onPick(d)}
+          className={`h-12 rounded-spa border text-[13px] font-body font-body-medium leading-tight disabled:opacity-40 disabled:cursor-not-allowed ${on ? 'bg-primary text-white border-primary' : 'bg-surface text-text-secondary border-border'}`}>
+          <span className="block text-[11px]">{WEEKDAYS[weekdayOf(d)].slice(0, 3)}</span>{Number(d.slice(8))}
+        </button>
+      );
+    })}
+  </div>
+);
+
+// Pick one class of a day.
+export const ClassChoices = ({ classes, value, onPick }) => {
+  const [use24h] = useUse24h();
+  return (
+    <div className="space-y-1.5" role="group" aria-label="Class">
+      {classes.map((c) => (
+        <button key={c.id} type="button" aria-pressed={c.id === value} onClick={() => onPick(c.id)}
+          className={`w-full min-h-[52px] px-3 py-1.5 flex items-center gap-3 text-left rounded-spa border text-[13px] ${c.id === value ? 'border-primary bg-primary/5' : 'border-border hover:bg-background'}`}>
+          <span className="w-16 shrink-0 tabular-nums text-text-secondary">{formatClockTime(hm(c.start_time), use24h)}</span>
+          <span className="min-w-0 flex-1">
+            <span className="block font-body-medium text-text-primary truncate">{c.name}</span>
+            <span className="block text-[12.5px] text-text-tertiary truncate">{[c.therapist_name, c.room_name, c.course_id ? 'Full course' : c.price != null && npr(c.price)].filter(Boolean).join(' · ')}</span>
+          </span>
+          <span className={`whitespace-nowrap ${c.booked >= c.spots ? 'text-warning' : 'text-text-secondary'}`}>{c.booked >= c.spots ? 'Full' : `${c.spots - c.booked} free`}</span>
+        </button>
+      ))}
+    </div>
+  );
+};
 
 export const ClashList = ({ clashes }) => {
   const [use24h] = useUse24h();

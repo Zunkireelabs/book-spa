@@ -206,7 +206,7 @@ const PackageListPanel = ({ packages, today, error, onRetry, onChanged, readOnly
       const selected = p.id === openId;
       const action = showActions ? rowAction(p, status) : null;
       const d = daysUntil(p.expiryDate, today);
-      const warn = !dim && d != null && d >= 0 && d <= ENDS_SOON_DAYS;
+      const warn = !dim && !p.courseId && d != null && d >= 0 && d <= ENDS_SOON_DAYS;
       const fade = dim ? 'opacity-[.55]' : '';
       const sessionsLabel = status === 'usedUp' ? `All ${p.sessionsTotal} used`
         : status === 'expired' ? `${p.sessionsRemaining} unused`

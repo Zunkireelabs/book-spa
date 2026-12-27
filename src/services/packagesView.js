@@ -31,12 +31,13 @@ export const isExpired = (p, today) => p.status === 'expired'
   || ((p.status === 'unused' || p.status === 'partially_used') && p.expiryDate != null && daysUntil(p.expiryDate, today) < 0);
 /** Still usable: not started or part-used, and not expired. */
 export const isLive = (p, today) => (p.status === 'unused' || p.status === 'partially_used') && !isExpired(p, today);
+// A place in a full course is booked to its end, so there is nothing to remind about or renew.
 export const isEndsSoon = (p, today) => {
-  if (!isLive(p, today) || p.expiryDate == null) return false;
+  if (p.courseId || !isLive(p, today) || p.expiryDate == null) return false;
   const d = daysUntil(p.expiryDate, today);
   return d >= 0 && d <= ENDS_SOON_DAYS;
 };
-export const isLastSession = (p, today) => isLive(p, today) && remainingOf(p) === 1 && Number(p.sessionsTotal) > 1;
+export const isLastSession = (p, today) => !p.courseId && isLive(p, today) && remainingOf(p) === 1 && Number(p.sessionsTotal) > 1;
 
 // One display status per row, in priority order.
 export const DISPLAY_STATUS = {

@@ -50,6 +50,7 @@ describe('package states', () => {
   it('last session needs more than one session in total', () => {
     expect(isLastSession(byId.gaurav, TODAY)).toBe(true);
     expect(isLastSession(pkg({ id: 'single', status: 'unused', sessionsTotal: 1, sessionsRemaining: 1 }), TODAY)).toBe(false);
+    expect(isLastSession({ ...byId.gaurav, courseId: 'k1' }, TODAY)).toBe(false); // a full course is not renewed
   });
   it('display status follows the priority order', () => {
     expect(MOCK.map((p) => displayStatus(p, TODAY))).toEqual(['endsSoon', 'lastSession', 'active', 'endsSoon', 'notStarted', 'active', 'active', 'usedUp', 'expired']);

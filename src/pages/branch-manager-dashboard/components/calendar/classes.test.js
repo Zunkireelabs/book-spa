@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { attendance, canDragClass, classAddOptions, classDrop, classState, needAttendance, personState, reasonInClock, stillToPay, weeklyDates, whyNoAdd } from './classes';
+import { attendance, canDragClass, classAddOptions, classDrop, classState, needAttendance, personState, reasonInClock, stillToPay, suggestedCoursePrice, weeklyDates, whyNoAdd } from './classes';
 import { groupPeople } from './classPeople';
 
 const now = { today: '2026-12-27', hm: '12:00' };
@@ -73,6 +73,11 @@ describe('people of a class', () => {
     expect(whyNoAdd(cls({ date: '2026-12-27' }), now)).toBe('');
     expect(whyNoAdd(cls({ booked: 12 }), now)).toMatch(/full.*waitlist/);
     expect(whyNoAdd(cls({ booked: 12, date: '2026-12-27' }), now)).toBe('This class is full.');
+  });
+  it('suggests a course price for the classes left, in whole rupees', () => {
+    expect(suggestedCoursePrice({ price: 10000, left: 5, total: 12 })).toBe('4167');
+    expect(suggestedCoursePrice({ price: 10000, left: 12, total: 12 })).toBe('10000');
+    expect(suggestedCoursePrice({ price: null, left: 5, total: 12 })).toBe('');
   });
   it('asks for attendance only for today\'s ended, open classes', () => {
     const today = { date: '2026-12-27' };

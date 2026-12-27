@@ -17,7 +17,7 @@ vi.mock('lib/supabase', () => ({
     rpc: async (name, args) => { rpcs.push([name, args]); return { data: null, error: null }; } },
   supabaseCustomer: {}, supabasePlatform: {},
 }));
-const { getActivePackagesForCustomer, fetchPackageTypes, fetchPackPayments, fetchPackDue, bookClassSpot } = await import('./api');
+const { getActivePackagesForCustomer, fetchPackageTypes, fetchPackPayments, fetchPackDue, bookClassSpot, joinCourse } = await import('./api');
 beforeEach(() => { rows = {}; rpcs.length = 0; });
 
 describe('class packs', () => {
@@ -30,6 +30,14 @@ describe('class packs', () => {
     rows.services = [{ id: 's2', name: 'Yoga' }, { id: 's3', name: 'Spin' }];
     rows.package_types = [{ id: 'a', is_active: true, service_ids: ['s2', 's3'], service: null }, { id: 'b', is_active: true, service_ids: null, service: { id: 's1', name: 'Massage' } }];
     expect((await fetchPackageTypes()).data.map((t) => t.service.name)).toEqual(['Spin, Yoga', 'Massage']);
+  });
+  it('a full course is in no list of packs, also when inactive ones are shown', async () => {
+    rows.package_types = [{ id: 'a', is_active: true, service_ids: null }, { id: 'k', is_active: true, is_course: true, service_ids: ['s2'] }, { id: 'k2', is_active: false, is_course: true, service_ids: ['s2'] }];
+    expect((await fetchPackageTypes({ includeInactive: true })).data.map((t) => t.id)).toEqual(['a']);
+  });
+  it('joining a course sends the class it was sold from and the payment', async () => {
+    await joinCourse({ courseId: 'k', sessionId: 'c', who: { customerId: 'c1' }, requestId: 'r', price: 5000, paid: 0, tenders: null, dueHolder: 'Hari' });
+    expect(rpcs[0]).toEqual(['course_enrol', { p_course: 'k', p_customer: 'c1', p_name: null, p_phone: null, p_email: null, p_gender: null, p_price: 5000, p_paid: 0, p_tenders: null, p_due_holder_name: 'Hari', p_request_id: 'r', p_session: 'c' }]);
   });
   it('payments come from the rows, or from the sale when there are none', async () => {
     const pkg = { id: 'pk', paidAmount: 3500, paymentMethod: 'Card', createdAt: '2026-12-01T00:00:00Z', issuedByName: 'Mina' };

@@ -2,11 +2,15 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
 import { render, cleanup, fireEvent, waitFor, screen, within } from '@testing-library/react';
+import { addDays, nepalNow } from '../../../../utils/nepalTime';
+import { formatShortDate } from 'components/ui/PanelFormKit';
 
 const api = vi.hoisted(() => ({
   fetchClass: vi.fn(), bookClassSpot: vi.fn(), cancelClassSpot: vi.fn(), closeClass: vi.fn(), addToClassWaitlist: vi.fn(), bookFromClassWaitlist: vi.fn(), removeFromClassWaitlist: vi.fn(),
   cancelClass: vi.fn(), stopClassWeekly: vi.fn(), fetchClassPayments: vi.fn(), getCustomerOutstandingBalance: vi.fn(), fetchClassSessions: vi.fn(),
   fetchClassPayOptions: vi.fn(), giveBackClass: vi.fn(), fetchPackDue: vi.fn(),
+  joinCourse: vi.fn(), leaveCourse: vi.fn(), saveCourse: vi.fn(), addCourseDate: vi.fn(), bookMakeupClass: vi.fn(), fetchAllBranches: vi.fn(), fetchPackage: vi.fn(),
+  collectPackPayment: vi.fn(), getPaymentMethodQrs: vi.fn(), fetchTherapists: vi.fn(), fetchRooms: vi.fn(),
 }));
 vi.mock('../../../../services/api', () => api);
 const me = vi.hoisted(() => ({ profile: null, org: null }));
@@ -47,7 +51,11 @@ const ok = (data) => ({ data, error: null });
 beforeEach(() => {
   Object.values(api).forEach((f) => f.mockReset());
   me.profile = { id: 'u1', role: 'manager' };
-  me.org = { classCancelHours: 12, classDropIns: true, requireCustomerPhone: true };
+  me.org = { classCancelHours: 12, classDropIns: true, requireCustomerPhone: true, paymentMethods: [{ name: 'Cash' }, { name: 'Esewa' }] };
+  api.getPaymentMethodQrs.mockResolvedValue(ok({}));
+  api.fetchTherapists.mockResolvedValue(ok([{ id: 't1', name: 'Sara' }]));
+  api.fetchRooms.mockResolvedValue(ok([{ id: 'r1', name: 'Studio A', capacity: 10 }]));
+  api.fetchAllBranches.mockResolvedValue(ok([{ id: 'br1', name: 'Main' }]));
   api.getCustomerOutstandingBalance.mockResolvedValue(ok({ totalDue: 0, bookings: [] }));
   api.fetchPackDue.mockResolvedValue(ok(0));
   options();
@@ -282,6 +290,207 @@ describe('paying with a pack', () => {
   });
 });
 
+describe('a full course', () => {
+  const course = (over = {}) => ({ id: 'k1', name: 'Mat Pilates', price: 6000, allow_makeups: false, total: 12, left: 5, ends_on: '2030-03-25', made_up_on: null, extend_on: null, ...over });
+  const inCourse = (over = {}, k = {}) => cls({ course_id: 'k1', schedule_id: 's1', weekday: 1, therapist_id: 't1', room_id: 'r1', course: course(k), people: [], booked: 0, ...over });
+  const place = (id, over = {}) => guest(id, { pack: 'Mat Pilates', package_id: `pk-${id}`, course_pack: true, course_due: 0, can_make_up: false, is_makeup: false, course_left: false, made_up_on: null, due: 0, ...over });
+  const type = (label, value) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+
+  it('sells the classes left for a suggested price, all paid; no drop-in, pack or waitlist', async () => {
+    const on = await open(inCourse());
+    expect(screen.getByText('NPR 6,000 for 12 classes')).toBeTruthy();
+    expect(screen.getByText('Books the 5 classes left of 12.')).toBeTruthy();
+    fireEvent.click(btn('Pick Nina'));
+    expect(screen.getByLabelText(/Course price/).value).toBe('2500');
+    expect(screen.queryByText('Pays with')).toBeNull();
+    api.joinCourse.mockResolvedValueOnce({ data: null, error: { code: '', message: 'No connection' } }).mockResolvedValue(ok({ package_id: 'pk', classes: 5 }));
+    fireEvent.click(btn('Add to course'));
+    await screen.findByText('No connection');
+    fireEvent.click(btn('Add to course'));
+    await waitFor(() => expect(on.notify).toHaveBeenCalledWith('Nina Rai added to the full course (5 classes)'));
+    const [a, b] = api.joinCourse.mock.calls.map((x) => x[0]);
+    expect(a).toMatchObject({ courseId: 'k1', sessionId: 'c1', who: { customerId: 'cu9' }, price: 2500, paid: 2500, dueHolder: null, tenders: [{ amount: 2500, payment_mode: 'Cash' }] });
+    expect(a.requestId).toBe(b.requestId); // a retry never sells twice
+    expect(api.bookClassSpot).not.toHaveBeenCalled();
+  });
+  it('part paid needs a responsible person; a changed price is a new sale; never above the full course', async () => {
+    await open(inCourse());
+    fireEvent.click(btn('Pick Nina'));
+    type(/Course price/, '6001');
+    expect(screen.getByText('The full course costs NPR 6,000')).toBeTruthy();
+    expect(btn('Add to course').disabled).toBe(true);
+    type(/Course price/, '3000');
+    expect(screen.getByLabelText(/Paid amount/).value).toBe('3000');
+    type(/Paid amount/, '1000');
+    expect(btn('Add to course').disabled).toBe(true);
+    type(/Responsible person/, 'Hari');
+    api.joinCourse.mockResolvedValue({ data: null, error: { code: '', message: 'No connection' } });
+    fireEvent.click(btn('Add to course'));
+    await screen.findByText('No connection');
+    type(/Course price/, '2000');
+    fireEvent.click(btn('Add to course'));
+    await waitFor(() => expect(api.joinCourse).toHaveBeenCalledTimes(2));
+    const [a, b] = api.joinCourse.mock.calls.map((x) => x[0]);
+    expect(a).toMatchObject({ price: 3000, paid: 1000, dueHolder: 'Hari' });
+    expect(b).toMatchObject({ price: 2000, paid: 1000 });
+    expect(a.requestId).not.toBe(b.requestId);
+  });
+  it('front desk staff cannot sell it, change it or take someone off', async () => {
+    me.profile = { id: 'u1', role: 'staff' };
+    await open(inCourse({ people: [place('a')], booked: 1 }), { canManage: false });
+    expect(screen.getByText(/A manager can add someone/)).toBeTruthy();
+    noBtn('Add to course'); noBtn(/off the course$/);
+    expect(screen.queryByText('Allow make-up classes')).toBeNull();
+    expect(btn('Cancel Guest a')).toBeTruthy();
+  });
+  it('a full date says so and offers no waitlist', async () => {
+    await open(inCourse({ booked: 3 }));
+    expect(screen.getByText('This class is full, so no one can join the full course.')).toBeTruthy();
+    noBtn('Add to waitlist');
+  });
+  it('money left shows with Take payment, taken like a pack', async () => {
+    const on = await open(inCourse({ people: [place('a', { course_due: 3500 })], booked: 1 }));
+    expect(screen.getByText(/NPR 3,500 to pay/)).toBeTruthy();
+    api.fetchPackage.mockResolvedValue(ok({ id: 'pk-a', courseId: 'k1', guestName: 'Guest a', packageTypeName: 'Mat Pilates', finalAmount: 6000, paidAmount: 2500, dueAmount: 3500, dueHolderName: 'Hari' }));
+    fireEvent.click(btn('Take payment from Guest a'));
+    api.collectPackPayment.mockResolvedValue(ok({ success: true }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Take NPR 3,500' }));
+    await waitFor(() => expect(api.collectPackPayment).toHaveBeenCalledWith(expect.objectContaining({ packageId: 'pk-a', tenders: [{ amount: 3500, payment_mode: 'Cash' }] })));
+    await waitFor(() => expect(on.notify).toHaveBeenCalledWith('NPR 3,500 taken from Guest a'));
+    expect(screen.getByText('Mat Pilates')).toBeTruthy();
+  });
+  it('leaving asks first and says that no money moves', async () => {
+    const on = await open(inCourse({ people: [place('a')], booked: 1 }));
+    fireEvent.click(btn('Take Guest a off the course'));
+    expect(screen.getByText(/Any refund follows your studio's own policy/)).toBeTruthy();
+    api.leaveCourse.mockResolvedValue(ok({ success: true, changed: true, freed: 4 }));
+    fireEvent.click(btn('Take off course'));
+    await waitFor(() => expect(api.leaveCourse).toHaveBeenCalledWith('pk-a'));
+    await waitFor(() => expect(on.notify).toHaveBeenCalledWith('Guest a is off the course. 4 spots are free.'));
+  });
+  it('cancelling one date never gives the class back', async () => {
+    const on = await open(inCourse({ people: [place('a')], booked: 1 }));
+    fireEvent.click(btn('Cancel Guest a'));
+    expect(screen.getByText(/still counts as used/)).toBeTruthy();
+    api.cancelClassSpot.mockResolvedValue(ok({ success: true, course: true, pack_returned: false, pack_used: true, waiting: 0 }));
+    fireEvent.click(btn('Cancel spot'));
+    await waitFor(() => expect(on.notify).toHaveBeenCalledWith('Guest a cancelled. The class still counts as used.'));
+  });
+  it('a no-show books a make-up class when the course allows it; no Give back', async () => {
+    const on = await open(inCourse({ ...PAST, status: 'closed', people: [place('a', { status: 'No Show', can_make_up: true }), place('b', { status: 'No Show', made_up_on: '2030-01-09', pack: null, package_id: null, course_pack: false }), place('c', { status: 'Completed' })] }, { allow_makeups: true }));
+    noBtn(/^Give the class back/);
+    expect(screen.getAllByRole('button', { name: /^Make-up class for/ })).toHaveLength(1);
+    expect(screen.getByText(/Make-up class on/)).toBeTruthy();
+    const { today } = nepalNow(); const at = (n) => addDays(today, n);
+    const other = (id, name, n, booked) => ({ id, name, status: 'open', start_time: '09:00:00', date: at(n), spots: 3, booked });
+    api.fetchClassSessions.mockResolvedValue(ok([other('f0', 'Spin', 1, 3), other('x', 'Yoga', 2, 1), other('f', 'Spin', 2, 3), other('z', 'Barre', 5, 0)]));
+    fireEvent.click(btn('Make-up class for Guest a'));
+    const dayBtn = (n) => within(screen.getByRole('group', { name: 'Day' })).getByRole('button', { name: formatShortDate(at(n)) });
+    await waitFor(() => expect(dayBtn(2).getAttribute('aria-pressed')).toBe('true')); // the first day with a free spot
+    expect(within(screen.getByRole('group', { name: 'Day' })).getAllByRole('button').filter((b) => !b.disabled)).toHaveLength(2);
+    expect(dayBtn(1).disabled).toBe(true); // only a full class
+    fireEvent.click(dayBtn(5));
+    expect(btn(/Barre/)).toBeTruthy(); noBtn(/Yoga/);
+    fireEvent.click(dayBtn(2));
+    fireEvent.click(await screen.findByRole('button', { name: /Yoga/ }));
+    noBtn(/Spin/); // full
+    api.bookMakeupClass.mockResolvedValue(ok({ booking_id: 'n' }));
+    fireEvent.click(btn('Book the make-up class for Guest a'));
+    await waitFor(() => expect(api.bookMakeupClass).toHaveBeenCalledWith({ bookingId: 'a', sessionId: 'x' }));
+    await waitFor(() => expect(on.notify).toHaveBeenCalledWith(expect.stringMatching(/^Guest a makes this class up in Yoga/)));
+  });
+  it('make-up days page two weeks at a time, never before today; a late answer of another page is ignored', async () => {
+    const { today } = nepalNow(); const at = (n) => addDays(today, n);
+    const other = (id, name, n) => ({ id, name, status: 'open', start_time: '09:00:00', date: at(n), spots: 3, booked: 0 });
+    const answers = {};
+    api.fetchClassSessions.mockImplementation((_, from) => new Promise((resolve) => { answers[from] = (list) => resolve(ok(list)); }));
+    await open(inCourse({ ...PAST, status: 'closed', people: [place('a', { status: 'No Show', can_make_up: true })] }, { allow_makeups: true }));
+    fireEvent.click(btn('Make-up class for Guest a'));
+    expect(api.fetchClassSessions).toHaveBeenLastCalledWith('br1', today, at(13));
+    expect(btn('Previous 2 weeks').disabled).toBe(true);
+    fireEvent.click(btn('Next 2 weeks'));
+    expect(api.fetchClassSessions).toHaveBeenLastCalledWith('br1', at(14), at(27));
+    answers[today]([other('late', 'Yoga', 1)]);
+    await Promise.resolve();
+    expect(screen.getByText('Loading classes…')).toBeTruthy();
+    answers[at(14)]([]);
+    expect(await screen.findByText('No class with a free spot in these two weeks.')).toBeTruthy();
+    noBtn(/Yoga/);
+    fireEvent.click(btn('Next 2 weeks'));
+    answers[at(28)]([other('x', 'Barre', 30)]);
+    fireEvent.click(await screen.findByRole('button', { name: /Barre/ }));
+    expect(btn(formatShortDate(at(30))).getAttribute('aria-pressed')).toBe('true');
+    api.bookMakeupClass.mockResolvedValue(ok({ booking_id: 'n' }));
+    fireEvent.click(btn('Book the make-up class for Guest a'));
+    await waitFor(() => expect(api.bookMakeupClass).toHaveBeenCalledWith({ bookingId: 'a', sessionId: 'x' }));
+  });
+  it('back to the first two weeks', async () => {
+    api.fetchClassSessions.mockResolvedValue(ok([]));
+    await open(inCourse({ ...PAST, status: 'closed', people: [place('a', { status: 'No Show', can_make_up: true })] }, { allow_makeups: true }));
+    fireEvent.click(btn('Make-up class for Guest a'));
+    fireEvent.click(btn('Next 2 weeks'));
+    fireEvent.click(btn('Previous 2 weeks'));
+    const { today } = nepalNow();
+    expect(api.fetchClassSessions).toHaveBeenLastCalledWith('br1', today, addDays(today, 13));
+    expect(btn('Previous 2 weeks').disabled).toBe(true);
+    await screen.findByText('No class with a free spot in these two weeks.');
+  });
+  it('Leave course stays on a missed class that was made up, until they left', async () => {
+    const made = { status: 'No Show', made_up_on: '2030-01-09', pack: null, course_pack: false };
+    await open(inCourse({ people: [place('a', made), place('b', { ...made, course_left: true })] }));
+    noBtn('Take Guest b off the course'); noBtn(/^Payments/);
+    api.leaveCourse.mockResolvedValue(ok({ success: true, changed: true, freed: 1 }));
+    fireEvent.click(btn('Take Guest a off the course'));
+    fireEvent.click(btn('Take off course'));
+    await waitFor(() => expect(api.leaveCourse).toHaveBeenCalledWith('pk-a'));
+  });
+  it('cancelling or stopping promises no refund for a course; an ordinary class keeps its text', async () => {
+    const act = (item) => { fireEvent.click(btn('Class actions')); fireEvent.click(screen.getByText(item)); };
+    await open(inCourse({ people: [place('a')], booked: 1 }));
+    act('Cancel this date');
+    expect(screen.getByText(/1 person is booked\. Their spots are cancelled\. No money is refunded\. You can make this class up: extend the course or add a replacement date\./)).toBeTruthy();
+    cleanup();
+    await open(inCourse({ people: [place('a')], booked: 1 }));
+    for (const item of ['Stop every Monday', 'End on all days']) {
+      act(item);
+      api.stopClassWeekly.mockResolvedValue(ok({ success: false, dates: ['2030-01-14'], people: 1 }));
+      fireEvent.click(dialogBtn(item === 'End on all days' ? 'End class' : 'Stop'));
+      expect(await screen.findByText(/1 person booked or waiting on .*No money is refunded/)).toBeTruthy();
+      expect(screen.queryByText(/is refunded, and classes go back/)).toBeNull();
+      fireEvent.click(dialogBtn('Back'));
+    }
+    cleanup();
+    await open(cls());
+    act('Cancel this date');
+    expect(screen.getByText(/anything they paid is refunded, and classes go back to their packs\./)).toBeTruthy();
+  });
+  it('make-ups can be switched on later', async () => {
+    await open(inCourse());
+    api.saveCourse.mockResolvedValue(ok(null));
+    fireEvent.click(screen.getByRole('switch', { name: 'Allow make-up classes' }));
+    await waitFor(() => expect(api.saveCourse).toHaveBeenCalledWith({ courseId: 'k1', allowMakeups: true }));
+  });
+  it('a cancelled date extends the course, or shows what is in the way', async () => {
+    const on = await open(inCourse({ status: 'cancelled' }, { extend_on: '2030-04-01' }));
+    expect(screen.getByText(/one class longer, to .*1 Apr/)).toBeTruthy();
+    api.addCourseDate.mockResolvedValueOnce(ok({ success: false, clashes: [{ date: '2030-04-01', reason: 'Sara is busy' }] })).mockResolvedValue(ok({ success: true, date: '2030-04-01', people: [{ name: 'Guest a' }] }));
+    fireEvent.click(btn('Add class'));
+    await screen.findByText('Sara is busy');
+    fireEvent.click(btn('Add class'));
+    await waitFor(() => expect(on.onDone).toHaveBeenCalledWith(expect.stringMatching(/^Mat Pilates is made up on/), [{ name: 'Guest a' }]));
+    expect(api.addCourseDate.mock.calls[0][0]).toEqual({ sessionId: 'c1' });
+  });
+  it('a replacement date needs a date; one already made up offers nothing', async () => {
+    await open(inCourse({ status: 'cancelled' }, { extend_on: '2030-04-01' }));
+    fireEvent.click(btn('Replacement date'));
+    expect(btn('Add class').disabled).toBe(true);
+    cleanup();
+    await open(inCourse({ status: 'cancelled' }, { made_up_on: '2030-04-01' }));
+    expect(screen.getByText(/^Made up on/)).toBeTruthy();
+    noBtn('Add class');
+  });
+});
+
 describe('waitlist', () => {
   const w = { id: 'w1', customer_id: 'cu1', name: 'Wendy', phone: '+9779841000002', email: null };
   it('a full class takes people on the waitlist, not into the class', async () => {
@@ -354,6 +563,15 @@ describe('Add menu, Booking', () => {
     fireEvent.click(btn(/^Sell for\s+to/));
     expect(onSaved).toHaveBeenCalledWith('Pack sold');
     expect(setPanel).toHaveBeenCalledWith(null);
+  });
+  it('a class of a full course is not booked here', async () => {
+    api.fetchClassSessions.mockResolvedValue(ok(list({ course_id: 'k1', booked: 3 })));
+    render(<BookClassPanel branchId="br1" onClose={() => {}} onSaved={() => {}} onPrivateSession={() => {}} />);
+    fireEvent.click(await screen.findByRole('button', { name: /Mat Pilates/ }));
+    fireEvent.click(btn('Pick Nina'));
+    expect(screen.getByText(/part of a full course/)).toBeTruthy();
+    expect(btn('Add booking').disabled).toBe(true);
+    expect(api.fetchClassPayOptions).not.toHaveBeenCalled();
   });
   it('a full class offers the waitlist instead', async () => {
     const onSaved = await book({ booked: 3 });

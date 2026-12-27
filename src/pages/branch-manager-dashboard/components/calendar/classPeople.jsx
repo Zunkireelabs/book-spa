@@ -104,6 +104,17 @@ export const ClassPersonField = ({ person, branchId, id, title = 'Customer', all
   );
 };
 
+// The save button under a person being added, with what is still missing.
+export const AddButton = ({ label, person, problem = '', busy, onClick }) => (
+  <>
+    {person.touched && (person.problem || problem) && <p className="text-xs text-text-secondary">{person.problem || problem}</p>}
+    <button type="button" disabled={!person.touched || !!person.problem || !!problem || busy} onClick={onClick}
+      className="w-full h-10 max-md:h-11 px-4 rounded-spa bg-primary text-white text-[13px] font-body font-body-medium hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed">
+      {label}
+    </button>
+  </>
+);
+
 // The business checkout for one spot (`person` = a row of get_class). The customer's older unpaid visits are offered, not ticked.
 // No lineEdit: that pencil could put a team member on a class spot.
 export const ClassCheckout = ({ cls, person, onNotice, onChanged, onClose }) => {

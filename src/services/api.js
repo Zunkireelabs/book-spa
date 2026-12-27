@@ -17498,7 +17498,7 @@ export async function fetchVouchersForCustomer(customerId) {
 // ============================================================
 
 // Active types only by default (the Sell package dropdown); the Package types tab passes includeInactive to list hidden ones too.
-const PACKAGE_TYPE_SELECT = 'id, name, service_id, service_ids, default_sessions, standard_price, validity_days, is_active, display_order, service:services ( id, name, duration_minutes, price_npr )';
+const PACKAGE_TYPE_SELECT = 'id, name, service_id, service_ids, default_sessions, standard_price, validity_days, is_active, is_course, display_order, service:services ( id, name, duration_minutes, price_npr )';
 
 // A class pack (service_ids, migration-548) has no single service to embed: put the names of its classes where the service name goes.
 // A failed read only leaves the names out.
@@ -17518,10 +17518,11 @@ export async function fetchPackageTypes({ includeInactive = false } = {}) {
       .order('display_order', { ascending: true })
       .order('name', { ascending: true });
     if (!includeInactive) query = query.eq('is_active', true);
-    const { data, error } = await query;
+    const { data: all, error } = await query;
     if (error) throw error;
-    const classNames = await classNamesOf(data || []);
-    return { data: (data || []).map((t) => (t.service_ids ? { ...t, service: { id: null, name: classNames(t) || 'Classes' } } : t)), error: null };
+    const data = (all || []).filter((t) => !t.is_course); // a full course is sold from its class, never as a pack
+    const classNames = await classNamesOf(data);
+    return { data: data.map((t) => (t.service_ids ? { ...t, service: { id: null, name: classNames(t) || 'Classes' } } : t)), error: null };
   } catch (error) {
     console.error('[API] fetchPackageTypes error:', error.message);
     return { data: null, error };
@@ -17719,7 +17720,7 @@ export async function fetchPackages(customerId) {
       .from('packages')
       .select(`
         id, package_code, issued_date, expiry_date, guest_name, guest_info,
-        paid_amount, sessions_total, remarks, created_at, service_ids,
+        paid_amount, sessions_total, remarks, created_at, service_ids, course_id,
         base_amount, discount_type, discount_value, discount_amount, final_amount, due_holder_name, payment_method,
         branch:branches ( id, name ),
         package_type:package_types ( id, name ),
@@ -17763,6 +17764,7 @@ export async function fetchPackages(customerId) {
         serviceId: p.service?.id || null,
         serviceName: p.service?.name || classNames(p) || '—',
         serviceIds: p.service_ids || null,
+        courseId: p.course_id || null,
         serviceDurationMinutes: p.service?.duration_minutes || null,
         paidAmount: Number(p.paid_amount || 0),
         sessionsTotal: p.sessions_total,
@@ -17812,7 +17814,7 @@ export async function fetchPackage(packageId) {
         .from('packages')
         .select(`
           id, package_code, issued_date, expiry_date, guest_name, guest_info,
-          paid_amount, sessions_total, remarks, created_at, service_ids,
+          paid_amount, sessions_total, remarks, created_at, service_ids, course_id,
           base_amount, discount_type, discount_value, discount_amount, final_amount, due_holder_name, payment_method,
           branch:branches ( id, name, address, phone ),
           package_type:package_types ( id, name ),
@@ -17856,6 +17858,7 @@ export async function fetchPackage(packageId) {
         serviceId: p.service?.id || null,
         serviceName: p.service?.name || classNames(p) || '—',
         serviceIds: p.service_ids || null,
+        courseId: p.course_id || null,
         serviceDurationMinutes: p.service?.duration_minutes || null,
         paidAmount: Number(p.paid_amount || 0),
         sessionsTotal: p.sessions_total,
@@ -21857,10 +21860,11 @@ export const fetchClassSessions = (branchId, from, to) =>
 export const saveClassType = ({ id = null, name, minutes, price, category, description }) =>
   classRpc('class_type_save', { p_id: id, p_name: name, p_minutes: minutes, p_price: price, p_category: category, p_description: description || null });
 
-export const createClass = ({ branchId, serviceId, weekdays = null, startsOn = null, date = null, start, therapistId, roomId, spots, endsOn = null, skipClashes = false }) =>
+export const createClass = ({ branchId, serviceId, weekdays = null, startsOn = null, date = null, start, therapistId, roomId, spots, endsOn = null, skipClashes = false, coursePrice = null, allowMakeups = false }) =>
   classRpc('class_create', {
     p_branch: branchId, p_service: serviceId, p_weekdays: weekdays, p_starts_on: startsOn, p_date: date, p_start: start,
     p_therapist: therapistId, p_room: roomId, p_spots: spots, p_ends_on: endsOn, p_skip_clashes: skipClashes,
+    p_course_price: coursePrice, p_allow_makeups: allowMakeups,
   });
 
 export const changeClass = ({ sessionId, date, start, therapistId, roomId, spots }) =>
@@ -21913,6 +21917,21 @@ export const saveClassPackType = ({ id = null, name, serviceIds, sessions, price
 // Takes (part of) what is left on a class pack, or on any pack of a fitness studio. The same requestId never takes the money twice.
 export const collectPackPayment = ({ packageId, tenders, dueHolder = null, requestId }) =>
   classRpc('class_pack_collect', { p_package: packageId, p_tenders: tenders, p_request_id: requestId, p_due_holder: dueHolder }, "Couldn't save the payment. Please try again.");
+
+// ── Full courses (migration-549) ──
+// One payment books every class left; `sessionId` is the class staff add them from. The same requestId never sells twice. → { package_id, classes }
+export const joinCourse = ({ courseId, sessionId, who, requestId, price, paid, tenders, dueHolder = null }) => {
+  const { p_session: session, ...person } = personArgs(sessionId, who, requestId);
+  return classRpc('course_enrol', { p_course: courseId, ...person, p_price: price, p_paid: paid, p_tenders: tenders, p_due_holder_name: dueHolder, p_session: session },
+    "Couldn't add them to the course. Please try again.");
+};
+// Frees their later classes. No money moves.
+export const leaveCourse = (packageId) => classRpc('course_leave', { p_package: packageId }, "Couldn't take them off the course. Please try again.");
+// Makes up a cancelled date. Without `date` the course runs one class longer. → { success, date, people } or { success: false, clashes }
+export const addCourseDate = ({ sessionId, date = null, start = null, therapistId = null, roomId = null }) =>
+  classRpc('course_add_date', { p_cancelled_session: sessionId, p_date: date, p_start: start, p_therapist: therapistId, p_room: roomId });
+export const bookMakeupClass = ({ bookingId, sessionId }) => classRpc('course_makeup', { p_booking: bookingId, p_session: sessionId }, "Couldn't book the make-up class. Please try again.");
+export const saveCourse = ({ courseId, allowMakeups }) => classRpc('course_save', { p_course: courseId, p_allow_makeups: allowMakeups });
 
 // Every payment of a pack, oldest first: [{ id, mode, amount, at, by }]. A pack nobody collected on has no rows, so the sale itself is the payment.
 export async function fetchPackPayments(pkg) {
