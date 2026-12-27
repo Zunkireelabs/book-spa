@@ -35,6 +35,10 @@ describe('month view', () => {
     expect(onClassClick).toHaveBeenCalledWith(expect.objectContaining({ id: 'c1' }));
     expect(onDayClick).not.toHaveBeenCalled();
   });
+  it('a business without classes keeps day cells that never scroll', () => {
+    const { container } = render(<MonthGridView currentDate={DAY} bookings={[booking]} />);
+    expect(container.querySelector('.overflow-y-auto')).toBe(null);
+  });
 });
 
 describe('grid columns and lanes', () => {

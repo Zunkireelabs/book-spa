@@ -89,6 +89,9 @@ ALTER TABLE public.class_schedules ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.class_sessions ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.class_schedules, public.class_sessions FROM anon;
 GRANT SELECT ON public.class_schedules, public.class_sessions TO authenticated;
+-- the repo rule for every public table (migration 505): a view-only login cannot write, not even through a function
+CREATE OR REPLACE TRIGGER "_00_view_only" BEFORE INSERT OR UPDATE OR DELETE ON public.class_schedules FOR EACH ROW EXECUTE FUNCTION public.refuse_view_only();
+CREATE OR REPLACE TRIGGER "_00_view_only" BEFORE INSERT OR UPDATE OR DELETE ON public.class_sessions FOR EACH ROW EXECUTE FUNCTION public.refuse_view_only();
 
 -- Same branch rule as the bookings SELECT policies; an own-only login sees only what it teaches. No write policies.
 DROP POLICY IF EXISTS "Staff read branch class schedules" ON public.class_schedules;

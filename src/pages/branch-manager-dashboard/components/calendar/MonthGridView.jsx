@@ -125,7 +125,7 @@ const MonthGridView = ({ currentDate, bookings = [], branchHours, hideSensitive,
                   }`}>
                     {Number(dateStr.slice(8, 10))}
                   </span>
-                  <div className="mt-1 space-y-0.5 overflow-y-auto flex-1">
+                  <div className={`mt-1 space-y-0.5 flex-1 ${classes.length ? 'overflow-y-auto' : 'overflow-hidden'}`}>
                     {/* Classes are all listed; the cap stays for private bookings. */}
                     {shown.map((b, i) => (b.cls ? (
                       <div

@@ -1,4 +1,5 @@
 -- Fitness studio, PR 1 (migration 546): classes on the calendar, double booking refused in both directions.
+-- A write and the check of what it wrote are separate statements: one statement cannot see rows a function in it just wrote.
 -- Scratch / CI database only. Everything runs in ONE transaction and ROLLS BACK. Prints "fitness-1: all passed".
 \set ON_ERROR_STOP on
 BEGIN;
@@ -90,8 +91,8 @@ UPDATE services SET category = 'ZZ Pilates 2' WHERE org_id = '54600000-0000-0000
 -- ── create and clash (Asha, Studio A, Mondays 07:00) ──
 SELECT pg_temp.ok('create: 8 weeks', (pg_temp.weekly((SELECT id FROM t WHERE k = 'yoga'), '{1}', pg_temp.nth(1), '07:00', 1, 1)->>'created')::int = 8);
 SELECT pg_temp.ok('clash: same instructor writes nothing',
-  (pg_temp.weekly((SELECT id FROM t WHERE k = 'mat'), '{1}', pg_temp.nth(1), '07:30', 1, 2)->>'success') = 'false'
-  AND (SELECT count(*) FROM class_sessions WHERE service_id = (SELECT id FROM t WHERE k = 'mat')) = 0);
+  (pg_temp.weekly((SELECT id FROM t WHERE k = 'mat'), '{1}', pg_temp.nth(1), '07:30', 1, 2)->>'success') = 'false');
+SELECT pg_temp.ok('and no class was stored', (SELECT count(*) FROM class_sessions WHERE service_id = (SELECT id FROM t WHERE k = 'mat')) = 0);
 SELECT pg_temp.ok('clash: same room', (pg_temp.weekly((SELECT id FROM t WHERE k = 'mat'), '{1}', pg_temp.nth(1), '06:30', 2, 1)->>'success') = 'false');
 SELECT pg_temp.ok('back to back is fine', (pg_temp.one((SELECT id FROM t WHERE k = 'mat'), pg_temp.nth(1), '08:00', 1, 1)->>'success') = 'true');
 SELECT pg_temp.refused('spots over capacity', 'SPOTS_OVER_CAPACITY', format($$SELECT pg_temp.weekly(%L, '{2}', %L, '07:00', 1, 3, NULL, false, 9)$$, (SELECT id FROM t WHERE k = 'yoga'), pg_temp.nth(2)));
@@ -173,8 +174,8 @@ SELECT pg_temp.ok('and leaves the class alone', pg_temp.sid((SELECT id FROM t WH
 SELECT pg_temp.ok('weekly: Fridays 14:00', (pg_temp.weekly((SELECT id FROM t WHERE k = 'mat'), '{5}', pg_temp.nth(5), '14:00', 3, 3)->>'success') = 'true');
 INSERT INTO manual_blocks (org_id, branch_id, therapist_id, block_date, start_time, duration_minutes) VALUES
   ('54600000-0000-0000-0000-00000000000a', '54600000-0000-0000-0000-0000000000a1', '54600000-0000-0000-0000-000000000003', pg_temp.nth(5, 2), '16:00', 60);
-SELECT pg_temp.ok('weekly change refuses a block', (public.class_change_weekly(pg_temp.sid((SELECT id FROM t WHERE k = 'mat'), pg_temp.nth(5), '14:00'), false, NULL, '16:00', NULL, NULL, NULL)->>'success') = 'false'
-  AND (SELECT count(*) FROM class_sessions WHERE service_id = (SELECT id FROM t WHERE k = 'mat') AND start_time = '14:00' AND status = 'open') = 8);
+SELECT pg_temp.ok('weekly change refuses a block', (public.class_change_weekly(pg_temp.sid((SELECT id FROM t WHERE k = 'mat'), pg_temp.nth(5), '14:00'), false, NULL, '16:00', NULL, NULL, NULL)->>'success') = 'false');
+SELECT pg_temp.ok('and the weekly change wrote nothing', (SELECT count(*) FROM class_sessions WHERE service_id = (SELECT id FROM t WHERE k = 'mat') AND start_time = '14:00' AND status = 'open') = 8);
 DELETE FROM class_sessions WHERE id = pg_temp.sid((SELECT id FROM t WHERE k = 'mat'), pg_temp.nth(5, 3), '14:00');
 INSERT INTO manual_blocks (org_id, branch_id, therapist_id, block_date, start_time, duration_minutes) VALUES
   ('54600000-0000-0000-0000-00000000000a', '54600000-0000-0000-0000-0000000000a1', '54600000-0000-0000-0000-000000000003', pg_temp.nth(5, 3), '14:00', 60);
@@ -184,8 +185,9 @@ SELECT pg_temp.ok('job: twice adds nothing', public.class_extend_all() = 0);
 
 -- ── skipping clashes, run length, first day ──
 SELECT pg_temp.ok('skip clashes keeps the good dates',
-  (pg_temp.weekly((SELECT id FROM t WHERE k = 'mat'), '{2}', pg_temp.nth(2), '10:30', 3, 3, pg_temp.nth(2, 4), true)->>'created')::int = 2
-  AND EXISTS (SELECT 1 FROM class_sessions WHERE date = pg_temp.nth(2) AND start_time = '10:30' AND status = 'cancelled'));
+  (pg_temp.weekly((SELECT id FROM t WHERE k = 'mat'), '{2}', pg_temp.nth(2), '10:30', 3, 3, pg_temp.nth(2, 4), true)->>'created')::int = 2);
+SELECT pg_temp.ok('and stores the clashing one as cancelled',
+  EXISTS (SELECT 1 FROM class_sessions WHERE date = pg_temp.nth(2) AND start_time = '10:30' AND status = 'cancelled'));
 SELECT pg_temp.ok('12 classes over two weekdays',
   (pg_temp.weekly((SELECT id FROM t WHERE k = 'yoga'), '{3,4}', pg_temp.nth(3), '18:00', 2, 2, pg_temp.nth(3) + 36)->>'created')::int = 12);
 SELECT pg_temp.ok('the job stops at the last day', public.class_extend_all() = 0
@@ -240,8 +242,8 @@ SELECT pg_temp.ok('stopped from that date', NOT EXISTS (SELECT 1 FROM class_sess
 -- ── two weekdays: stop one, the other goes on; all days keep their own instructor ──
 SELECT pg_temp.ok('Sat+Sun', (pg_temp.weekly((SELECT id FROM t WHERE k = 'yoga'), '{6,0}', pg_temp.nth(6), '15:00', 1, 1)->>'success') = 'true');
 SELECT public.class_change_weekly(pg_temp.sid((SELECT id FROM t WHERE k = 'yoga'), pg_temp.nth(6), '15:00'), false, NULL, NULL, '54600000-0000-0000-0000-000000000002', NULL, NULL);
-SELECT pg_temp.ok('all days, time only', (public.class_change_weekly(pg_temp.sid((SELECT id FROM t WHERE k = 'yoga'), pg_temp.nth(6), '15:00'), true, NULL, '15:30', NULL, NULL, NULL)->>'success') = 'true'
-  AND (SELECT count(DISTINCT therapist_id) FROM class_sessions WHERE start_time = '15:30' AND status = 'open') = 2);
+SELECT pg_temp.ok('all days, time only', (public.class_change_weekly(pg_temp.sid((SELECT id FROM t WHERE k = 'yoga'), pg_temp.nth(6), '15:00'), true, NULL, '15:30', NULL, NULL, NULL)->>'success') = 'true');
+SELECT pg_temp.ok('all days keep their own instructor', (SELECT count(DISTINCT therapist_id) FROM class_sessions WHERE start_time = '15:30' AND status = 'open') = 2);
 SELECT public.class_stop_weekly(pg_temp.sid((SELECT id FROM t WHERE k = 'yoga'), pg_temp.nth(6), '15:30'), false, true);
 SELECT pg_temp.ok('Sundays go on', NOT EXISTS (SELECT 1 FROM class_sessions WHERE start_time = '15:30' AND status = 'open' AND EXTRACT(DOW FROM date) = 6)
   AND EXISTS (SELECT 1 FROM class_sessions WHERE start_time = '15:30' AND status = 'open' AND EXTRACT(DOW FROM date) = 0));
