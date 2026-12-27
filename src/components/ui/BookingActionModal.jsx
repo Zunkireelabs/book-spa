@@ -2176,6 +2176,7 @@ const BookingActionModal = ({
 
             {!(isEditing && activeTab === 'details') && (blockReady ? (
               <BookingServicesBlock
+                lineEdits={lineEdits}
                 block={block}
                 alsoRows={activeTab === 'details' && isPanel && clientDayRows ? clientDayRows.map(toBlockRow).sort((a, b) => (a.start || '').localeCompare(b.start || '')) : null}
                 mode={activeTab === 'details' ? 'full' : 'strip'}
