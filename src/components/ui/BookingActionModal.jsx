@@ -24,6 +24,7 @@ import MembershipWalletCard from './MembershipWalletCard';
 import PaymentMethodSelector from './PaymentMethodSelector';
 import PaymentModeCorrectionModal from './PaymentModeCorrectionModal';
 import TimeBoxInput from './TimeBoxInput';
+import { TimeGateContext, useTimeGate } from '../../hooks/useTimeGate';
 import { paymentStatusLabel } from '../../utils/paymentStatusLabel';
 const payTone = (b) => ({ success: 'text-success', neutral: 'text-text-secondary', warning: 'text-warning' })[paymentStatusLabel(b).tone];
 import BillActions from './Bill/BillActions';
@@ -458,6 +459,7 @@ const BookingActionModal = ({
 
   // Edit mode state
   const [isEditing, setIsEditing] = useState(false);
+  const [timeGap, reportTime] = useTimeGate(); // a half-typed or empty time would save the old one
   const [editForm, setEditForm] = useState({});
   const [editError, setEditError] = useState(null);
   const [referredByOpen, setReferredByOpen] = useState(false);
@@ -1004,7 +1006,7 @@ const BookingActionModal = ({
       setEditError('Customer name is required.');
       return;
     }
-    if (editBlockMsg) return;
+    if (editBlockMsg || timeGap) return;
     if (!walkInEdit && editPhoneProblem) { setEditError(editPhoneProblem); return; }
 
     // Only what the user changed is sent (ZNLY-330); nothing changed just closes the form.
@@ -2060,6 +2062,7 @@ const BookingActionModal = ({
         disabled={
           correctionSubmitting ||
           (correctionMode === 'delete' && !correctionDeleteConfirmed) ||
+          (correctionMode === 'correct' && timeGap) ||
           (correctionMode === 'correct' && correctionChangedCount === 0 && correctionPaymentChangedCount === 0)
         }
       >
@@ -2076,7 +2079,7 @@ const BookingActionModal = ({
         <>
           <div className="flex-1" />
           <Button variant="outline" size="sm" onClick={cancelEditing}>Cancel</Button>
-          <Button variant="primary" size="sm" onClick={handleSaveEdit} loading={isLoading} disabled={!!editBlockMsg || !formDirty}>Save changes</Button>
+          <Button variant="primary" size="sm" onClick={handleSaveEdit} loading={isLoading} disabled={!!editBlockMsg || !formDirty || timeGap}>Save changes</Button>
         </>
       ) : (
         <>
@@ -2111,7 +2114,7 @@ const BookingActionModal = ({
             </Tooltip>
           )}
           {activeTab === 'assign' && (comboSteps.length ? stepsEditable : !comboFailed && block.rows.some(multiStaffEditable)) ? (
-            <Button variant="primary" size="sm" onClick={handleAssignAll} loading={isLoading} disabled={comboSteps.length ? (!stepsChanged.length || stepsIncomplete) : (!multiStaffChanged.length || multiStaffIncomplete)}>Save assignment</Button>
+            <Button variant="primary" size="sm" onClick={handleAssignAll} loading={isLoading} disabled={comboSteps.length ? (!stepsChanged.length || stepsIncomplete || timeGap) : (!multiStaffChanged.length || multiStaffIncomplete)}>Save assignment</Button>
           ) : null}
         </>
       )}
@@ -2425,6 +2428,7 @@ const BookingActionModal = ({
                         onTimeChange={(t) => setEditForm(f => ({ ...f, startTime: t }))}
                         branchHours={branchHours}
                       />
+                      {timeGap && <p role="alert" className="text-caption-1-medium text-error mt-1.5">Pick a time</p>}
                       {editForm.startTime && !isWithinBranchHours(editForm.startTime) && (
                         <p className="font-caption text-caption-1-medium text-warning mt-1.5">
                           Outside branch hours ({formatClockRange(branchHours?.openTime?.slice(0, 5) || '09:00', branchHours?.closeTime?.slice(0, 5) || '21:00', use24h)})
@@ -2644,6 +2648,7 @@ const BookingActionModal = ({
                               value={editForm.startTime}
                               onChange={(val) => setEditForm(f => ({ ...f, startTime: val }))}
                             />
+                            {timeGap && <p role="alert" className="text-caption-1-medium text-error mt-1.5">Pick a time</p>}
                             {editForm.startTime && !isWithinBranchHours(editForm.startTime) && (
                               <p className="font-caption text-caption-1-medium text-warning">
                                 Outside branch hours ({formatClockRange(branchHours?.openTime?.slice(0, 5) || '09:00', branchHours?.closeTime?.slice(0, 5) || '21:00', use24h)})
@@ -2960,6 +2965,7 @@ const BookingActionModal = ({
 
             {/* Assigned Tab */}
             {activeTab === 'assign' && comboLoading && <p data-combo-loading className="text-[13px] text-text-secondary">Loading steps…</p>}
+            {activeTab === 'assign' && comboSteps.length > 0 && timeGap && <p role="alert" className="text-caption-1-medium text-error">Pick a time</p>}
             {activeTab === 'assign' && !comboLoading && comboSteps.length > 0 && (
               <ComboStepRows
                 steps={comboSteps}
@@ -4267,13 +4273,13 @@ const BookingActionModal = ({
       );
     }
     return (
-      <>
+      <TimeGateContext.Provider value={reportTime}>
         <SidePanel isOpen={isOpen} width={PANEL_WIDTH_BOOKING} header={panelHeader} sideActions={sideActions} titleId="booking-panel-title" onClose={requestPanelClose} footer={panelFooter}>
           {!noteOnly && panelTabsNode}
           {contentNode}
         </SidePanel>
         {createPortal(overlays, document.body)}
-      </>
+      </TimeGateContext.Provider>
     );
   }
 
@@ -4281,7 +4287,7 @@ const BookingActionModal = ({
   // Shared frosted frame (portalled, covers sidebar + header). Bottom sheet on mobile (85vh to clear iOS notch), centered card on desktop.
   // closeOnEscape off: this modal never closed on Escape, and the confirm dialogs it opens own that key.
   return (
-    <>
+    <TimeGateContext.Provider value={reportTime}>
       <ModalShell sheet closeOnEscape={false} onClose={onClose} aria-labelledby="booking-modal-title" className="sm:max-w-2xl h-[85vh] sm:h-auto sm:max-h-[90vh] max-sm:rounded-t-2xl max-sm:rounded-b-none overflow-hidden flex flex-col">
           {/* Header - Responsive padding */}
           <div className="flex items-center justify-between p-4 sm:p-6 border-b border-border shrink-0">
@@ -4323,7 +4329,7 @@ const BookingActionModal = ({
               <Button variant="outline" onClick={requestCorrectionClose} disabled={correctionSubmitting} className="min-h-touch sm:min-h-0">
                 Discard
               </Button>
-              <Button variant={correctionMode === 'delete' ? 'danger' : 'primary'} onClick={requestCorrectionSave} loading={correctionSubmitting} disabled={(correctionMode === 'delete' && !correctionDeleteConfirmed) || (correctionMode === 'correct' && correctionChangedCount === 0 && correctionPaymentChangedCount === 0)}>{correctionMode === 'delete' ? 'Delete booking' : 'Save'}</Button>
+              <Button variant={correctionMode === 'delete' ? 'danger' : 'primary'} onClick={requestCorrectionSave} loading={correctionSubmitting} disabled={(correctionMode === 'delete' && !correctionDeleteConfirmed) || (correctionMode === 'correct' && (timeGap || (correctionChangedCount === 0 && correctionPaymentChangedCount === 0)))}>{correctionMode === 'delete' ? 'Delete booking' : 'Save'}</Button>
             </div>
           </div>
           ) : (
@@ -4359,7 +4365,7 @@ const BookingActionModal = ({
                     variant="primary"
                     onClick={handleSaveEdit}
                     loading={isLoading}
-                    disabled={!!editBlockMsg || !formDirty}
+                    disabled={!!editBlockMsg || !formDirty || timeGap}
                     className="min-h-touch sm:min-h-0"
                   >
                     Save Changes
@@ -4375,7 +4381,7 @@ const BookingActionModal = ({
                       variant="primary"
                       onClick={handleAssignAll}
                       loading={isLoading}
-                      disabled={comboSteps.length ? (!stepsChanged.length || stepsIncomplete) : (!multiStaffChanged.length || multiStaffIncomplete)}
+                      disabled={comboSteps.length ? (!stepsChanged.length || stepsIncomplete || timeGap) : (!multiStaffChanged.length || multiStaffIncomplete)}
                       className="min-h-touch sm:min-h-0"
                     >
                       Save Assignment
@@ -4389,7 +4395,7 @@ const BookingActionModal = ({
       </ModalShell>
 
       {overlays}
-    </>
+    </TimeGateContext.Provider>
   );
 };
 

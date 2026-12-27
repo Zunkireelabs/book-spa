@@ -117,14 +117,14 @@ const ExtraRow = ({
           {(!solo || offset > 0) && <p className="text-caption-1-medium text-text-secondary col-span-3">Service {n}</p>}
           <p className="min-w-0 truncate text-body-medium font-medium text-text-primary order-1">{svc.name}</p>
           {!needsStaff && <p className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-caption-1-medium text-text-secondary order-5 col-span-3">
-            <span className="shrink-0 whitespace-nowrap tabular-nums">{rangeLabel(t.startMin, t.endMin)}</span>
+            <span className="shrink-0 whitespace-nowrap tabular-nums">{t.start ? rangeLabel(t.startMin, t.endMin) : ''}</span>
             <span className="flex min-w-0 items-center gap-1 font-semibold"><StaffIcon size={14} className="shrink-0" /><span className="truncate">{who || 'Unassigned'}</span></span>
             {roomChip}
           </p>}
         </button>
         {needsStaff && (
           <div className="flex min-w-0 flex-nowrap items-center gap-x-2.5 gap-y-0.5 text-caption-1-medium text-text-secondary order-5 col-span-3">
-            <span className="shrink-0 whitespace-nowrap tabular-nums">{rangeLabel(t.startMin, t.endMin)}</span>
+            <span className="shrink-0 whitespace-nowrap tabular-nums">{t.start ? rangeLabel(t.startMin, t.endMin) : ''}</span>
             <button type="button" onClick={() => setStaffOpen((o) => !o)} aria-expanded={staffOpen} aria-label={`${staffLabel} for service ${n}: ${who || 'Unassigned'}`} className="flex min-w-0 items-center gap-1 font-semibold hover:text-text-primary"><StaffIcon size={14} className="shrink-0" /><span className="truncate">{who || 'Unassigned'}</span></button>
             {roomChip}
           </div>
@@ -264,7 +264,7 @@ const ExtraServiceRows = ({
           problem="" ownProblem="" onProblem={onProblem} flashRow={f.flash ? -1 : null} {...shared} services={f.firstServices && rows.length === 0 ? f.firstServices : services} siblings={sibs('first')} isLast={rows.length === 0} />
       )}
       {rows.map((r, i) => (
-        <ExtraRow key={r.key} r={r} i={i + 1} t={times[i]} svc={byId.get(r.serviceId) || null} patch={patch} remove={remove}
+        <ExtraRow key={r.key} r={r} i={i + 1} t={f && !f.start && !times[i]?.edited ? { ...times[i], start: '' } : times[i]} svc={byId.get(r.serviceId) || null} patch={patch} remove={remove}
           problem={problems[r.key] || ''} ownProblem={ownProblems[i + 1] || ''} onProblem={onProblem}
           errorRow={errorRow} errorText={errorText} errorStaff={errorStaff} flashRow={flashRow}
           {...shared} siblings={sibs(r.key)} isLast={i === rows.length - 1} />

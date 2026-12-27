@@ -6,6 +6,7 @@ import { viewerAccess } from '../../../../services/dataMasking';
 import Icon from '../../../../components/AppIcon';
 import { buildEditChanges } from './editBookingSlot';
 import DateTimeRow from '../../../../components/ui/DateTimeRow';
+import { TimeGateContext, useTimeGate } from '../../../../hooks/useTimeGate';
 import SidePanel, { PANEL_WIDTH_BOOKING } from '../../../../components/ui/SidePanel';
 import BlockOverlapWarning from '../../../../components/ui/BlockOverlapWarning';
 import AvailabilityNotice from '../../../../components/ui/AvailabilityNotice';
@@ -166,6 +167,8 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
   const companionPhone = usePhoneState('');
   const [bookingDate, setBookingDate] = useState('');
   const [bookingTime, setBookingTime] = useState('');
+  const [timeGap, reportTime] = useTimeGate();
+  const noTime = timeGap || !bookingTime; // a half-typed or empty time would save the old one, or none
   // Group booking state (Individual = default, behaves exactly as before)
   const [bookingMode, setBookingMode] = useState('individual'); // 'individual' | 'group'
   const [groupType, setGroupType] = useState('couple');         // 'couple' | 'separate'
@@ -762,7 +765,7 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (bookingMode === 'group' ? !groupValid : (!serviceId || customerMissing(customerFields))) return;
-    if (blockOverlapMsg || allSkipped) return;
+    if (blockOverlapMsg || allSkipped || noTime) return;
     if (bookingMode === 'individual' && (extraIncomplete || firstRowProblem)) return;
     // Synchronous re-entry guard: the `submitting` state disables the button
     // only after a re-render, so a fast double-click can fire two submits and
@@ -1069,12 +1072,12 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
       default: break;
     }
   };
-  const disabledReason = submitting ? '' : (activeCard?.kind === 'fix' || liveCard?.blocking) ? 'Fix the note above to continue' : activeCard?.networkLost ? 'Check the calendar before trying again' : activeError ? activeError : precheck.blocked ? `${staffLabel} unavailable at this time` : blockOverlapMsg
+  const disabledReason = submitting ? '' : noTime ? 'Pick a time' : (activeCard?.kind === 'fix' || liveCard?.blocking) ? 'Fix the note above to continue' : activeCard?.networkLost ? 'Check the calendar before trying again' : activeError ? activeError : precheck.blocked ? `${staffLabel} unavailable at this time` : blockOverlapMsg
     ? (/^Overlaps '(Transferred|Visiting)/.test(blockOverlapMsg) ? `${staffLabel} unavailable` : 'Overlaps a block')
     : bookingMode === 'group'
       ? (!groupValid ? groupInvalidReason : groupProblemFooter || (groupStaffIncomplete ? `1 of 2 ${staffLabelPlural.toLowerCase()} picked. Pick one more, or clear to leave it unassigned.` : ''))
       : customerMissing(customerFields) ? customerMissing(customerFields) : !serviceId ? 'Pick a service' : extraIncomplete ? extraIncomplete : firstRowProblem ? firstRowProblem : comboPastMidnight ? 'This would run past midnight. Choose an earlier start time.' : (isCoupleBooking && companionPhone.problem) ? `Companion's phone: ${companionPhone.problem}` : couplePickIncomplete ? `1 of 2 ${staffLabelPlural.toLowerCase()} picked. Pick one more, or clear to leave it unassigned.` : '';
-  const createDisabled = submitting || (edit && !isDirty) || (!!activeError && !(activeCard?.kind === 'system' && activeCard.canRetry)) || !!liveCard?.blocking || !!blockOverlapMsg || (precheck.blocked && !(tick && skip.has('first'))) || allSkipped || couplePickIncomplete || (isCoupleBooking && !!companionPhone.problem) || (bookingMode === 'group' && (!!groupProblemFooter || groupStaffIncomplete)) || (bookingMode === 'individual' && (!!extraIncomplete || !!firstRowProblem || comboPastMidnight)) || (bookingMode === 'group' ? !groupValid : (!serviceId || !!customerMissing(customerFields)));
+  const createDisabled = submitting || noTime || (edit && !isDirty) || (!!activeError && !(activeCard?.kind === 'system' && activeCard.canRetry)) || !!liveCard?.blocking || !!blockOverlapMsg || (precheck.blocked && !(tick && skip.has('first'))) || allSkipped || couplePickIncomplete || (isCoupleBooking && !!companionPhone.problem) || (bookingMode === 'group' && (!!groupProblemFooter || groupStaffIncomplete)) || (bookingMode === 'individual' && (!!extraIncomplete || !!firstRowProblem || comboPastMidnight)) || (bookingMode === 'group' ? !groupValid : (!serviceId || !!customerMissing(customerFields)));
   const confirmSlotLabel = confirm?.type === 'move'
     ? [therapists.find((d) => d.id === confirm.slot.colId)?.name || rooms.find((c) => c.id === confirm.slot.colId)?.name || confirm.slot.colName,
        confirm.slot.day,
@@ -1309,6 +1312,7 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
   );
 
   return (
+    <TimeGateContext.Provider value={reportTime}>
     <SidePanel isOpen={isOpen} width={PANEL_WIDTH_BOOKING} title={addMode && (customerName.trim() || slotInfo?.lockedClient?.kind === 'walkin') ? <>{slotInfo.title} <span data-add-client className="font-body-medium text-text-secondary">· {customerName.trim() || `Walk-in${slotInfo.lockedClient.walkInLabel ? ` · ${slotInfo.lockedClient.walkInLabel}` : ''}`}</span></> : (slotInfo?.title || 'New booking')} onClose={requestClose} onBack={wizard && step > 1 ? () => setStep(step - 1) : canBack ? requestBack : wizard && customerKind ? backToPicker : undefined} footer={footerNode} headerExtra={<>{customerKind === 'existing' && pickedCustomerId && <ExistingBirthdayChip customerId={pickedCustomerId} variant="icon" />}{wizard && (step > 1 || newReady) && customerKind ? (
       // Next to the ×: back to Who to change the customer (a new customer keeps their details; an existing / walk-in pick is cleared so the picker shows again).
       <Tooltip label={`Edit customer · ${customerKind === 'walkin' ? (walkInLabel.trim() || 'Walk-in') : customerName}`} className="contents">
@@ -1656,7 +1660,7 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
                           <div className="w-6 h-6 rounded-full bg-accent-500 text-white flex items-center justify-center font-data text-caption-1-medium shrink-0">{index + 1}</div>
                           <div className="flex-1 min-w-0">
                             <p className="font-body font-body-medium text-body-medium text-text-primary leading-tight">{c.service?.name || 'Service'}</p>
-                            <p className="font-data text-caption-1-medium text-text-secondary mt-0.5">{formatClockRange(minToHHMM(c.base + c.start), minToHHMM(c.base + c.end), use24h)} <span className="text-text-tertiary">· {c.duration}min</span></p>
+                            <p className="font-data text-caption-1-medium text-text-secondary mt-0.5">{bookingTime ? formatClockRange(minToHHMM(c.base + c.start), minToHHMM(c.base + c.end), use24h) : ''} <span className="text-text-tertiary">{bookingTime ? '· ' : ''}{c.duration}min</span></p>
                             {canViewPrices && stepPriceOf(comboSlots[index]) && (
                               <p className="font-data text-caption-1-medium text-text-secondary mt-0.5" data-testid={`combo-step-price-${index}`}>
                                 {stepPriceOf(comboSlots[index]).hasTiers && !comboSlots[index].staffId ? 'price depends on who does it' : formatNPR(stepPriceOf(comboSlots[index]).price)}
@@ -1959,6 +1963,7 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
         />
       )}
     </SidePanel>
+    </TimeGateContext.Provider>
   );
 };
 
