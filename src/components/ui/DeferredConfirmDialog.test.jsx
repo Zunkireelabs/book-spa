@@ -1,0 +1,44 @@
+// @vitest-environment jsdom
+import React from 'react';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { render, screen, fireEvent, cleanup } from '@testing-library/react';
+
+const props = { title: 'Leave without saving?', message: 'm', confirmLabel: 'Leave', requireReason: false, onConfirm: () => {} };
+const load = async () => (await import('./DeferredConfirmDialog'));
+
+beforeEach(() => { cleanup(); vi.resetModules(); vi.doUnmock('./ConfirmDialog'); });
+
+describe('DeferredConfirmDialog', () => {
+  it('while the file loads it holds the screen and Esc cancels, then shows the dialog', async () => {
+    let release;
+    vi.doMock('./ConfirmDialog', () => new Promise((r) => { release = () => r({ default: (p) => <div>{p.title}</div> }); }));
+    const { default: Dialog } = await load();
+    const onClose = vi.fn();
+    render(<Dialog {...props} onClose={onClose} />);
+    expect(screen.getByRole('dialog').textContent).toContain('Loading');
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalled();
+    await vi.waitFor(() => expect(release).toBeTruthy());
+    release();
+    expect(await screen.findByText(props.title)).toBeTruthy();
+  });
+
+  it('a failed download says so and can be closed', async () => {
+    vi.doMock('./ConfirmDialog', () => ({ default: undefined })); // what vite's swallowed preload error resolves to
+    const { default: Dialog } = await load();
+    const onClose = vi.fn();
+    render(<Dialog {...props} onClose={onClose} />);
+    expect(await screen.findByText(/didn't load/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it('once preloaded it opens on the first render, with no loading frame', async () => {
+    vi.doMock('./ConfirmDialog', () => ({ default: (p) => <div>{p.title}</div> }));
+    const { default: Dialog, preloadConfirmDialog } = await load();
+    await preloadConfirmDialog();
+    render(<Dialog {...props} onClose={() => {}} />);
+    expect(screen.getByText(props.title)).toBeTruthy();
+    expect(screen.queryByText('Loading...')).toBeNull();
+  });
+});
