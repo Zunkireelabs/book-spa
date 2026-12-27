@@ -311,8 +311,8 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'therapist'
   const serviceBitsOf = (withTag) => (
     <>
       {booking.isWalkIn && <span className="font-bold text-[10px] uppercase tracking-wide text-warning">Walk-in · </span>}
-      {withTag && tag && <span className="font-medium text-[11px]" style={{ color: tagColor }}>· {tag}{booking.serviceName ? ' · ' : ''}</span>}
-      {outsideHours && <span className="font-medium text-[11px]" style={{ color: OUTSIDE_HOURS_OUTLINE }}>· {outsideHours}{booking.serviceName ? ' · ' : ''}</span>}
+      {withTag && tag && <span className="font-medium text-[11px]" style={{ color: tagColor }}>{booking.isWalkIn ? '' : '· '}{tag}{booking.serviceName || outsideHours ? ' · ' : ''}</span>}
+      {outsideHours && <span className="font-medium text-[11px]" style={{ color: OUTSIDE_HOURS_OUTLINE }}>{booking.isWalkIn || (withTag && tag) ? '' : '· '}{outsideHours}{booking.serviceName ? ' · ' : ''}</span>}
       {booking.serviceName}
     </>
   );
