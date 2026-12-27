@@ -44,6 +44,8 @@ export interface TimeFieldProps<T extends TimeValue> extends Omit<AriaTimeFieldP
   icon?: IconComponent | null;
   className?: string;
   fieldClassName?: string;
+  /** Told whether any segment is still empty: onChange is not fired for a half-typed time. */
+  renderProbe?: (incomplete: boolean) => ReactNode;
 }
 
 const SEGMENT = [
@@ -63,12 +65,14 @@ export function TimeField<T extends TimeValue>({
   icon: Icon = RiTimeLine,
   className,
   fieldClassName,
+  renderProbe,
   ...props
 }: TimeFieldProps<T>) {
   return (
     <AriaTimeField {...props} className={cx("group flex w-full flex-col items-start gap-1", className)}>
-      {({ isInvalid }) => (
+      {({ isInvalid, state }) => (
         <>
+          {renderProbe?.(state.segments.some((s) => s.isEditable && s.isPlaceholder))}
           {label ? (
             <Label isRequired={props.isRequired} isInvalid={isInvalid} tooltip={tooltip}>
               {label}

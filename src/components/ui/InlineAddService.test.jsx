@@ -2,9 +2,11 @@
 // Adding a service in the booking panel tells the calendar what to draw as the ghost card, and clears it when the form closes.
 import React from 'react';
 import { it, expect, vi, afterEach } from 'vitest';
-import { render, screen, cleanup, fireEvent } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent, act } from '@testing-library/react';
 
 const svc = { id: 's1', name: 'Brow Threading', duration_minutes: 20, price: 500 };
+let confirmStep = true;
+vi.mock('../../contexts/OrgContext', () => ({ useOrg: () => ({ useConfirmationStep: confirmStep }) }));
 vi.mock('../../contexts/AvailabilityOverrideContext', () => ({ useAvailabilityGuard: () => ({ guard: vi.fn() }) }));
 vi.mock('../../lib/pickerData', () => ({ usePickerList: () => ({ data: [svc], ready: true }) }));
 vi.mock('../../hooks/useServicePickerData', () => ({ default: () => ({ tiers: {} }) }));
@@ -47,4 +49,18 @@ it('Add only makes a "Not saved" card; its tick saves it once, and a refused sav
   fireEvent.click(screen.getByLabelText('Save service'));
   await vi.waitFor(() => expect(onAdded).toHaveBeenCalledTimes(1));
   expect(submitQuickCreate).toHaveBeenLastCalledWith(expect.objectContaining({ formData: expect.objectContaining({ serviceId: 's1', bookingTime: '13:20', therapistIds: ['t1'] }) }));
+});
+
+it('confirms the added service only when the confirmation step is off', async () => {
+  for (const [step, confirm] of [[true, false], [false, true]]) {
+    confirmStep = step;
+    submitQuickCreate.mockClear();
+    submitQuickCreate.mockResolvedValue({ toast: { msg: 'ok' } });
+    render(<InlineAddService booking={{ bookingId: 'b1', date: '2026-12-26', customerName: 'Walk-in' }} rows={[{ id: 'r1', end: '13:20', staffIds: ['t1'] }]} therapists={[{ id: 't1', name: 'Sami Rai' }]} />);
+    fireEvent.click(screen.getByText('pick service'));
+    fireEvent.click(screen.getByText('Add service'));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save service' })); });
+    expect(submitQuickCreate.mock.calls[0][0].formData.confirmAfterCreate).toBe(confirm);
+    cleanup();
+  }
 });
