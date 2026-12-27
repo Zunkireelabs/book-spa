@@ -247,6 +247,14 @@ describe('ZNLY-566: status follows the studio setting, for every kind of booking
       expect(updateBookingStatus).toHaveBeenCalledTimes(name === 'one service' ? 1 : 2);
     });
   }
+  it('price AND confirm both refused: both are said', async () => {
+    editCheckoutLine.mockResolvedValueOnce({ error: { code: 'X', message: 'no' } });
+    updateBookingStatus.mockResolvedValueOnce({ error: { code: 'DAY_LOCKED', message: 'This day has been closed.' } });
+    const r = await submitQuickCreate({ formData: { ...form, priceEdit: { price: 5, reason: 'r' }, confirmAfterCreate: true }, branchId: 'br', guard });
+    expect(r.toast.msg).toMatch(/a price was not changed/);
+    expect(r.toast.msg).toMatch(/Booked, but not confirmed/);
+    expect(r.toast.type).toBe('error');
+  });
 });
 
 describe('a price changed in the New booking form', () => {

@@ -40,7 +40,8 @@ export async function submitQuickCreate(args) {
   if (!refused.length || r.error) return r;
   const why = friendlyError(refused[0], 'it could not be confirmed.');
   const which = refused.length === ids.length ? (ids.length > 1 ? 'They are' : 'It is') : `${refused.length} of ${ids.length} are`;
-  return { ...r, toast: { msg: `Booked, but not confirmed: ${why} ${which} still waiting for confirmation.`, type: 'error' } };
+  const before = r.toast.type === 'error' ? `${r.toast.msg} ` : ''; // a refused price is still said
+  return { ...r, toast: { msg: `${before}Booked, but not confirmed: ${why} ${which} still waiting for confirmation.`, type: 'error' } };
 }
 
 async function createAll({ formData, branchId, guard, joinVisitOfBookingId = null, madeIds }) {
