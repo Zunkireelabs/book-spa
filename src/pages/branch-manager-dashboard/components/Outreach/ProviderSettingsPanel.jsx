@@ -2,6 +2,9 @@ import { friendlyError } from '../../../../utils/friendlyError';
 import React, { useCallback, useEffect, useState } from 'react';
 import Icon from '../../../../components/AppIcon';
 import Button from 'components/ui/Button';
+import { Field, TextInput, InlineError } from '../../../../components/ui/PanelFormKit';
+import { Skeleton } from 'components/base/skeleton/skeleton';
+import { ErrorBlock } from '../Area/listKit';
 import { fetchOutreachProviderConfig, upsertOutreachProviderConfig } from '../../../../services/api';
 
 // Admin-only. Email channel only for Phase 1 — outreach_provider_config has
@@ -64,76 +67,41 @@ const ProviderSettingsPanel = () => {
 
   if (loading) {
     return (
-      <div className="bg-surface rounded-spa-lg border border-border p-8 animate-pulse">
-        <div className="h-4 bg-background rounded-sm w-48 mb-4" />
-        <div className="h-10 bg-background rounded-sm" />
+      <div className="max-w-xl space-y-4">
+        {[0, 1].map((i) => <Skeleton key={i} className="h-14 w-full" />)}
       </div>
     );
   }
 
-  if (error) {
-    return (
-      <div className="bg-error/5 border border-error/20 rounded-spa p-4 flex items-center space-x-3">
-        <Icon name="AlertCircle" size={18} className="text-error shrink-0" />
-        <p className="font-body text-sm text-error">{error}</p>
-        <Button variant="ghost" size="sm" className="ml-auto" onClick={loadData}>Retry</Button>
-      </div>
-    );
-  }
+  if (error) return <ErrorBlock error={error} onRetry={loadData} />;
 
   return (
-    <div className="max-w-xl space-y-4">
+    <form onSubmit={handleSubmit} className="max-w-xl space-y-4">
       <div>
-        <h4 className="font-body font-body-semibold text-sm text-text-primary">Email provider</h4>
-        <p className="font-caption text-xs text-text-tertiary mt-0.5">Non-secret settings only — Resend via Edge Functions.</p>
+        <h3 className="text-headline-medium text-text-primary">Email provider</h3>
+        <p className="mt-0.5 text-body-regular text-text-secondary">Non-secret settings only — Resend via Edge Functions.</p>
       </div>
 
-      <form onSubmit={handleSubmit} className="bg-surface rounded-spa-lg border border-border p-4 space-y-3">
-        <div>
-          <label className="block font-body font-body-medium text-xs text-text-secondary mb-1.5">Provider</label>
-          <input
-            type="text"
-            value={config?.provider || 'resend'}
-            disabled
-            className="w-full h-10 px-3 text-sm border border-border rounded-spa bg-background text-text-secondary cursor-not-allowed"
-          />
-        </div>
+      <Field label="Provider" id="outreach-provider">
+        <TextInput id="outreach-provider" value={config?.provider || 'resend'} disabled readOnly />
+      </Field>
 
-        <div>
-          <label className="block font-body font-body-medium text-xs text-text-secondary mb-1.5">From address</label>
-          <input
-            type="email"
-            value={fromAddress}
-            onChange={(e) => setFromAddress(e.target.value)}
-            placeholder="noreply@yourspa.com"
-            className="w-full h-10 px-3 text-sm border border-border rounded-spa bg-surface text-text-primary placeholder:text-text-secondary/50 focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary"
-          />
-        </div>
+      <Field label="From address" id="outreach-from">
+        <TextInput id="outreach-from" type="email" value={fromAddress} onChange={(e) => setFromAddress(e.target.value)} placeholder="noreply@yourspa.com" />
+      </Field>
 
-        <div className="bg-accent/10 border border-accent/20 rounded-spa px-3 py-2.5 flex items-start space-x-2">
-          <Icon name="Lock" size={14} className="text-secondary shrink-0 mt-0.5" />
-          <p className="font-body text-xs text-secondary">
-            The provider API key is configured server-side in Edge Function secrets and is never entered or stored here.
-          </p>
-        </div>
+      <p className="flex items-start gap-2 text-caption-1-medium text-text-secondary">
+        <Icon name="Lock" size={14} className="mt-px shrink-0 text-foreground-icon-secondary" />
+        The provider API key is configured server-side in Edge Function secrets and is never entered or stored here.
+      </p>
 
-        {saveError && (
-          <div className="bg-error/5 border border-error/20 rounded-spa px-3 py-2 flex items-start space-x-2">
-            <Icon name="AlertCircle" size={14} className="text-error shrink-0 mt-0.5" />
-            <p className="font-body text-xs text-error">{saveError}</p>
-          </div>
-        )}
+      <InlineError message={saveError} />
 
-        {saved && !saveError && (
-          <div className="bg-success/5 border border-success/20 rounded-spa px-3 py-2 flex items-center space-x-2">
-            <Icon name="CheckCircle2" size={14} className="text-success shrink-0" />
-            <p className="font-body text-xs text-success">Saved.</p>
-          </div>
-        )}
-
+      <div className="flex items-center gap-3">
         <Button type="submit" variant="primary" loading={saving}>Save changes</Button>
-      </form>
-    </div>
+        {saved && !saveError && <span role="status" className="text-caption-1-medium text-success">Saved.</span>}
+      </div>
+    </form>
   );
 };
 

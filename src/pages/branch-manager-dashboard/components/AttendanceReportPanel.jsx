@@ -2,6 +2,7 @@ import { addDays } from '../../../utils/nepalTime';
 import { friendlyError } from '../../../utils/friendlyError';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { Link, useParams } from 'react-router-dom';
+import { TileGrid } from './Reports/ReportFrame';
 import Icon from '../../../components/AppIcon';
 import FilterBar from '../../../components/ui/FilterBar';
 import { PERIOD_PRESETS, getPeriodRange, getTodayISO } from '../../../utils/periodPresets';
@@ -52,22 +53,6 @@ function statusCell(status) {
 function formatDate(d) {
   if (!d) return '—';
   return new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
-}
-
-function SummaryCard({ label, value, tone }) {
-  const toneClass = {
-    primary: 'text-text-primary',
-    success: 'text-success',
-    error: 'text-error',
-    warning: 'text-warning',
-    secondary: 'text-secondary',
-  }[tone] || 'text-text-primary';
-  return (
-    <div className="bg-surface rounded-spa border border-border px-4 py-3">
-      <p className="font-caption text-caption-2-regular text-text-tertiary uppercase tracking-wide">{label}</p>
-      <p className={`font-heading font-heading-semibold text-2xl ${toneClass}`}>{value}</p>
-    </div>
-  );
 }
 
 // ── Grid view ─────────────────────────────────────────────────────────────────
@@ -328,8 +313,8 @@ const AttendanceReportPanel = ({ branchId }) => {
     return (
       <div className="bg-surface rounded-spa-lg border border-border p-6 animate-pulse">
         <div className="h-5 bg-background rounded-sm w-56 mb-4" />
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 mb-4">
-          {[0, 1, 2, 3, 4, 5].map(i => <div key={i} className="h-16 bg-background rounded-sm" />)}
+        <div className="grid grid-cols-2 gap-3 mb-4 xl:grid-cols-4">
+          {[0, 1, 2, 3, 4, 5].map(i => <div key={i} className="h-[150px] bg-background rounded-2xl" />)}
         </div>
         <div className="space-y-3">
           {[0, 1, 2].map(i => <div key={i} className="h-12 bg-background rounded-sm" />)}
@@ -440,14 +425,14 @@ const AttendanceReportPanel = ({ branchId }) => {
       )}
 
       {/* Summary cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-        <SummaryCard label="Staff" value={filteredStaffCount} tone="primary" />
-        <SummaryCard label="Records" value={totals.marked} tone="primary" />
-        <SummaryCard label="Present" value={totals.present} tone="success" />
-        <SummaryCard label="Absent" value={totals.absent} tone="error" />
-        <SummaryCard label="Leave" value={totals.leave} tone="warning" />
-        <SummaryCard label="Half Day" value={totals.halfDay} tone="secondary" />
-      </div>
+      <TileGrid tiles={[
+        { key: 'staff', label: 'Staff', value: filteredStaffCount, lead: true },
+        { key: 'records', label: 'Records', value: totals.marked },
+        { key: 'present', label: 'Present', value: totals.present, color: 'var(--color-success)' },
+        { key: 'absent', label: 'Absent', value: totals.absent, color: 'var(--color-error)' },
+        { key: 'leave', label: 'Leave', value: totals.leave, color: 'var(--color-warning)' },
+        { key: 'half', label: 'Half day', value: totals.halfDay, color: 'var(--color-secondary)' },
+      ]} />
 
       {/* Table view */}
       {displayMode === 'table' && (

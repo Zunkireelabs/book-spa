@@ -1,5 +1,5 @@
 import { visitUpdate } from '../../../../services/visitApi';
-import { createBooking, createBookingGroup, joinVisitOfBooking, fillCustomerDateOfBirth, updateBookingStatus } from '../../../../services/api';
+import { createBooking, createBookingGroup, joinVisitOfBooking, fillCustomerDateOfBirth, updateBookingStatus, editCheckoutLine } from '../../../../services/api';
 import { friendlyError } from '../../../../utils/friendlyError';
 import { wordBranch } from '../../../../utils/industryTerms';
 import { layoutSequential, runsPastMidnight } from '../../../../utils/comboSequence';
@@ -8,6 +8,14 @@ import { layoutSequential, runsPastMidnight } from '../../../../utils/comboSeque
 export const refusedRow = (rows) => {
   const rs = (rows || []).filter((r) => r.booking_id && r.reason);
   return rs.find((r) => r.verdict === 'block') || rs.find((r) => r.verdict === 'warn') || rs.find((r) => r.verdict !== 'change' && r.verdict !== 'keep') || null;
+};
+
+// Changed prices go through the same database rule as the booking panel and checkout (reason, role limit, history), so they are applied once the booking exists.
+// The booking is already made: a refusal keeps the list price and comes back as a sentence for the toast, never as a failed booking.
+const applyPrices = async (pairs) => {
+  const results = await Promise.all(pairs.filter(([id, p]) => id && p).map(([id, p]) => editCheckoutLine({ bookingId: id, price: p.price, reason: p.reason })));
+  const failed = results.find((r) => r.error);
+  return failed ? `Booking created, but a price was not changed: ${friendlyError(failed.error, 'change it from the booking.')}` : null;
 };
 
 // A birthday picked for a NEW customer is written to their profile once the booking exists (createBooking has no birthday field).
@@ -23,18 +31,15 @@ export const saveBirthday = async (customerId, dateOfBirth) => {
 export async function submitQuickCreate(args) {
   const madeIds = [];
   const r = await createAll({ ...args, madeIds });
-  // Confirmation step OFF (migration 531): new bookings skip Pending. Same call the walk-in auto-confirm in CreateBookingHost makes (updateBookingStatus -> state machine + server checks),
-  // but a refusal is never swallowed: the booking stays Waiting and the toast says why in plain words.
-  // confirmOnly: the New booking form's per-service Confirm (every service is saved, only that position is confirmed).
-  const { confirmAfterCreate, confirmOnly } = args.formData;
-  const ids = confirmAfterCreate ? madeIds : [madeIds[confirmOnly]].filter(Boolean);
-  if (r.error || !ids.length) return r;
-  const refused = [];
-  for (const bookingId of ids) {
-    const c = await updateBookingStatus({ bookingId, newStatus: 'Confirmed' });
-    if (c?.error) refused.push(c.error);
-  }
-  if (!refused.length) return r;
+  // The panel's one Confirm books AND confirms (confirmNow); with the confirmation step OFF (migration 531) every new booking is confirmed too.
+  // Same call the walk-in auto-confirm in CreateBookingHost makes (state machine + server checks). A refusal is never swallowed: the booking stays
+  // Waiting and the toast says why. A group that failed part-way still confirms what the panel's Confirm already booked.
+  const { confirmAfterCreate, confirmNow } = args.formData;
+  const ids = confirmNow || confirmAfterCreate ? madeIds.filter(Boolean) : [];
+  if (!ids.length || (r.error && !confirmNow)) return r;
+  const results = await Promise.all(ids.map((bookingId) => updateBookingStatus({ bookingId, newStatus: 'Confirmed' })));
+  const refused = results.map((c) => c?.error).filter(Boolean);
+  if (!refused.length || r.error) return r;
   const why = friendlyError(refused[0], 'it could not be confirmed.');
   const which = refused.length === ids.length ? (ids.length > 1 ? 'They are' : 'It is') : `${refused.length} of ${ids.length} are`;
   return { ...r, toast: { msg: `Booked, but not confirmed: ${why} ${which} still waiting for confirmation.`, type: 'error' } };
@@ -75,6 +80,7 @@ async function createAll({ formData, branchId, guard, joinVisitOfBookingId = nul
     if (people.length === 0) return { error: 'Add at least one person.' };
     const groupId = crypto.randomUUID();
     let created = 0;
+    const prices = [];
     for (let i = 0; i < people.length; i++) {
       const person = people[i];
       const fields = (overrideReason) => ({
@@ -95,7 +101,8 @@ async function createAll({ formData, branchId, guard, joinVisitOfBookingId = nul
         bookingGroupId: groupId,
         overrideReason,
       });
-      const fail = (error) => {
+      const fail = async (error) => {
+        await applyPrices(prices); // the guests already booked keep their changed prices
         const who = person.customerName || `person ${i + 1}`;
         const tail = created > 0 ? ` (${created} booking${created > 1 ? 's' : ''} already created)` : '';
         return { error: `Failed for ${who}: ${friendlyError(error, 'could not create booking.')}${tail}`, code: error.code, raw: error, partial: created > 0 ? { created, total: people.length } : undefined };
@@ -103,6 +110,7 @@ async function createAll({ formData, branchId, guard, joinVisitOfBookingId = nul
       const result = await guard((overrideReason) => createBooking(fields(overrideReason)));
       if (result.error) return fail(result.error);
       created++; madeIds.push(result.data?.id);
+      prices.push([result.data?.id, person.priceEdit]);
       await saveBirthday(result.data?.customer_id, person.dateOfBirth);
       // More services for this guest: one booking each, back to back (startTime from the panel), on the profile the first one resolved.
       const linkId = person.isWalkIn ? undefined : (result.data?.customer_id || person.knownCustomerId || undefined);
@@ -110,8 +118,11 @@ async function createAll({ formData, branchId, guard, joinVisitOfBookingId = nul
         const more = await guard((overrideReason) => createBooking({ ...fields(overrideReason), serviceId: extra.serviceId, startTime: extra.startTime, therapistIds: extra.therapistIds || null, knownCustomerId: linkId }));
         if (more.error) return fail(more.error);
         created++; madeIds.push(more.data?.id);
+        prices.push([more.data?.id, extra.priceEdit]);
       }
     }
+    const priceProblem = await applyPrices(prices);
+    if (priceProblem) return { toast: { msg: priceProblem, type: 'error' } };
     return { toast: { msg: `${created} bookings created for ${people[0]?.customerName || 'the group'}` } };
   }
 
@@ -155,7 +166,8 @@ async function createAll({ formData, branchId, guard, joinVisitOfBookingId = nul
     const first = multi.data?.bookings?.[0];
     madeIds.push(...(multi.data?.bookings || []).map((b) => b.id));
     await saveBirthday(first?.customer_id, formData.dateOfBirth);
-    return { toast: { msg: `Booking created: ${multi.data.bookings.length} services` }, bookingId: first?.id, bookingNumber: first?.booking_number, visitId };
+    const priceProblem = await applyPrices(multi.data.bookings.map((b, i) => [b.id, formData.multiServices[i].priceEdit]));
+    return { toast: priceProblem ? { msg: priceProblem, type: 'error' } : { msg: `Booking created: ${multi.data.bookings.length} services` }, bookingId: first?.id, bookingNumber: first?.booking_number, visitId };
   }
 
   // ZNLY-590: a combo's lines ride on the booking's own INSERT (migration 487): one request, so a refused line saves nothing and the form stays filled.
@@ -196,9 +208,10 @@ async function createAll({ formData, branchId, guard, joinVisitOfBookingId = nul
 
   madeIds.push(result.data?.id);
   await saveBirthday(result.data?.customer_id, formData.dateOfBirth);
+  const priceProblem = await applyPrices([[result.data?.id, formData.priceEdit]]);
 
   if (result.data?._therapistAssignmentWarning) {
     return { toast: { msg: `Booking created, but: ${result.data._therapistAssignmentWarning}`, type: 'error' }, bookingId: result.data?.id, bookingNumber: result.data?.booking_number };
   }
-  return { toast: { msg: 'Booking created successfully' }, bookingId: result.data?.id, bookingNumber: result.data?.booking_number, visitId };
+  return { toast: priceProblem ? { msg: priceProblem, type: 'error' } : { msg: 'Booking created successfully' }, bookingId: result.data?.id, bookingNumber: result.data?.booking_number, visitId };
 }

@@ -8,13 +8,14 @@ import { useOrg } from '../../contexts/OrgContext';
 import { useDayAvailability } from '../../hooks/useDayAvailability';
 import { editCheckoutLine, fetchLineEditContext, fetchServicePriceForTherapist, fetchTherapistUserId, fetchTherapists } from '../../services/api';
 import { eligibleFor, overlapNote, clockToMin, rangeLabel } from '../../utils/staffFit';
-import { bookedPriceOf, priceVerdict, needsReason, scaleShares, reasonChipsFor, keepReason } from '../../utils/lineEdit';
+import { bookedPriceOf, priceVerdict, needsReason, scaleShares, reasonChipsFor, keepReason, RAISE_REASONS, LOWER_REASONS } from '../../utils/lineEdit';
 
 // ZNLY-615: "Edit <service>" at checkout. One sheet edits the team member and the price of ONE service line, for this bill only
 // (the service's own price never changes). One Apply saves both together through edit_checkout_line (migration 492); the database
 // re-checks every rule (limits, the paid floor, availability, who may), this screen only explains them before Apply.
 // Desktop = centred dialog, phone = bottom sheet (ModalShell sheet).
 const fmt = (n) => Number(n || 0).toLocaleString('en-IN');
+const REASONS = [...RAISE_REASONS, ...LOWER_REASONS];
 const round2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 const FIELD = 'w-full h-11 px-3 rounded-[10px] border border-[#C9CAC7] bg-white text-[16px] focus:outline-hidden focus:border-primary focus:ring-[3px] focus:ring-primary/15';
 
@@ -35,8 +36,10 @@ const Note = ({ tone = 'info', icon = 'Info', children }) => (
  * bookingId: the service line. branchId / date (optional): the line's branch and day when the host already has them, so the staff list and the free/busy read start with the sheet
  * instead of after the context arrives (the context's own values win once it is there). therapists: the branch's staff [{id, name}]. role: the caller's role. tipNote(oldId, newId) => string | null
  * ({fromUser, toUser, from, to}: the checkout's own tip, so the sheet can say it moves). onSaved({ oldIds, newIds }) runs after a successful save (the host reloads).
+ * draft: a service still in the New booking form (no line saved yet): { name, serviceId, therapistId, tiered, listPrice, price, reason }. Nothing is saved here:
+ * onDraft({ price, reason }) hands the choice back, and the form saves it through edit_checkout_line once the booking exists.
  */
-const EditLineSheet = ({ bookingId, branchId: hostBranch = null, date: hostDate = null, therapists: hostStaff = [], role = 'staff', tipNote = null, onClose, onSaved, onOpenBooking = null }) => {
+const EditLineSheet = ({ priceOnly = false, draft = null, onDraft = null, bookingId, branchId: hostBranch = null, date: hostDate = null, therapists: hostStaff = [], role = 'staff', tipNote = null, onClose, onSaved, onOpenBooking = null }) => {
   const { allowStaffOverlap } = useOrg();
   const [ctx, setCtx] = useState(null);
   const [loadedStaff, setLoadedStaff] = useState([]); // hosts that have no staff list: read the booking's branch once the sheet is open
@@ -56,6 +59,18 @@ const EditLineSheet = ({ bookingId, branchId: hostBranch = null, date: hostDate 
 
   useEffect(() => {
     let live = true;
+    if (draft) {
+      const show = (list) => {
+        if (!live) return;
+        setCtx({ booking: { base_amount: list, discount_amount: 0, service: { name: draft.name } } });
+        setPriceText(String(draft.price ?? list));
+        setReason(draft.reason ? (REASONS.includes(draft.reason) ? draft.reason : 'Other…') : ''); setOther(draft.reason || '');
+      };
+      // A tiered service is measured against the picked person's own price, as the database will.
+      const own = draft.tiered && draft.therapistId ? fetchServicePriceForTherapist(draft.serviceId, draft.therapistId) : Promise.resolve({});
+      own.then(({ data }) => show(data ?? draft.listPrice));
+      return () => { live = false; };
+    }
     fetchLineEditContext(bookingId).then(({ data, error: e }) => {
       if (!live) return;
       if (e || !data) { setLoadErr(e?.message || 'Could not open this service. Try again.'); return; }
@@ -67,7 +82,7 @@ const EditLineSheet = ({ bookingId, branchId: hostBranch = null, date: hostDate 
       setCtx(data); setIds(start); setPriceText(String(cur)); setUserIds(data.userIdOf || {});
     });
     return () => { live = false; };
-  }, [bookingId]);
+  }, [bookingId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const b = ctx?.booking;
   const branchId = b?.branch_id || hostBranch; const dayDate = b?.date || hostDate;
@@ -138,13 +153,14 @@ const EditLineSheet = ({ bookingId, branchId: hostBranch = null, date: hostDate 
   const reasonChips = reasonChipsFor({ kind: verdict.kind, priceChanged });
   useEffect(() => { setReason((cur) => keepReason(cur, reasonChips)); }, [reasonChips]);   // a stale raise reason can't ride on a lower price
   const reasonText = reason === 'Other…' ? other.trim() : reason;
-  const nothing = !staffChanged && priceNum === curPrice; // against the SAVED price: Reset to the booked price after a raise is a real change
-  const reasonNeeded = !nothing && needsReason({ kind: verdict.kind, override: needOverride });
+  const nothing = !staffChanged && priceNum === (draft ? Number(draft.price ?? curPrice) : curPrice) && (!draft?.price || reasonText === draft.reason); // against the SAVED price: Reset to the booked price after a raise is a real change
+  const reasonNeeded = (!!draft || !nothing) && needsReason({ kind: verdict.kind, override: needOverride });
   const reasonOk = !reasonNeeded || !!reasonText;
   const blocked = verdict.kind === 'invalid' || verdict.kind === 'blocked' || verdict.kind === 'below_paid';
   const canApply = !!b && !saving && !tierLoading && !nothing && !blocked && reasonOk;
 
   const apply = async () => {
+    if (draft) { onDraft(verdict.kind === 'same' ? { price: '', reason: '' } : { price: String(priceNum), reason: reasonText }); return; }
     setSaving(true); setError('');
     const { data, error: err } = await editCheckoutLine({
       bookingId, therapistIds: staffChanged ? ids : null, price: touched || priceChanged ? priceNum : null,
@@ -170,7 +186,7 @@ const EditLineSheet = ({ bookingId, branchId: hostBranch = null, date: hostDate 
   return (
     <ModalShell sheet onClose={saving ? undefined : onClose} className="sm:max-w-[460px] max-h-[92dvh] flex flex-col rounded-t-2xl sm:rounded-spa-lg" data-edit-line-sheet onKeyDown={(e) => e.stopPropagation()}>
       <div className="flex items-center gap-2 px-5 pt-4 pb-1">
-        <h2 className="flex-1 min-w-0 truncate text-[16px] font-semibold">Edit {b?.service?.name || 'service'}</h2>
+        <h2 className="flex-1 min-w-0 truncate text-[16px] font-semibold">{priceOnly ? 'Change price · ' : 'Edit '}{b?.service?.name || 'service'}</h2>
         <button type="button" onClick={onClose} disabled={saving} aria-label="Close" className="w-8 h-8 grid place-items-center text-text-tertiary"><Icon name="X" size={16} /></button>
       </div>
       {!b ? (
@@ -181,7 +197,7 @@ const EditLineSheet = ({ bookingId, branchId: hostBranch = null, date: hostDate 
             onClick={(ev) => { const root = ev.currentTarget; setTimeout(() => { const lb = root.querySelector('[role="listbox"]'); setListOpen(!!lb); lb?.scrollIntoView?.({ block: 'nearest' }); }, 0); }}>
             <p className="text-[12.5px] text-text-tertiary mb-3.5">For this bill only. The service's own price doesn't change.</p>
 
-            {isCombo ? (
+            {priceOnly ? null : isCombo ? (
               <div className="mb-3.5 flex flex-wrap items-center gap-2 rounded-[10px] border border-dashed border-[#C9CAC7] px-3 py-2.5 text-[13px] text-[#515152]">
                 <Icon name="Info" size={14} className="flex-none" />
                 <span>Staff: {ctx.comboItems.map((c) => `${c.service?.name || 'Step'} · ${c.therapist?.name || 'unassigned'}`).join(', ')}</span>
@@ -218,7 +234,7 @@ const EditLineSheet = ({ bookingId, branchId: hostBranch = null, date: hostDate 
             {b.member_discount === 'applied' && verdict.kind === 'up' && <Note icon="Star">The member discount applies to the new price.</Note>}
             {b.member_discount === 'applied' && (verdict.kind === 'down') && <Note icon="Star">This replaces the member discount. You can use the member discount again from the checkout.</Note>}
 
-            {nothing && priceChanged && <Note>This price was already edited. Change the price or the team member to edit it again.</Note>}
+            {nothing && priceChanged && <Note>This price was already edited. Change the price{priceOnly ? '' : ' or the team member'} to edit it again.</Note>}
 
             {shares && (
               <div className="mt-3 rounded-[10px] border border-[#E7E8E6] overflow-hidden text-[13px]">

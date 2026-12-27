@@ -12,7 +12,7 @@ import { friendlyError } from '../../utils/friendlyError';
 
 // The ⋮ → Edit of ONE service, opened under that service's row in the booking panel: change its service and/or staff, Save.
 // Only this row goes to visit_update (key omitted = unchanged), so the other services of the booking are not touched and the panel stays open.
-const InlineEditService = ({ booking, row, therapists, dayBookings, offStaff, branchId, canViewPrices, staffLabel = 'Team member', onSaved, onCancel }) => {
+const InlineEditService = ({ booking, row, therapists, dayBookings, offStaff, branchId, canViewPrices, onChangePrice = null, staffLabel = 'Team member', onSaved, onCancel }) => {
   const { guard } = useAvailabilityGuard();
   const svcStore = usePickerList('services', branchId, true);
   const [serviceId, setServiceId] = useState(row.serviceId || '');
@@ -75,6 +75,7 @@ const InlineEditService = ({ booking, row, therapists, dayBookings, offStaff, br
           />
         )}
       />
+      {onChangePrice && <Button variant="secondary" size="sm" iconName="Banknote" onClick={onChangePrice} disabled={busy} data-edit-price>Change price</Button>}
       {error && <p role="alert" className="text-caption-1-medium text-error">{error}</p>}
       <div className="flex items-center justify-end gap-2">
         <Button variant="secondary" onClick={onCancel} disabled={busy}>Cancel</Button>

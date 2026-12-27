@@ -158,9 +158,9 @@ const ProductListPanel = ({
     </>
   );
   const sortMenu = <SortMenu sorts={SORTS} value={sort} onChange={(id) => patch({ sort: id === 'attention' ? '' : id })} />;
-  const searchBox = <SearchBox ref={searchRef} value={searchText} onChange={setSearchText} placeholder="Search product, brand or SKU" ariaLabel="Search products" />;
+  const searchBox = <SearchBox ref={searchRef} value={searchText} onChange={setSearchText} placeholder="Search product, brand or SKU" ariaLabel="Search products" className="w-full sm:min-w-[200px] sm:max-w-[300px] sm:flex-1" />;
   const toolbar = isSm
-    ? <div className="flex items-center gap-2 pt-3.5 pb-2 flex-wrap"><ListTotal count={loading ? null : filtered.length} noun={filtered.length === 1 ? 'product' : 'products'} /><div className="flex flex-wrap items-center gap-2.5 sm:ml-auto">{chips}{sortMenu}{searchBox}</div></div>
+    ? <div className="flex items-center gap-2 pt-3.5 pb-2 flex-wrap"><ListTotal count={loading ? null : filtered.length} noun={filtered.length === 1 ? 'product' : 'products'} /><div className="flex flex-wrap items-center gap-2.5 sm:flex-1 sm:min-w-0 sm:justify-end">{chips}{sortMenu}{searchBox}</div></div>
     : <div className="pt-3 pb-1"><ListTotal count={loading ? null : filtered.length} noun={filtered.length === 1 ? 'product' : 'products'} /></div>;
 
   const showCategory = wLg;

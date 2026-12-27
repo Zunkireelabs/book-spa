@@ -55,7 +55,7 @@ const SuppliersPanel = ({ catalog, rows, today, isOverall, canManage, stickyTop,
       <div ref={blockRef} className={`sticky z-sticky-filter bg-white ${CARD_TOP}`} style={{ top: stickyTop }}>
         <div className="flex items-center gap-2 pt-3 pb-2 flex-wrap">
           <ListTotal count={list.length} noun={list.length === 1 ? 'supplier' : 'suppliers'} />
-          <div className="flex flex-wrap items-center gap-2.5 sm:ml-auto">
+          <div className="flex flex-wrap items-center gap-2.5 sm:flex-1 sm:min-w-0 sm:justify-end">
             <SearchBox ref={searchRef} value={query} onChange={setQuery} placeholder="Search supplier" ariaLabel="Search suppliers" />
             {canManage && <PrimaryButton icon="Plus" onClick={onNew} data-new-supplier>New supplier</PrimaryButton>}
           </div>

@@ -10,6 +10,8 @@ import StaffPickRow from '../../../../components/ui/StaffPickRow';
 import StaffPicker from '../../../../components/ui/StaffPicker';
 import RoomPickRow from '../../../../components/ui/RoomPickRow';
 import useServicePickerData from '../../../../hooks/useServicePickerData';
+import EditLineSheet from '../../../../components/ui/EditLineSheet';
+import { useAuth } from '../../../../contexts/AuthContext';
 import { DropdownItem } from 'components/base/dropdown/dropdown';
 import SideMenu, { MENU_DIVIDER } from '../../../../components/ui/SideMenu';
 import { staffDayRanges, pickedRowStatusMulti, rangeLabel, ownRowBookings } from '../../../../utils/staffFit';
@@ -25,15 +27,19 @@ import { Checkbox } from 'components/base/checkbox/checkbox';
 // One extra service. It runs the SAME live checks as a single booking (shift / break / leave / blocked / clash, from the availability rule and the day's
 // bookings) for ITS OWN staff and time, and reports the reason upward, so Create stays off with the reason on THIS row (nothing is made before every row passes).
 const ExtraRow = ({
-  r, i, t, svc, patch, remove, problem, ownProblem, onProblem, errorRow, errorText, flashRow, editMode = false, errorStaff = false, isFirst = false, solo = false, first1 = null, confirm = null, tick = null, staffRing = '', flat = false,
+  r, i, t, svc, patch, remove, problem, ownProblem, onProblem, errorRow, errorText, flashRow, editMode = false, errorStaff = false, isFirst = false, solo = false, first1 = null, fold = false, tick = null, staffRing = '', flat = false,
   services, branchId, tiers = {}, canViewPrices, pickerPeople, dayBookings, dayOff, bookingDate, allowStaffOverlap, staffLabel, staffLabelPlural, branchHours, siblings = [], offset = 0, isLast = true, rooms = null, roomBookings = [],
 }) => {
   const [open, setOpen] = React.useState(false);   // a finished service above the one being added folds to a summary (like the booked services); tap to edit
   const [snap, setSnap] = React.useState(null);   // the values when Edit opened: Cancel puts them back, Save changes keeps them
   const [editing, setEditing] = React.useState(false);   // wizard + rooms: tapping the folded card brings back Service / Staff / Room; it folds again once a room is picked (no Cancel / Save step)
+  const edit = () => { if (fold && !flat && rooms?.length > 0) { setEditing(true); return; } setSnap({ serviceId: r.serviceId, therapistId: r.therapistId, start: r.start, price: r.price ?? '', priceReason: r.priceReason || '' }); setOpen(true); };
+  const [staffOpen, setStaffOpen] = React.useState(false);
+  const { profile: viewer } = useAuth();
+  const [priceSheet, setPriceSheet] = React.useState(false);   // a saved service's price is changed in the shared price popup (EditLineSheet), the same one the booking panel and checkout use
+  const [priceSaved, setPriceSaved] = React.useState(false);
+  const [priceDraft, setPriceDraft] = React.useState(false);
   const [roomPicked, setRoomPicked] = React.useState(false);   // the card stays open on its Room row until a room (or "Any available") is picked, then folds
-  const edit = () => { if (!!confirm && !flat && rooms?.length > 0) { setEditing(true); return; } setSnap({ serviceId: r.serviceId, therapistId: r.therapistId, start: r.start }); setOpen(true); };
-  const [staffOpen, setStaffOpen] = React.useState(false);   // person cards: the folded card's staff name opens the staff list
   const [changeSig, setChangeSig] = React.useState(0);   // the ⋮ menu's Change service: opens this card's service picker
   const needsStaff = !svc || svc.requires_therapist !== false;
   const picked = r.therapistId ? [pickerPeople.find((p) => p.id === r.therapistId) || { id: r.therapistId, name: 'Selected' }] : [];
@@ -60,7 +66,8 @@ const ExtraRow = ({
   const staffShows = !!(svc && needsStaff && r.therapistId && staffText);   // the staff card itself carries the reason, so it never says "Free" next to it
   const dp = svc ? displayPrice(svc, tiers?.[svc.id]) : null;   // the same price the service list shows (a tiered service: its lowest tier, "from")
   const listPrice = dp ? dp.amount : null;
-  const priceText = listPrice != null ? `${dp?.from ? 'from ' : ''}${formatNPR(listPrice)}` : '';
+  const typedPrice = r.price !== '' && r.price != null && Number.isFinite(Number(r.price));
+  const priceText = typedPrice ? formatNPR(Number(r.price)) : listPrice != null ? `${dp?.from ? 'from ' : ''}${formatNPR(listPrice)}` : '';
   const staffPicker = (close) => (
               <StaffPicker
  boxed
@@ -82,8 +89,14 @@ const ExtraRow = ({
             renderPicker={staffPicker}
           />
   );
+  // The one shared price popup (booking panel, checkout and here): a service still in the form hands back its price + reason, saved with the booking.
+  const pricePopup = priceDraft && (
+    <EditLineSheet priceOnly role={viewer?.role} onClose={() => setPriceDraft(false)}
+      draft={{ name: svc?.name, serviceId: svc?.id, therapistId: r.therapistId, tiered: svc?.price_type === 'tiered', listPrice, price: typedPrice ? Number(r.price) : null, reason: r.priceReason || '' }}
+      onDraft={({ price, reason }) => { patch(r.key, { price, priceReason: reason }); setPriceDraft(false); }} />
+  );
   const needRoom = rooms?.length > 0 && !!svc && !roomPicked && !r.roomId && !r.bookingId;
-  if ((!isLast || ((!!confirm || flat) && !needRoom)) && !open && !editing && svc && !shown && !locked) {
+  if ((!isLast || ((fold || flat) && !needRoom)) && !open && !editing && svc && !shown && !locked) {
     const who = picked[0]?.name;
     const roomName = (rooms || []).find((x) => x.id === r.roomId)?.name;
     const price = canViewPrices ? priceText : '';
@@ -98,35 +111,36 @@ const ExtraRow = ({
     return (
       <div className="rounded-2lg border border-border bg-surface px-3 py-2.5 space-y-2" data-qc-field={isFirst ? 'service' : `service-x${i - 1}`} data-service-folded>
       {/* Desktop: one row. Phone: name + status + price + menu on line 1, time + staff on line 2 (same as the booking panel rows). */}
-      <div className="grid w-full grid-cols-[minmax(0,1fr)_auto_auto_auto] items-center gap-x-2 gap-y-0.5">
+      <div className="grid w-full grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-2 gap-y-0.5">
         <div className="contents">
         <button type="button" onClick={edit} aria-label={`Edit service ${n}`} className="contents text-left">
-          {(!solo || offset > 0) && <p className="text-caption-1-medium text-text-secondary col-span-4">Service {n}</p>}
+          {(!solo || offset > 0) && <p className="text-caption-1-medium text-text-secondary col-span-3">Service {n}</p>}
           <p className="min-w-0 truncate text-body-medium font-medium text-text-primary order-1">{svc.name}</p>
-          {!needsStaff && <p className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-caption-1-medium text-text-secondary order-5 col-span-4">
+          {!needsStaff && <p className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-caption-1-medium text-text-secondary order-5 col-span-3">
             <span className="shrink-0 whitespace-nowrap tabular-nums">{rangeLabel(t.startMin, t.endMin)}</span>
             <span className="flex min-w-0 items-center gap-1 font-semibold"><StaffIcon size={14} className="shrink-0" /><span className="truncate">{who || 'Unassigned'}</span></span>
             {roomChip}
           </p>}
         </button>
         {needsStaff && (
-          <div className="flex min-w-0 flex-nowrap items-center gap-x-2.5 gap-y-0.5 text-caption-1-medium text-text-secondary order-5 col-span-4">
+          <div className="flex min-w-0 flex-nowrap items-center gap-x-2.5 gap-y-0.5 text-caption-1-medium text-text-secondary order-5 col-span-3">
             <span className="shrink-0 whitespace-nowrap tabular-nums">{rangeLabel(t.startMin, t.endMin)}</span>
             <button type="button" onClick={() => setStaffOpen((o) => !o)} aria-expanded={staffOpen} aria-label={`${staffLabel} for service ${n}: ${who || 'Unassigned'}`} className="flex min-w-0 items-center gap-1 font-semibold hover:text-text-primary"><StaffIcon size={14} className="shrink-0" /><span className="truncate">{who || 'Unassigned'}</span></button>
             {roomChip}
           </div>
         )}
         </div>
-        <span className="flex items-center gap-1 order-2">{typeof confirm === 'function' ? confirm(r.key) : confirm}</span>
         {price && <span className="order-3 shrink-0 whitespace-nowrap text-right text-body-medium text-text-primary tabular-nums">{price}</span>}
         <span className="block order-4"><SideMenu label={`Actions for service ${n}`}>{(close) => (<>
           <DropdownItem onSelect={() => { close(); edit(); }}><Icon name="Pencil" size={18} className="text-text-tertiary" />Edit</DropdownItem>
           <DropdownItem onSelect={() => { close(); edit(); setChangeSig((v) => v + 1); }}><Icon name="ArrowLeftRight" size={18} className="text-text-tertiary" />Change service</DropdownItem>
+          {canViewPrices && !locked && r.bookingId && <DropdownItem onSelect={() => { close(); setPriceSheet(true); }}><Icon name="Tag" size={18} className="text-text-tertiary" />Change price</DropdownItem>}
           {(!solo || flat || !editMode) && <>{MENU_DIVIDER}
           <DropdownItem onSelect={() => { close(); remove(r.key); }} className="text-error"><Icon name="Trash2" size={18} />Remove service</DropdownItem></>}
         </>)}</SideMenu></span>
       </div>
       {needsStaff && staffOpen && <div className="border-t border-border pt-2">{staffPicker(() => setStaffOpen(false))}</div>}
+      {priceSheet && <EditLineSheet priceOnly bookingId={r.bookingId} role={viewer?.role} onClose={() => setPriceSheet(false)} onSaved={() => { setPriceSheet(false); setPriceSaved(true); }} />}
       </div>
     );
   }
@@ -139,6 +153,7 @@ const ExtraRow = ({
           {locked ? <span className="inline-flex items-center gap-1 text-caption-1-medium text-text-secondary" data-row-locked><Icon name="Lock" size={12} /> {locked}</span> : solo ? null : (
           <SideMenu label={`Actions for service ${n}`}>{(close) => (<>
             <DropdownItem onSelect={() => { close(); setChangeSig((v) => v + 1); }}><Icon name="ArrowLeftRight" size={18} className="text-text-tertiary" />Change service</DropdownItem>
+            {canViewPrices && !locked && r.bookingId && <DropdownItem onSelect={() => { close(); setPriceSheet(true); }}><Icon name="Tag" size={18} className="text-text-tertiary" />Change price</DropdownItem>}
             {MENU_DIVIDER}
             <DropdownItem onSelect={() => { close(); remove(r.key); }} className="text-error"><Icon name="Trash2" size={18} />Remove service</DropdownItem>
           </>)}</SideMenu>)}
@@ -149,7 +164,6 @@ const ExtraRow = ({
         <div className="flex items-center justify-between gap-3">
           {t.start ? <p className="inline-flex items-center gap-1.5 text-body-medium font-body-medium text-text-primary" data-service-time><Icon name="Clock" size={14} className="shrink-0 text-text-secondary" />{rangeLabel(t.startMin, t.endMin)}</p> : <span />}
           <span className="flex items-center gap-3">
-            {typeof confirm === 'function' ? confirm(r.key) : confirm}
             {canViewPrices && priceText && <span className="text-body-medium font-body-medium text-text-primary tabular-nums" data-service-summary>{priceText}</span>}
           </span>
         </div>
@@ -171,6 +185,17 @@ const ExtraRow = ({
         </div>
       )}
       <div className={flat ? 'contents' : 'flex flex-wrap items-center gap-x-6 gap-y-2.5 empty:hidden'}>
+      {canViewPrices && !locked && (r.bookingId || !editMode) && ( /* editing a booking: a service added there is priced once it is saved */
+        // ONE price control: the price and the same "Change price" button the booking panel uses. A saved line opens the shared price popup;
+        // a service still inside this form (no line yet) opens the same popup, which hands the price and reason back to this card.
+        <div className={`flex text-body-medium text-text-primary ${flat ? 'min-w-0 flex-col gap-1.5' : 'items-center gap-3'}`} data-service-price-edit>
+          <span className="font-body-medium">Price</span>
+          <span className="tabular-nums">{priceSaved ? 'Updated' : priceText}</span>
+          <Button variant="secondary" size="sm" iconName="Banknote" data-edit-price onClick={() => (r.bookingId ? setPriceSheet(true) : setPriceDraft(true))}>Change price</Button>
+        </div>
+      )}
+      {priceSheet && <EditLineSheet priceOnly bookingId={r.bookingId} role={viewer?.role} onClose={() => setPriceSheet(false)} onSaved={() => { setPriceSheet(false); setPriceSaved(true); }} />}
+      {pricePopup}
       {(!solo || flat || (!isFirst && !locked && !r.bookingId && r.start)) && (
         <div className={flat ? 'flex min-w-0 flex-col gap-1.5' : 'ml-auto flex flex-wrap items-center justify-end gap-x-3 gap-y-1.5'}>
           {(!solo || flat) && (
@@ -212,15 +237,15 @@ const ExtraServiceRows = ({
   const patch = (key, p) => setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...p } : r)));
   const remove = (key) => { const gone = rows.find((r) => r.key === key); if (gone?.bookingId) onRemoved?.(gone.bookingId); setRows((rs) => rs.filter((r) => r.key !== key)); };
   const byId = new Map((services || []).map((s) => [s.id, s]));
-  const sum = bookingTotal(first, rows, services);
+  const sum = bookingTotal(first, rows, services, tiers);
 
-  const shared = { flat, confirm: firstCard?.confirm, tick, services, branchId, tiers, canViewPrices, pickerPeople, dayBookings, dayOff, bookingDate, allowStaffOverlap, staffLabel, staffLabelPlural, branchHours, offset, rooms, roomBookings };
+  const shared = { flat, fold: firstCard?.fold, tick, services, branchId, tiers, canViewPrices, pickerPeople, dayBookings, dayOff, bookingDate, allowStaffOverlap, staffLabel, staffLabelPlural, branchHours, offset, rooms, roomBookings };
   // Service 1 (the panel's own service): the same card as every extra, mapped onto the panel's state. Its start IS the top date/time field.
   const f = firstCard;
   const firstStartMin = (() => { const m = /^(\d{1,2}):(\d{2})/.exec(f?.start || ''); return m ? Number(m[1]) * 60 + Number(m[2]) : 0; })();
   const firstDur = first?.duration_minutes || 0;
   const firstT = { start: f?.start || '', end: minToClock(firstStartMin + firstDur), startMin: firstStartMin, endMin: firstStartMin + firstDur };
-  const firstRow = { key: 'first', serviceId: f?.serviceId || '', therapistId: f?.therapistId || '', start: f?.start || '', locked: f?.locked || '', roomId: f?.roomId || '' };
+  const firstRow = { key: 'first', serviceId: f?.serviceId || '', therapistId: f?.therapistId || '', start: f?.start || '', price: f?.price ?? '', priceReason: f?.priceReason || '', locked: f?.locked || '', roomId: f?.roomId || '' };
   // Every row of this booking (Service 1 + extras) as { key, staffId, start, end, service }: each row warns about the OTHER rows' staff too.
   const allRows = [{ key: 'first', serviceId: firstRow.serviceId, staffId: firstRow.therapistId, start: firstT.startMin, end: firstT.endMin, service: first?.name || '' },
     ...rows.map((r, i) => ({ key: r.key, serviceId: r.serviceId, staffId: r.therapistId, start: times[i]?.startMin, end: times[i]?.endMin, service: byId.get(r.serviceId)?.name || '' }))];
@@ -229,6 +254,7 @@ const ExtraServiceRows = ({
     if ('serviceId' in p) f.onService(p.serviceId);
     if ('therapistId' in p) f.onStaff(p.therapistId);
     if ('start' in p) f.onStart(p.start);
+    if ('price' in p) f.onPrice(p.price, p.priceReason);
     if ('roomId' in p) f.onRoom?.(p.roomId);
   };
   return (

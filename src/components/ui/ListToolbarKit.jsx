@@ -40,16 +40,16 @@ export const ToggleChip = ({ label, onClick }) => (
   </span>
 );
 
-// "All services", "All staff", "All categories", "All statuses"; a label that is not a plain noun ("Sold by", "Who", "Counts as") shows as it is.
-export const allOptionText = (label) => {
+// Dashed filter chip: "+ Therapist"; once set it turns solid with the value and an × to clear.
+// "All services", "All branches", "All categories", "All staff"; a label that is not a plain noun ("Sold by", "Who", "Counts as") shows as it is.
+export const allLabel = (label) => {
   const l = String(label).toLowerCase();
   if (/\b(by|at|as|free|happened)$|^who$/.test(l)) return String(label);
-  if (/(us|ss)$/.test(l)) return `All ${l}es`;
-  if (/(s|ff)$/.test(l)) return `All ${l}`;
-  return `All ${/[^aeiou]y$/.test(l) ? `${l.slice(0, -1)}ies` : `${l}s`}`;
+  if (/(ss|us|x|ch|sh)$/.test(l)) return `All ${l}es`;
+  if (/[^aeiou]y$/.test(l)) return `All ${l.slice(0, -1)}ies`;
+  return `All ${/(s|ff)$/.test(l) ? l : `${l}s`}`;
 };
 
-// Dashed filter chip: "+ Therapist"; once set it turns solid with the value and an × to clear.
 export const FilterChip = ({ label, value, options, onChange, selectedLabel }) => {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
@@ -67,8 +67,7 @@ export const FilterChip = ({ label, value, options, onChange, selectedLabel }) =
   // Desktop: always the BoardUI Select (Customers data-table header; long lists scroll and type-ahead). Phone keeps the searchable bottom sheet.
   if (!phone) {
     const ALL = '__all';
-    const l = String(label).toLowerCase();
-    const allText = allOptionText(label);
+    const allText = allLabel(label);
     return (
       <Select aria-label={String(label)} isDisabled={options.length === 0} className="shrink-0" popoverClassName="min-w-40" selectedKey={set ? String(value) : ALL}
         onSelectionChange={(k) => onChange(k === ALL ? '' : options.find((o) => String(o.id) === String(k))?.id)}>
@@ -88,7 +87,7 @@ export const FilterChip = ({ label, value, options, onChange, selectedLabel }) =
       {/* Phone: the same look as the desktop Select ("All categorys ▾", grey, rounded-2lg); a tap opens the searchable bottom sheet. */}
       <span className={`h-10 rounded-2lg inline-flex items-center text-body-medium border border-border-button-default ${set ? 'bg-background-primary-default text-text-primary' : 'bg-background-secondary-default text-text-secondary'}`}>
         <Button variant="ghost" size="sm" onClick={() => setOpen((o) => !o)} className="h-full rounded-2lg" aria-haspopup="listbox" aria-expanded={open}>
-          {set ? `${label}: ${selectedLabel}` : (() => { const l = String(label).toLowerCase(); return `All ${/(s|ff)$/.test(l) ? l : `${l}s`}`; })()}
+          {set ? `${label}: ${selectedLabel}` : allLabel(label)}
           {!set && <Icon name="ChevronDown" size={16} />}
         </Button>
         {set && <Button variant="ghost" size="xs" iconOnly iconName="X" onClick={() => onChange('')} aria-label={`Clear ${label}`} className="mr-1 -ml-1" />}

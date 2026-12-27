@@ -219,12 +219,19 @@ const BookingServicesBlock = ({
   onViewEarlier,
   allDue = 0,       // this booking's to-pay + the ticked earlier bookings (the Checkout button's number)
   earlier = 0,      // the client's balance from earlier bookings: shown under To pay, never added to it
+  lineEdits = [],   // saved price edits, newest first: an edited price shows the old one crossed out
   loading = false,  // rows not loaded yet: the pulse placeholder (never another layout)
 }) => {
   const [use24hPref] = useUse24h();
   const use24h = use24hProp ?? use24hPref;
   if (loading) return <BlockSkeleton dateLabel={dateLabel} />;
   if (!block?.show) return null;
+  // Same rule as checkout: the edit only counts while its base is still the row's base (nothing repriced it since).
+  const priceOf = (r) => {
+    const e = r.dead ? null : lineEdits.find((x) => x.booking_id === r.id);
+    const was = e && Number(e.new_base) === r.base && Number(e.booked_price) !== r.final ? Number(e.booked_price) : null;
+    return <>{was != null && <span className="block text-caption-2-regular text-text-tertiary line-through" data-was-price>{npr(was)}</span>}{npr(r.final)}</>;
+  };
   // Staff / Discount / Payment: just ONE plain summary line (the tab body lists the services itself, with that tab's control on each row).
   if (mode === 'strip') {
     return (
@@ -239,7 +246,7 @@ const BookingServicesBlock = ({
           {block.rows.map((r) => (
             <li key={r.id} className={`flex items-center gap-2 px-3 py-2.5 ${r.id === block.openId && block.rows.length > 1 ? 'bg-accent-50 shadow-[inset_3px_0_0_var(--color-accent-500)]' : ''}`} data-block-row={r.id} data-open={r.id === block.openId ? 'true' : undefined}>
               <RowMain r={r} use24h={use24h} own />
-              {canViewPrices && <span className={`text-body-medium tabular-nums shrink-0 ${r.dead ? 'line-through text-text-tertiary' : 'text-text-primary'}`}>{npr(r.final)}</span>}
+              {canViewPrices && <span className={`text-right text-body-medium tabular-nums shrink-0 ${r.dead ? 'line-through text-text-tertiary' : 'text-text-primary'}`}>{priceOf(r)}</span>}
             </li>
           ))}
         </ul>
@@ -271,7 +278,7 @@ const BookingServicesBlock = ({
                     <RowMain split={mode === 'full'} r={r} compact={mode === 'strip'} use24h={use24h} chip={showWord ? wordChipOf(r, acts?.lock) : null} lock={acts?.lock} own={mode === 'full'} tail={lockTail(r, acts, showWord)} />
                   </button>
                   <RowStep acts={acts} busy={busyId === r.id} name={r.name} className="max-sm:order-2" />
-                  {canViewPrices && <span className={`w-24 max-sm:order-3 max-sm:w-auto text-right text-body-medium tabular-nums shrink-0 ${r.dead ? 'line-through text-text-tertiary' : 'text-text-primary'}`}>{npr(r.final)}</span>}
+                  {canViewPrices && <span className={`w-24 max-sm:order-3 max-sm:w-auto text-right text-body-medium tabular-nums shrink-0 ${r.dead ? 'line-through text-text-tertiary' : 'text-text-primary'}`}>{priceOf(r)}</span>}
                   {(mode !== 'full' || r.dead) && <Chip status={r.status} />}
                   <span className="contents max-sm:block max-sm:order-4">{((acts && (acts.start || acts.done || acts.confirm || acts.remove || acts.edit)) || len) ? <RowMenu r={r} acts={acts || {}} len={len} busy={busyId === r.id} /> : <span className="w-9 shrink-0" aria-hidden />}</span>
                 </div>
@@ -285,7 +292,7 @@ const BookingServicesBlock = ({
                 {tickable && <span className="w-4 shrink-0" aria-hidden />}
                 <RowMain r={r} use24h={use24h} own chip={r.dead ? null : wordChipOf(r)} />
                 <span className={`${STEP_W} shrink-0`} aria-hidden />
-                {canViewPrices && <span className="w-24 max-sm:w-20 text-right text-body-medium tabular-nums shrink-0 text-text-primary">{npr(r.final)}</span>}
+                {canViewPrices && <span className="w-24 max-sm:w-20 text-right text-body-medium tabular-nums shrink-0 text-text-primary">{priceOf(r)}</span>}
                 <span className="w-9 shrink-0" aria-hidden />
               </button>
             </li>

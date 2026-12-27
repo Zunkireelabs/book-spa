@@ -19,7 +19,7 @@ const SECTION = 'text-caption-2-medium text-text-tertiary uppercase tracking-wid
 // Package detail in the right-hand panel (V20): who holds it, how many sessions are left (one box per session), the sessions used
 // so far, and the payment. Session redemptions run through redeem_package_session() at checkout, so nothing here records usage;
 // the admin-only "Correct sessions" sub-view stays in the ⋯ menu.
-const PackageDetailPanel = ({ packageId, today: todayProp, readOnly = false, canBook = false, onBook, width = '460px', onClose, onChanged }) => {
+const PackageDetailPanel = ({ packageId, today: todayProp, readOnly = false, canBook = false, onBook, width, onClose, onChanged }) => {
   const { orgSlug } = useParams();
   const { profile } = useAuth();
   const { orgName } = useOrg();

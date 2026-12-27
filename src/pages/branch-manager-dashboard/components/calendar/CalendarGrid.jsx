@@ -920,14 +920,18 @@ const CalendarGrid = ({
     );
   };
 
+  // The draft's services (one ghost each) and the column each one is drawn in; none for a block / transfer preview or another day.
+  const draftServices = (day) => (draftGhost && !draftGhost.kind && draftGhost.startTime && draftGhost.date === day ? [draftGhost, ...(draftGhost.extras || [])] : []);
+  const draftColOf = (x, colId) => (colId === 'all' ? 'all' : (columnMode === 'room' ? x.roomId : x.therapistId) || 'unassigned');
+
   const renderDraftGhost = (colId, day, colType) => {
     if (!draftGhost) return null;
     if (draftGhost.kind === 'transfer') return renderTransferPreview(colId, day, colType);
     if (!draftGhost.startTime || draftGhost.date !== day) return null;
     if (draftGhost.kind === 'block') return renderBlockPreview(colId, day, colType);
     // One ghost per service of the draft, each on its own staff / room column.
-    const all = [draftGhost, ...(draftGhost.extras || [])];
-    const colOf = (x) => (colId === 'all' ? 'all' : (columnMode === 'room' ? x.roomId : x.therapistId) || 'unassigned');
+    const all = draftServices(day);
+    const colOf = (x) => draftColOf(x, colId);
     return all.map((d, i) => {
     if (colOf(d) !== colId) return null;
     const startMin = Number(d.startTime.slice(0, 2)) * 60 + Number(d.startTime.slice(3, 5));
@@ -941,14 +945,14 @@ const CalendarGrid = ({
     const tiny = ghostHeight < 22;
     const name = draftGhost.name ? (hideSensitive ? '•••••' : draftGhost.name) : 'New booking';
     const title = d.serviceName ? `${name} · ${d.serviceName}` : name;
-    const bad = draftGhost.overlap, pending = !bad && d.saved;   // saved but not confirmed: yellow
-    const tone = bad ? 'text-error' : pending ? 'text-warning' : 'text-primary';
+    const bad = draftGhost.overlap;
+    const tone = bad ? 'text-error' : 'text-primary';
     return (
       <div
         key={`draft-${i}`}
         data-draft-ghost="true"
         className={`absolute inset-x-0.5 rounded-spa pointer-events-none px-2 overflow-hidden z-4 border-dashed ${tiny ? 'border flex flex-col justify-center' : `border-[1.5px] ${ghostHeight >= 36 ? 'py-1' : 'py-px'}`} ${
-          bad ? 'border-error bg-error/6' : pending ? 'border-warning bg-warning/10' : 'border-primary bg-primary/6'
+          bad ? 'border-error bg-error/6' : 'border-primary bg-primary/6'
         }`}
         style={{ top: timeToTop(d.startTime), height: ghostHeight }}
       >
@@ -1668,6 +1672,7 @@ const CalendarGrid = ({
   // "+N" overflow badge past MAX_VISIBLE_OVERLAP and a hover "+" to add a booking at the cluster's start.
   const renderClusteredCards = (col, day, colBookings, v) => {
     const clusters = clusterOverlapping(colBookings, (cardMinPx / eHH) * 60); // cardMinPx = the shortest a card is drawn
+    const ghostStarts = draftServices(day).filter((x) => draftColOf(x, col.id) === col.id).map((x) => x.startTime.slice(0, 5)).sort();
     return clusters.map(cluster => {
       // Phone: at most 2 lanes; a 3rd+ overlapping booking collapses into a "+N" tile that opens the list (ZNLY-299).
       const phoneLanes = phoneDay ? assignPhoneLanes(cluster, (24 / eHH) * 60) : null;
@@ -1722,7 +1727,10 @@ const CalendarGrid = ({
             // A card that shares its lane with a later one stops just above it (never under it), at least LANE_MIN_PX tall.
             const nextInLane = useLanes ? deskLanes.placed.find((x) => x.lane === lane && x.booking.startTime > booking.startTime) : null;
             const laneCap = nextInLane ? Math.max(timeToTop(nextInLane.booking.startTime) - timeToTop(booking.startTime) - CARD_GAP, fitMulti ? cardMinPx - CARD_GAP : LANE_MIN_PX) : Infinity;
-            const drawnH = Math.min(timeToHeight(booking.startTime, booking.endTime, cardMinPx) - CARD_GAP, laneCap);
+            // A ghost card that starts at / after this booking's end counts as the next card too: the short card stops above it, as it will once saved.
+            const ghostNext = ghostStarts.find((t) => t >= String(booking.endTime).slice(0, 5));
+            const ghostCap = ghostNext ? Math.max(timeToTop(ghostNext) - timeToTop(booking.startTime) - CARD_GAP, LANE_MIN_PX) : Infinity;
+            const drawnH = Math.min(timeToHeight(booking.startTime, booking.endTime, cardMinPx) - CARD_GAP, laneCap, ghostCap);
             return (
               <CalendarBookingCard
                 isPanelSelected={!!selectedBookingId && (booking.bookingId || booking.id) === selectedBookingId}

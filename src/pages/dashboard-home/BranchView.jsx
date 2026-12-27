@@ -27,10 +27,10 @@ import { formatClockIsoNow } from '../../utils/clockTime';
 const WEEKDAY = new Date().toLocaleDateString('en-GB', { weekday: 'short', timeZone: NEPAL_TZ });
 // Delta vs the same weekday last week: green up / red down, plain "—" when there is no data to compare.
 const Delta = ({ now, prev, unit }) => {
-  if (now == null || prev == null || (unit === '%' && Number(prev) === 0)) return <span className="text-gray-400">— vs last {WEEKDAY}</span>;
+  if (now == null || prev == null || (unit === '%' && Number(prev) === 0)) return <span className="text-text-tertiary">— vs last {WEEKDAY}</span>;
   const diff = unit === 'pts' ? Math.round((now - prev) * 100) : Math.round(((now - prev) / prev) * 100);
-  if (diff === 0) return <span className="text-gray-500">same as last {WEEKDAY}</span>;
-  return <span className={diff > 0 ? 'text-success font-medium' : 'text-error font-medium'}>{diff > 0 ? '+' : '−'}{Math.abs(diff)}{unit === 'pts' ? ' pts' : '%'} <span className="text-gray-500 font-normal">vs last {WEEKDAY}</span></span>;
+  if (diff === 0) return <span className="text-text-tertiary">same as last {WEEKDAY}</span>;
+  return <span className={diff > 0 ? 'text-success text-caption-1-medium' : 'text-error text-caption-1-medium'}>{diff > 0 ? '+' : '−'}{Math.abs(diff)}{unit === 'pts' ? ' pts' : '%'} <span className="text-text-tertiary">vs last {WEEKDAY}</span></span>;
 };
 
 const WeekStrip = ({ week }) => (
@@ -138,7 +138,7 @@ const BranchView = ({ phase, data, hours, nowMin, branchId, today, role, staffLa
   const oldestOpen = needs?.oldest_not_closed;
   // Exact counts, capped lists: what is not listed is said ("N more"), never dropped.
   const moreRow = (key, kind, listed) => (counts[kind] || 0) > listed.length && (
-    <p key={`m${key}`} className="text-xs text-gray-500 pl-1 pb-1" data-more={kind}>+ {(counts[kind] || 0) - listed.length} more · <LinkButton size="xs" onClick={() => go('bookings')}>open Bookings</LinkButton></p>
+    <p key={`m${key}`} className="text-caption-1-regular text-text-tertiary pl-1 pb-1" data-more={kind}>+ {(counts[kind] || 0) - listed.length} more · <LinkButton size="xs" onClick={() => go('bookings')}>open Bookings</LinkButton></p>
   );
   const unpaidRows = owed.map((b) => (
     <Row key={`p${b.id}`} icon="HandCoins" tone="text-error" title={`Collect ${npr(b.amount_due)} · ${rowName(b)}`} sub={[`Completed ${b.date === today ? clock12(b.start_time) : shortDay(b.date)}`, paidNote(b) || 'not paid'].join(' · ')}
@@ -162,7 +162,7 @@ const BranchView = ({ phase, data, hours, nowMin, branchId, today, role, staffLa
 
   const needsCard = (
     <Card icon="Inbox" title="Needs action" count={needCount} error={badNeeds} onRetry={refresh} loading={needsLoading}>
-      {needCount === 0 && <p className="text-sm text-gray-500">Nothing needs you right now ✓</p>}
+      {needCount === 0 && <p className="text-body-regular text-text-tertiary">Nothing needs you right now ✓</p>}
       {discounts}
       {unpaidRows}{moreRow('p', 'owed', owed)}{unconfirmedRows}{moreRow('c', 'unconfirmed', unconfirmed)}{unassignedRows}{moreRow('a', 'unassigned', unassigned)}{notClosedRow}
     </Card>
@@ -186,13 +186,13 @@ const BranchView = ({ phase, data, hours, nowMin, branchId, today, role, staffLa
   const mineIn = mineNext && mineNext.status !== 'In-Progress' ? toMinHm(mineNext.start) - toMinHm(nowHm) : null;
   const mineDay = dayStatus(mineList, nowHm || '00:00');
   const myDay = mineList.length > 0 && (
-    <section className="bg-primary text-white rounded-2xl px-4 py-3 flex flex-wrap items-center gap-x-5 gap-y-2" data-myday-strip>
+    <section className="bg-surface border border-border rounded-2xl px-4 py-3 flex flex-wrap items-center gap-x-5 gap-y-2" data-myday-strip>
       <div className="min-w-0">
-        <div className="text-caption-2-regular tracking-wide opacity-75">
+        <div className="text-caption-2-regular tracking-wide text-text-tertiary">
           {mineNext ? (mineNext.status === 'In-Progress' ? 'MY DAY · WITH YOU NOW' : mineIn > 0 ? `MY DAY · NEXT CLIENT IN ${fmtDuration(mineIn).replace(/m$/, ' MIN').toUpperCase()}` : 'MY DAY · NEXT CLIENT IS DUE') : mineDay.allClosed ? 'MY DAY · ALL DONE' : 'MY DAY · NO MORE CLIENTS TODAY'}
         </div>
-        {mineNext && <div className="text-[15px] font-semibold truncate">{clock12(mineNext.start)} · {mineNext.customer || mineNext.number} · {mineNext.service}</div>}
-        <div className="text-xs opacity-85">{[mineNext?.room, !mineNext && !mineDay.allClosed ? `${mineDay.open} not closed yet` : null, `${dayProgressText({ finished: mineDay.done, total: mineDay.total, noShow: mineDay.noShow })} today`].filter(Boolean).join(' · ')}</div>
+        {mineNext && <div className="text-headline-medium text-text-primary truncate">{clock12(mineNext.start)} · {mineNext.customer || mineNext.number} · {mineNext.service}</div>}
+        <div className="text-caption-1-regular text-text-secondary">{[mineNext?.room, !mineNext && !mineDay.allClosed ? `${mineDay.open} not closed yet` : null, `${dayProgressText({ finished: mineDay.done, total: mineDay.total, noShow: mineDay.noShow })} today`].filter(Boolean).join(' · ')}</div>
       </div>
       <Button variant="secondary" size="sm" onClick={onOpenMyDay} className="ml-auto">Open my day</Button>
     </section>
@@ -202,31 +202,31 @@ const BranchView = ({ phase, data, hours, nowMin, branchId, today, role, staffLa
   const walkIn = () => { const m = Math.floor((nowMin ?? 9 * 60) / 5) * 5; openCreate({ walkIn: true, colType: freeList[0] ? 'therapist' : null, colId: freeList[0]?.therapist_id || null, hour: Math.floor(m / 60), minute: m % 60 }); };
   const frontDesk = canAct && <DeskButtons onNew={bookNow} onWalkIn={walkIn} onGo={go} extras />;
 
-  const brief = (icon, children) => badNeeds ? (
+  const brief = (tiles) => badNeeds ? (
     <div className="bg-surface border border-border rounded-2xl px-4 py-3"><LoadError onRetry={refresh} /></div>
   ) : (
-    <div className="flex items-start gap-3 bg-surface border border-border rounded-2xl px-4 py-3 text-body-regular text-text-secondary"><Icon name={icon} size={16} className="text-gray-500 mt-0.5" /><div>{children}</div></div>
+    <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">{tiles.map((t) => <Tile key={t.label} {...t} />)}</div>
   );
-  const sep = <span className="text-gray-300 mx-1.5">·</span>;
 
   let body;
   if (phase === 'prep') {
     const prepCount = unconfirmed.length + unassigned.length;
     body = (
       <>
-        {brief('Sun', <>
-          <b>{plural(pulse.bookings || 0, 'booking')}</b> today{sep}<b>{floor?.working ?? 0} of {floor?.headcount ?? 0}</b> {(staffLabelPlural || 'staff').toLowerCase()} in
-          {pulse.pending > 0 && <>{sep}<span className="text-warning">{pulse.pending} unconfirmed</span></>}
-          {unassigned.length > 0 && <>{sep}<span className="text-warning">{unassigned.length} unassigned</span></>}
-        </>)}
-        <div className="grid grid-cols-1 lg:grid-cols-5 gap-3 sm:gap-4">
-          <div className="lg:col-span-3 space-y-3 sm:space-y-4">
+        {brief([
+          { icon: 'CalendarDays', label: 'Bookings today', value: pulse.bookings || 0 },
+          { icon: 'Users', label: `${staffLabelPlural || 'Staff'} in`, value: `${floor?.working ?? 0} of ${floor?.headcount ?? 0}` },
+          { icon: 'Clock', label: 'Unconfirmed', value: pulse.pending || 0 },
+          { icon: 'UserPlus', label: 'Unassigned', value: unassigned.length },
+        ])}
+        <div className="grid grid-cols-1 lg:grid-cols-5 gap-3">
+          <div className="lg:col-span-3 space-y-3">
             <Card icon="CheckCheck" title="Get today ready" count={prepCount} error={badNeeds} onRetry={refresh}>
-              {prepCount === 0 ? <p className="text-sm text-success font-medium">All set ✓</p> : <>{discounts}{unconfirmedRows}{unassignedRows}</>}
+              {prepCount === 0 ? <p className="text-body-medium text-success">All set ✓</p> : <>{discounts}{unconfirmedRows}{unassignedRows}</>}
             </Card>
             {floorCard("Today's floor", 'Gaps of 1h or more in gold · click one to book it')}
           </div>
-          <div className="lg:col-span-2 space-y-3 sm:space-y-4">{suggestions}{nextSeven}</div>
+          <div className="lg:col-span-2 space-y-3">{suggestions}{nextSeven}</div>
         </div>
       </>
     );
@@ -234,29 +234,29 @@ const BranchView = ({ phase, data, hours, nowMin, branchId, today, role, staffLa
     const taken = pulse.revenue;
     body = (
       <>
-        {brief('Moon', <>
-          <b>{progress.finished} of {progress.total}</b> finished{progress.noShow > 0 && <> · {progress.noShow} no-show</>}
-          {canMoney && <>{sep}<b>{npr(taken)}</b> taken</>}
-          {sep}{needsLoading ? <span className="text-gray-400">loose ends…</span> : <span className={needCount ? 'text-warning' : ''}>{needCount} loose ends</span>}
-          {sep}tomorrow {data?.tomorrow?.bookings ?? 0} booked
-        </>)}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 sm:gap-4">
-          <div className="space-y-3 sm:space-y-4">
+        {brief([
+          { icon: 'CheckCheck', label: 'Finished', value: `${progress.finished} of ${progress.total}`, sub: progress.noShow > 0 ? `${progress.noShow} no-show` : null },
+          ...(canMoney ? [{ icon: 'Banknote', label: 'Taken today', value: npr(taken) }] : []),
+          { icon: 'Inbox', label: 'Loose ends', value: needsLoading ? '…' : needCount },
+          { icon: 'Sun', label: 'Booked tomorrow', value: data?.tomorrow?.bookings ?? 0 },
+        ])}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+          <div className="space-y-3">
             {canMoney && (
               <Card icon="Banknote" title="Today's money" error={bad} onRetry={refresh}>
-                <div className="text-sm divide-y divide-gray-100">
+                <div className="text-body-regular divide-y divide-separator-border">
                   {(() => { const m = foldDayMoney({ byMode: data.money.by_method, refunds: data.money.refunds }); return (<>
-                    {m.byMethod.map((r) => <div key={r.method} className="flex justify-between py-1.5"><span className="text-gray-600">{r.label}</span><b className="font-data">{npr(r.amount)}</b></div>)}
-                    {m.refunds > 0 && <div className="flex justify-between py-1.5"><span className="text-gray-600">Refunds</span><b className="font-data text-error">−{npr(m.refunds)}</b></div>}
-                    <div className="flex justify-between py-1.5"><span className="text-gray-600">Taken today</span><b className="font-data">{npr(m.taken)}</b></div>
-                    {data.money.after_close?.amount ? <div className="flex justify-between py-1.5"><span className="text-gray-600">of which collected after close <span className="text-gray-400">(not in the closed report)</span></span><b className="font-data">{npr(data.money.after_close.amount)}{data.money.after_close.cash ? ` (cash ${npr(data.money.after_close.cash)})` : ''}</b></div> : null}
+                    {m.byMethod.map((r) => <div key={r.method} className="flex justify-between py-1.5"><span className="text-text-secondary">{r.label}</span><b className="font-data">{npr(r.amount)}</b></div>)}
+                    {m.refunds > 0 && <div className="flex justify-between py-1.5"><span className="text-text-secondary">Refunds</span><b className="font-data text-error">−{npr(m.refunds)}</b></div>}
+                    <div className="flex justify-between py-1.5"><span className="text-text-secondary">Taken today</span><b className="font-data">{npr(m.taken)}</b></div>
+                    {data.money.after_close?.amount ? <div className="flex justify-between py-1.5"><span className="text-text-secondary">of which collected after close <span className="text-text-tertiary">(not in the closed report)</span></span><b className="font-data">{npr(data.money.after_close.amount)}{data.money.after_close.cash ? ` (cash ${npr(data.money.after_close.cash)})` : ''}</b></div> : null}
                     
                   </>); })()}
-                  <div className="flex justify-between py-1.5"><span className="text-gray-600">Tips (passed to staff, not revenue)</span><b className="font-data">{npr(data.money.tips)}</b></div>
+                  <div className="flex justify-between py-1.5"><span className="text-text-secondary">Tips (passed to staff, not revenue)</span><b className="font-data">{npr(data.money.tips)}</b></div>
                   <div className="flex justify-between py-2"><b>Cash expected in the drawer</b><b className="font-data">{npr(data.money.cash_expected)}</b></div>
                 </div>
                 {closed ? (
-                  <p className="text-sm text-success font-medium mt-2">Closed at {formatClockIsoNow(closed.closed_at)}{closed.closer?.full_name ? ` by ${closed.closer.full_name}` : ''} ✓</p>
+                  <p className="text-body-medium text-success mt-2">Closed at {formatClockIsoNow(closed.closed_at)}{closed.closer?.full_name ? ` by ${closed.closer.full_name}` : ''} ✓</p>
                 ) : canAct && (
                   <Button className="mt-3 max-md:min-h-11" onClick={() => setClosing((v) => !v)}>{closing ? 'Hide closing' : 'Close the day'}</Button>
                 )}
@@ -268,9 +268,9 @@ const BranchView = ({ phase, data, hours, nowMin, branchId, today, role, staffLa
               {data?.tomorrow?.unconfirmed > 0 && <Row icon="Clock" tone="text-warning" title={`${data.tomorrow.unconfirmed} not confirmed for tomorrow`} />}
             </Card>
           </div>
-          <div className="space-y-3 sm:space-y-4">
+          <div className="space-y-3">
             <Card icon="CheckCheck" title="Loose ends" count={needCount} error={badNeeds} onRetry={refresh} loading={needsLoading}>
-              {needCount === 0 && <p className="text-sm text-success font-medium">Nothing left open ✓</p>}
+              {needCount === 0 && <p className="text-body-medium text-success">Nothing left open ✓</p>}
               {discounts}{unpaidRows}{unconfirmedRows}{unassignedRows}{notClosedRow}
             </Card>
             {suggestions}
@@ -287,19 +287,19 @@ const BranchView = ({ phase, data, hours, nowMin, branchId, today, role, staffLa
           <Tile label="Free time left" value={newTenant ? '—' : fmtFreeTotal(free.total)} sub={newTenant ? 'Fills in once you take bookings' : free.biggest ? `${free.total >= 24 * 60 ? `across ${plural(free.people, (staffLabel || 'person').toLowerCase(), (staffLabelPlural || 'people').toLowerCase())} · ` : ''}Biggest gap ${fmtRange(free.biggest.from_min, free.biggest.to_min)}` : 'No gaps of 1h or more'} icon="Clock" onClick={() => go('calendar')} />
           <Tile label="Booked hours" value={newTenant || share == null ? '—' : `${sharePct(share)}%`} sub={newTenant ? 'No comparison yet' : <>Of {(staffLabel || 'staff').toLowerCase()} hours · <Delta now={share} prev={pulse.booked_share_prev} unit="pts" /></>} icon="Users" onClick={toReports} />
         </div>}
-        <div className="grid grid-cols-1 lg:grid-cols-5 gap-3 sm:gap-4">
-          <div className="lg:col-span-3 space-y-3 sm:space-y-4">
+        <div className="grid grid-cols-1 lg:grid-cols-5 gap-3">
+          <div className="lg:col-span-3 space-y-3">
             {floorCard('Live floor', 'Click a block to open it · click a gap to book it')}
             {nextSeven}
           </div>
-          <div className="lg:col-span-2 space-y-3 sm:space-y-4">{needsCard}{suggestions}</div>
+          <div className="lg:col-span-2 space-y-3">{needsCard}{suggestions}</div>
         </div>
       </>
     );
   }
 
   return (
-    <div className="space-y-3 sm:space-y-4">
+    <div className="space-y-3">
       {myDay}{frontDesk}{newTenant && setup && <SetupChecklist steps={setup.filter((s) => canOpen(s.view))} onGo={go} />}{body}
       <DashPanels panel={panel} branchId={branchId} onClose={closePanel} onChanged={refresh} onNotice={notify} />
       {toastNode}

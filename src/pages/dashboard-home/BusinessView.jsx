@@ -1,9 +1,8 @@
 import { NEPAL_TZ } from '../../utils/nepalTime';
 import { dayProgress } from '../../lib/dayProgress';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import Icon from '../../components/AppIcon';
 import Button from '../../components/ui/Button';
-import { Card, GroupBand, Row, SuggestionsCard, npr, sharePct, pctChange, plural, shortDay, weekdayName } from './dashKit';
+import { Card, GroupBand, Row, SuggestionsCard, npr, sharePct, pctChange, plural, shortDay, weekdayName, Tile } from './dashKit';
 import { approveDiscount, getDashboardScreen, rejectDiscount } from '../../services/api';
 import { waitingFromScreen } from '../../lib/dashboardNeeds';
 import { friendlyError } from '../../utils/friendlyError';
@@ -20,8 +19,8 @@ const sinceLabel = (ms, today) => {
   return formatClockIsoNow(ms);
 };
 
-const Change = ({ pct }) => (pct == null ? <span className="text-gray-400">—</span>
-  : pct === 0 ? <span className="text-gray-500">same</span>
+const Change = ({ pct }) => (pct == null ? <span className="text-text-tertiary">—</span>
+  : pct === 0 ? <span className="text-text-tertiary">same</span>
     : <span className={pct > 0 ? 'text-primary' : 'text-error'}>{pct > 0 ? '+' : '−'}{Math.abs(pct)}%</span>);
 
 /**
@@ -73,25 +72,21 @@ const BusinessView = ({ data, dataError, branchIds, today, role, onOpenBranch, o
 
   const change = pctChange(pulse.revenue, pulse.revenue_prev);
   const behind = rows.map((r) => ({ name: r.name, pct: pctChange(r.revenue, r.revenue_prev) })).filter((r) => r.pct != null && r.pct < 0).sort((a, b) => a.pct - b.pct)[0];
-  const sep = <span className="text-gray-300 mx-1.5">·</span>;
 
   return (
-    <div className="space-y-3 sm:space-y-4">
+    <div className="space-y-3">
       {dataError ? (
         <Card icon="Building2" title="Business today" error onRetry={retry} />
       ) : (
         <>
-          <div className="flex items-start gap-3 bg-white border border-gray-200 rounded-lg px-4 py-3.5 text-sm text-gray-700 leading-relaxed">
-            <Icon name="Activity" size={16} className="text-gray-500 mt-0.5 shrink-0" />
-            <div>
-              <b>{plural(pulse.bookings || 0, 'booking')}</b> across {plural(rows.length, loc, locs)}
-              {canMoney && <>{sep}<b>{npr(pulse.revenue)}</b> taken{change != null && change !== 0 && <> <span className={change > 0 ? 'text-primary font-medium' : 'text-error font-medium'}>{change > 0 ? '+' : '−'}{Math.abs(change)}%</span> vs last {weekday.slice(0, 3)}</>}</>}
-              {behind && <>{sep}{behind.name} is behind <span className="text-error">−{Math.abs(behind.pct)}%</span></>}
-              {!needsError && !needsLoading && <>{sep}<span className={needCount ? 'text-warning font-medium' : ''}>{needCount === 0 ? 'nothing needs someone' : `${needCount} ${needCount === 1 ? 'thing needs' : 'things need'} someone`}</span></>}
-            </div>
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <Tile icon="CalendarDays" label="Bookings today" value={pulse.bookings || 0} sub={`Across ${plural(rows.length, loc, locs)}`} />
+            {canMoney && <Tile icon="Banknote" label="Taken today" value={npr(pulse.revenue)} sub={change != null && change !== 0 ? <span className={change > 0 ? 'text-success' : 'text-error'}>{change > 0 ? '+' : '−'}{Math.abs(change)}% vs last {weekday.slice(0, 3)}</span> : null} />}
+            {behind && <Tile icon="Building2" label="Behind" value={<span className="text-error">−{Math.abs(behind.pct)}%</span>} sub={behind.name} />}
+            <Tile icon="Inbox" label="Needs someone" value={needsError || needsLoading ? '—' : needCount} />
           </div>
           <Card icon="Building2" title={`${wordBranchesCap()} today`} meta={`Click a row to open that ${loc}`}>
-            {rows.length === 0 ? <p className="text-sm text-gray-500">No {locs} yet.</p> : (
+            {rows.length === 0 ? <p className="text-body-regular text-text-tertiary">No {locs} yet.</p> : (
               <div className="-mx-4 -my-4">
                 <BulkBar sel={sel} tableRef={tableRef} name={locs} />
                 <Table ref={tableRef} {...sel.props} aria-label={`${wordBranchesCap()} today`} size="sm">
@@ -135,11 +130,11 @@ const BusinessView = ({ data, dataError, branchIds, today, role, onOpenBranch, o
           </Card>
         </>
       )}
-      <div className="grid grid-cols-1 lg:grid-cols-5 gap-3 sm:gap-4">
+      <div className="grid grid-cols-1 lg:grid-cols-5 gap-3">
         <div className="lg:col-span-3">
           <Card icon="Inbox" title="Needs action" count={needCount} meta="Money owed, or items a manager can't clear" error={needsError} onRetry={retry} loading={needsLoading}>
             <GroupBand>Needs you (admin)</GroupBand>
-            {discounts.length === 0 && <p className="text-sm text-gray-500 py-2.5">Nothing needs you right now ✓</p>}
+            {discounts.length === 0 && <p className="text-body-regular text-text-tertiary py-2.5">Nothing needs you right now ✓</p>}
             {discounts.map((b) => {
               const pct = Number(b.base_amount) > 0 ? Math.round((Number(b.discount_amount || 0) / Number(b.base_amount)) * 100) : null;
               return (
@@ -152,9 +147,9 @@ const BusinessView = ({ data, dataError, branchIds, today, role, onOpenBranch, o
                   </>) : null} />
               );
             })}
-            {message && <p className="text-xs text-error pb-2">{message}</p>}
+            {message && <p className="text-caption-1-regular text-error pb-2">{message}</p>}
             <GroupBand>Waiting at {locs}</GroupBand>
-            {waiting.length === 0 && <p className="text-sm text-gray-500 py-2.5">Nothing is waiting at the {locs} ✓</p>}
+            {waiting.length === 0 && <p className="text-body-regular text-text-tertiary py-2.5">Nothing is waiting at the {locs} ✓</p>}
             {waiting.map((w) => {
               const since = sinceLabel(w.since, today);
               const go = <Button size="sm" variant="ghost" onClick={() => onOpenBranch(w.branch_id)}>Open {loc}</Button>;

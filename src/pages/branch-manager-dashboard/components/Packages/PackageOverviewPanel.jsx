@@ -115,7 +115,7 @@ const PackageOverviewPanel = ({ packages, types, today, error, onRetry, onChange
   const showValid = isMd || scrollCols;
   const showGuests = isLg || scrollCols;
   const showPrice = isSm || scrollCols;
-  const searchBox = <SearchBox ref={searchRef} value={searchText} onChange={setSearchText} placeholder="Search package or service" ariaLabel="Search package types" />;
+  const searchBox = <SearchBox ref={searchRef} value={searchText} onChange={setSearchText} placeholder="Search package or service" ariaLabel="Search package types" className="w-full sm:min-w-[200px] sm:max-w-[300px] sm:flex-1" />;
   const colCount = 3 + (showSessions ? 1 : 0) + (showPrice ? 1 : 0) + (showPer ? 1 : 0) + (showValid ? 1 : 0) + (showGuests ? 1 : 0) + 1;
   const th = 'sticky z-5';
   const thTop = { top: stickyTop + blockH - 6 }; // 6px under the sticky block: no see-through seam while scrolling
@@ -196,7 +196,7 @@ const PackageOverviewPanel = ({ packages, types, today, error, onRetry, onChange
       <div ref={blockRef} className={`sticky z-sticky-filter bg-white ${CARD_TOP}`} style={{ top: stickyTop }}>
         <div className="flex flex-wrap items-center gap-2.5 pt-2.5 sm:pt-[18px] pb-2">
           <ListTotal count={loading || error ? null : visible.length} noun={visible.length === 1 ? 'package type' : 'package types'} />
-          <div className="flex flex-wrap items-center gap-2.5 sm:ml-auto max-sm:w-full">
+          <div className="flex flex-wrap items-center gap-2.5 sm:flex-1 sm:min-w-0 sm:justify-end max-sm:w-full">
             {isSm && serviceChip}
             {isSm && showMenu}
             {isSm && searchBox}

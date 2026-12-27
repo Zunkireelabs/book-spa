@@ -108,7 +108,6 @@ const VouchersPage = ({ view, branchId, readOnly = false }) => {
                 key={`${openId}:${openView || ''}`}
                 voucherId={openId}
                 initialView={openView}
-                width="460px"
                 readOnly={readOnly}
                 match={matches.get(openId) || null}
                 onClose={() => openVoucher(null)}

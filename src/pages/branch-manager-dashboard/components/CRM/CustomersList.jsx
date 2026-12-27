@@ -370,7 +370,9 @@ const CustomersList = ({ branchId, readOnly: overallReadOnly = false, onShowDupl
       <h1 className="text-title-2-medium flex items-baseline gap-2.5 text-text-primary">
         Customers{total != null && <span className="text-body-medium text-text-tertiary tabular-nums">{total}</span>}
       </h1>
-      <div className="flex gap-2">
+      {/* Subtitle like every other page; the buttons share its line. */}
+      <p className="hidden xl:block truncate text-body-regular text-text-secondary">Everyone on your customer list.</p>
+      <div className="ml-auto flex gap-2 lg:-my-1.5">
         {canExport && (
           <Button variant="secondary" size="sm" iconName="Download" onClick={exportCsv} disabled={!filteredCount || exporting}>Export</Button>
         )}
@@ -404,7 +406,7 @@ const CustomersList = ({ branchId, readOnly: overallReadOnly = false, onShowDupl
     </div>
   );
 
-  const searchBox = <SearchBox ref={searchRef} value={searchText} onChange={setSearchText} placeholder="Search name, phone or email" ariaLabel="Search customers" />;
+  const searchBox = <SearchBox ref={searchRef} value={searchText} onChange={setSearchText} placeholder="Search name, phone or email" ariaLabel="Search customers" className="w-full sm:min-w-[200px] sm:max-w-[300px] sm:flex-1" />;
   const sortMenu = <SortMenu sorts={Object.fromEntries(Object.entries(SORTS).filter(([id]) => id !== 'spent' || isMgrUp))} value={sort} onChange={(id) => patchParams({ sort: id, dir: '' })} />;
   const columnsMenu = (
     <Menu title="Columns" trigger={(open, toggle) => (
@@ -444,7 +446,7 @@ const CustomersList = ({ branchId, readOnly: overallReadOnly = false, onShowDupl
       <FilterChip label="Last visit" value={filters.last} options={LAST_VISIT_OPTIONS} onChange={setFilter('last')} selectedLabel={LAST_VISIT_OPTIONS.find((o) => o.id === filters.last)?.label} />
     </>
   );
-  const toolbar = isSm ? <div className="flex items-center gap-2 p-3 flex-wrap border border-border border-b-0 rounded-t-2xl bg-white"><ListTotal count={pageData ? filteredCount : null} noun="customers" /><div className="flex flex-wrap items-center gap-2.5 sm:ml-auto">{chips}{sortMenu}{searchBox}{columnsMenu}</div></div> : <div className="px-3 pt-3 pb-1 border border-border border-b-0 rounded-t-2xl bg-white"><ListTotal count={pageData ? filteredCount : null} noun="customers" /></div>;
+  const toolbar = isSm ? <div className="flex items-center gap-2 p-3 flex-wrap border border-border border-b-0 rounded-t-2xl bg-white"><ListTotal count={pageData ? filteredCount : null} noun="customers" /><div className="flex flex-wrap items-center gap-2.5 sm:flex-1 sm:min-w-0 sm:justify-end">{chips}{sortMenu}{searchBox}{columnsMenu}</div></div> : <div className="px-3 pt-3 pb-1 border border-border border-b-0 rounded-t-2xl bg-white"><ListTotal count={pageData ? filteredCount : null} noun="customers" /></div>;
   // Below sm only the tabs + search stick; the chips / sort / columns scroll with the page so the pinned block stays compact.
   const chipsRow = isSm ? null : <ScrollRow className="pb-2 px-3" wrapperClassName="border-x border-border" search={searchBox}>{chips}{sortMenu}{columnsMenu}</ScrollRow>;
 
@@ -518,7 +520,7 @@ const CustomersList = ({ branchId, readOnly: overallReadOnly = false, onShowDupl
   const [emptyTitle, emptyHint] = anyFilter ? ['No customers match', 'Try a different search or clear a filter.'] : (segment ? EMPTY_SEGMENT[segment] : EMPTY_TAB[tab]);
 
   return (
-    <div className="lg:pt-1 pb-6" style={{ '--cust-top': `${stickyTop}px`, '--cust-edge': `${edge}px`, '--cust-block': `${blockH}px` }}>
+    <div className="pb-6 lg:[&>[role=group]]:mt-0" style={{ '--cust-top': `${stickyTop}px`, '--cust-edge': `${edge}px`, '--cust-block': `${blockH}px` }}>
       {header}
       {spotlight}
       {strip}

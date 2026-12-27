@@ -1,50 +1,45 @@
 import { friendlyError } from '../../../../utils/friendlyError';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../../../../components/AppIcon';
-import Button from 'components/ui/Button';
-import CustomSelect from '../../../../components/ui/CustomSelect';
-import { DateField } from '../../../../components/ui/PanelFormKit';
+import { FilterChip } from '../../../../components/ui/ListToolbarKit';
+import ScrollRow from '../../../../components/ui/ScrollRow';
 import { htmlToText } from '../../../../utils/htmlToText';
 import { fetchOutreachMessages, fetchOutreachAnalytics } from '../../../../services/api';
 import { formatStampNow } from '../../../../utils/clockTime';
-import { SearchBox, ListTotal, usePaged, ListFooter } from '../Area/listKit';
+import { nepalToday } from '../../../../utils/nepalTime';
+import { rangeFor } from '../../../../services/membershipsView';
+import { SearchBox, ListTotal, usePaged, ListFooter, RangeMenu, StatusPill, EmptyBlock, ErrorBlock, useMinWidth, useSlashFocus, useStickyBlock, stickyThClass, CARD_TOP, CARD_BODY, CardBottom } from '../Area/listKit';
+import { Skeleton } from 'components/base/skeleton/skeleton';
 import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from 'components/base/table/table';
-import { useRowSelection, selectColumn, selectCell, actionColumn, actionCell, RowMenu, BulkBar } from 'components/ui/TableKit';
+import { useRowSelection, selectColumn, selectCell, BulkBar } from 'components/ui/TableKit';
 
 function formatDateTime(d) {
   if (!d) return '—';
   return formatStampNow(d);
 }
 
-const STATUS_OPTIONS = [
-  { value: '', label: 'All statuses' },
-  { value: 'queued', label: 'Queued' },
-  { value: 'review', label: 'Review' },
-  { value: 'approved', label: 'Approved' },
-  { value: 'sending', label: 'Sending' },
-  { value: 'sent', label: 'Sent' },
-  { value: 'delivered', label: 'Delivered' },
-  { value: 'failed', label: 'Failed' },
-  { value: 'cancelled', label: 'Cancelled' },
-];
+const STICKY_TOP = -12; // the page scroller has 12px top padding; pin flush under the tabs
+
+const NEUTRAL = { dot: 'var(--color-foreground-icon-tertiary)', pill: 'bg-background-tertiary-default text-text-secondary' };
+const ACCENT = { dot: 'var(--color-primary)', pill: 'bg-primary/10 text-primary' };
+const SUCCESS = { dot: 'var(--color-success)', pill: 'bg-success/10 text-success' };
+const STATUS = {
+  queued: { label: 'Queued', ...NEUTRAL },
+  review: { label: 'Review', dot: 'var(--color-warning)', pill: 'bg-warning/10 text-warning' },
+  approved: { label: 'Approved', ...ACCENT },
+  sending: { label: 'Sending', ...ACCENT },
+  sent: { label: 'Sent', ...SUCCESS },
+  delivered: { label: 'Delivered', ...SUCCESS },
+  failed: { label: 'Failed', dot: 'var(--color-error)', pill: 'bg-error/10 text-error' },
+  cancelled: { label: 'Cancelled', ...NEUTRAL },
+};
+const STATUS_OPTIONS = Object.entries(STATUS).map(([id, s]) => ({ id, label: s.label }));
 
 const CHANNEL_OPTIONS = [
-  { value: '', label: 'All channels' },
-  { value: 'email', label: 'Email' },
-  { value: 'sms', label: 'SMS' },
-  { value: 'whatsapp', label: 'WhatsApp' },
+  { id: 'email', label: 'Email' },
+  { id: 'sms', label: 'SMS' },
+  { id: 'whatsapp', label: 'WhatsApp' },
 ];
-
-const STATUS_PILL = {
-  queued: 'bg-black/5 text-text-secondary',
-  review: 'bg-warning/10 text-warning',
-  approved: 'bg-primary/10 text-primary',
-  sending: 'bg-primary/10 text-primary',
-  sent: 'bg-success/10 text-success',
-  delivered: 'bg-success/10 text-success',
-  failed: 'bg-error/10 text-error',
-  cancelled: 'bg-black/5 text-text-secondary',
-};
 
 const SUMMARY_CARDS = [
   { key: 'total', label: 'Total (30d)', icon: 'Send' },
@@ -54,7 +49,7 @@ const SUMMARY_CARDS = [
 ];
 
 // Filterable send log + a lightweight 30-day analytics summary from
-// fetchOutreachAnalytics(). The date range uses the app's DateField (mini-month popover).
+// fetchOutreachAnalytics(). Toolbar and table = the shared list look (Vouchers → Activity).
 const MessageLogPanel = () => {
   const [messages, setMessages] = useState([]);
   const [analytics, setAnalytics] = useState(null);
@@ -62,8 +57,8 @@ const MessageLogPanel = () => {
   const [error, setError] = useState(null);
   const [status, setStatus] = useState('');
   const [channel, setChannel] = useState('');
-  const [dateFrom, setDateFrom] = useState('');
-  const [dateTo, setDateTo] = useState('');
+  const [range, setRange] = useState({ id: 'all', from: '', to: '' }); // 'all' = no date filter
+  const { from: dateFrom, to: dateTo } = range;
   const [q, setQ] = useState('');
 
   const loadData = useCallback(async () => {
@@ -112,115 +107,93 @@ const MessageLogPanel = () => {
     };
   }, [analytics]);
 
+  const isSm = useMinWidth(640);
+  const today = nepalToday();
+  const searchRef = useRef(null);
+  useSlashFocus(searchRef);
+  const { blockRef, blockH, sentinelRef, stuck } = useStickyBlock(STICKY_TOP);
+  const th = `${stickyThClass(stuck)} top-(--th-top)`;
+  const anyFilter = !!(q || status || channel || range.id !== 'all');
+  const clearFilters = () => { setQ(''); setStatus(''); setChannel(''); setRange({ id: 'all', from: '', to: '' }); };
+
+  const rangeMenu = <RangeMenu id={range.id} from={dateFrom || today} to={dateTo || today} today={today}
+    onPick={(id, from, to) => setRange(id === 'all' ? { id, from: '', to: '' } : id === 'custom' ? { id, from, to } : { id, ...rangeFor(id, today) })} />;
+  const chips = (
+    <>
+      <FilterChip label="Status" value={status} options={STATUS_OPTIONS} onChange={setStatus} selectedLabel={STATUS[status]?.label} />
+      <FilterChip label="Channel" value={channel} options={CHANNEL_OPTIONS} onChange={setChannel} selectedLabel={CHANNEL_OPTIONS.find((o) => o.id === channel)?.label} />
+    </>
+  );
+  const searchBox = <SearchBox ref={searchRef} value={q} onChange={setQ} placeholder="Search customer, trigger, subject" ariaLabel="Search messages" className="w-full sm:min-w-[200px] sm:max-w-[300px] sm:flex-1" />;
+
   return (
-    <div className="space-y-4">
-      {/* Analytics summary cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+    <div>
+      {/* Last 30 days, whatever the filters below say */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4">
         {SUMMARY_CARDS.map((c) => (
-          <div key={c.key} className="bg-surface rounded-spa-lg border border-border p-4">
-            <div className="flex items-center space-x-2 mb-2">
-              <Icon name={c.icon} size={14} className={c.color || 'text-text-secondary'} />
-              <span className="font-caption font-caption-normal text-caption-2-regular text-text-tertiary uppercase tracking-wide">{c.label}</span>
-            </div>
-            <p className={`font-heading font-heading-semibold text-xl ${c.color || 'text-text-primary'}`}>{summaryValues[c.key]}</p>
+          <div key={c.key} className="rounded-2xl bg-background-secondary-default p-4">
+            <span className="flex size-8 items-center justify-center rounded-lg bg-background-primary-default">
+              <Icon name={c.icon} size={18} className={c.color || 'text-foreground-icon-secondary'} />
+            </span>
+            <p className="mt-3 text-body-2-medium text-text-secondary">{c.label}</p>
+            <p className="mt-0.5 text-title-1-semibold tabular-nums text-text-primary">{summaryValues[c.key]}</p>
           </div>
         ))}
       </div>
 
-      {/* Filters */}
-      <div className="flex flex-wrap items-end gap-3">
-        <ListTotal count={loading || error ? null : shown.length} noun="messages" />
-        <div className="w-40">
-          <label className="block font-body font-body-medium text-xs text-text-secondary mb-1.5">Status</label>
-          <CustomSelect value={status} onChange={setStatus} options={STATUS_OPTIONS} placeholder="All statuses" />
-        </div>
-        <div className="w-40">
-          <label className="block font-body font-body-medium text-xs text-text-secondary mb-1.5">Channel</label>
-          <CustomSelect value={channel} onChange={setChannel} options={CHANNEL_OPTIONS} placeholder="All channels" />
-        </div>
-        <div className="w-44">
-          <DateField label="From" value={dateFrom} onChange={setDateFrom} />
-        </div>
-        <div className="w-44">
-          <DateField label="To" value={dateTo} onChange={setDateTo} min={dateFrom || undefined} />
-        </div>
-        {(status || channel || dateFrom || dateTo) && (
-          <Button variant="ghost" size="sm" iconName="X" iconPosition="right" onClick={() => { setStatus(''); setChannel(''); setDateFrom(''); setDateTo(''); }}>Clear filters</Button>
-        )}
-        <div className="flex flex-wrap items-center gap-2.5 sm:ml-auto">
-          <SearchBox value={q} onChange={setQ} placeholder="Search customer, trigger, subject" className="w-full sm:w-[300px]" />
+      <div ref={sentinelRef} aria-hidden="true" className="h-px" />
+      <div ref={blockRef} className={`sticky z-sticky-filter bg-surface ${CARD_TOP}`} style={{ top: STICKY_TOP }}>
+        <div className="flex flex-wrap items-center gap-2.5 pt-[18px] pb-2">
+          <ListTotal count={loading || error ? null : shown.length} noun={shown.length === 1 ? 'message' : 'messages'} />
+          {isSm && rangeMenu}
+          {isSm && <div className="flex flex-wrap items-center gap-2.5 sm:flex-1 sm:min-w-0 sm:justify-end">{chips}{searchBox}</div>}
         </div>
       </div>
+      {!isSm && <ScrollRow className="pb-2 px-3" wrapperClassName="py-0 border-x border-border" search={searchBox}>{rangeMenu}{chips}</ScrollRow>}
 
-      {loading ? (
-        <div className="bg-surface rounded-spa-lg border border-border p-8 animate-pulse">
-          <div className="h-4 bg-background rounded-sm w-48 mb-4" />
-          <div className="space-y-3">
-            {[0, 1, 2].map((i) => <div key={i} className="h-10 bg-background rounded-sm" />)}
-          </div>
-        </div>
-      ) : error ? (
-        <div className="bg-error/5 border border-error/20 rounded-spa p-4 flex items-center space-x-3">
-          <Icon name="AlertCircle" size={18} className="text-error shrink-0" />
-          <p className="font-body text-sm text-error">{error}</p>
-          <Button variant="ghost" size="sm" className="ml-auto" onClick={loadData}>Retry</Button>
-        </div>
-      ) : (
-        <div className="bg-surface rounded-spa-lg border border-border overflow-hidden">
-          {shown.length === 0 ? (
-            <div className="text-center py-12">
-              <Icon name="History" size={32} className="text-text-tertiary mx-auto mb-3" />
-              <p className="font-body font-body-medium text-sm text-text-secondary">No messages match these filters</p>
-            </div>
-          ) : (
-            <>
-              <BulkBar sel={sel} tableRef={tableRef} name="messages" />
-              <Table ref={tableRef} {...sel.props} aria-label="Message log" size="sm" containerClassName={shown.length > 10 ? 'max-h-[640px] overflow-y-auto' : ''}>
-                <TableHeader>
-                    {selectColumn("sticky top-0 z-sticky-filter")}
-                    <TableColumn id="c1" isRowHeader className="sticky top-0 z-sticky-filter">Customer</TableColumn>
-                    <TableColumn id="c2" className="sticky top-0 z-sticky-filter">Trigger</TableColumn>
-                    <TableColumn id="c3" className="sticky top-0 z-sticky-filter">Channel</TableColumn>
-                    <TableColumn id="c4" className="sticky top-0 z-sticky-filter">Subject / Body</TableColumn>
-                    <TableColumn id="c5" className="sticky top-0 z-sticky-filter">Sent</TableColumn>
-                    <TableColumn id="c6" className="sticky top-0 z-sticky-filter text-end">Status</TableColumn>
-                </TableHeader>
-                <TableBody>
-                  {paged.pageRows.map((m) => (
-                    <TableRow key={m.id} id={String(m.id)}>
-                      {selectCell(m.customer?.full_name || 'message')}
-                      <TableCell>
-                        <span className="font-body font-body-medium text-xs text-text-primary">{m.customer?.full_name || '—'}</span>
-                      </TableCell>
-                      <TableCell>
-                        <span className="font-body font-body-normal text-xs text-text-secondary">{m.rule?.trigger_type || 'manual'}</span>
-                      </TableCell>
-                      <TableCell className="whitespace-nowrap">
-                        <span className="font-body font-body-normal text-xs text-text-secondary capitalize">{m.channel}</span>
-                      </TableCell>
-                      <TableCell className="max-w-xs">
-                        <span className="font-body font-body-normal text-xs text-text-secondary truncate block">
-                          {m.subject || htmlToText(m.body)}
-                        </span>
-                        {m.error && <span className="font-caption text-[10px] text-error block mt-0.5">{m.error}</span>}
-                      </TableCell>
-                      <TableCell className="whitespace-nowrap">
-                        <span className="font-caption text-caption-2-regular text-text-tertiary">{formatDateTime(m.sent_at)}</span>
-                      </TableCell>
-                      <TableCell className="text-end whitespace-nowrap">
-                        <span className={`inline-flex items-center px-1.5 py-0.5 rounded-full text-[9px] font-caption font-caption-medium capitalize ${STATUS_PILL[m.status] || 'bg-black/5 text-text-secondary'}`}>
-                          {m.status}
-                        </span>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-              <ListFooter page={paged.page} pageCount={paged.pageCount} onPage={paged.setPage}>{shown.length.toLocaleString('en-US')} {shown.length === 1 ? 'message' : 'messages'}</ListFooter>
-            </>
-          )}
-        </div>
-      )}
+      <div className={CARD_BODY} style={{ '--th-top': `${STICKY_TOP + blockH - 6}px` }}>{/* 6px under the toolbar: no see-through seam */}
+        {error ? <div className="px-3"><ErrorBlock error={error} onRetry={loadData} /></div> : loading ? (
+          <div className="p-3 space-y-2">{[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-10 w-full" />)}</div>
+        ) : shown.length === 0 ? (
+          <EmptyBlock icon="History" title={anyFilter ? 'No messages match these filters' : 'No messages yet'}
+            hint={anyFilter ? 'Try a different search or clear a filter.' : 'Messages sent to your customers show up here.'}
+            action={anyFilter ? { label: 'Clear filters', run: clearFilters } : null} />
+        ) : (
+          <>
+            <BulkBar sel={sel} tableRef={tableRef} name="messages" />
+            <Table ref={tableRef} {...sel.props} aria-label="Message log" size="sm" containerClassName="overflow-visible max-sm:overflow-x-auto" className="max-sm:min-w-[720px]">
+              <TableHeader>
+                {selectColumn(th)}
+                <TableColumn id="c1" isRowHeader className={th}>Customer</TableColumn>
+                <TableColumn id="c2" className={th}>Trigger</TableColumn>
+                <TableColumn id="c3" className={th}>Channel</TableColumn>
+                <TableColumn id="c4" className={th}>Subject / Body</TableColumn>
+                <TableColumn id="c5" className={th}>Sent</TableColumn>
+                <TableColumn id="c6" className={`${th} text-end`}>Status</TableColumn>
+              </TableHeader>
+              <TableBody>
+                {paged.pageRows.map((m) => (
+                  <TableRow key={m.id} id={String(m.id)}>
+                    {selectCell(m.customer?.full_name || 'message')}
+                    <TableCell className="text-text-primary">{m.customer?.full_name || '—'}</TableCell>
+                    <TableCell className="text-text-secondary">{m.rule?.trigger_type || 'manual'}</TableCell>
+                    <TableCell className="whitespace-nowrap text-text-secondary">{CHANNEL_OPTIONS.find((o) => o.id === m.channel)?.label || m.channel}</TableCell>
+                    <TableCell className="max-w-xs text-text-secondary">
+                      <span className="block truncate">{m.subject || htmlToText(m.body)}</span>
+                      {m.error && <span className="mt-0.5 block text-caption-1-regular text-error">{m.error}</span>}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap tabular-nums text-text-secondary">{formatDateTime(m.sent_at)}</TableCell>
+                    <TableCell className="text-end whitespace-nowrap"><StatusPill status={m.status} config={STATUS} /></TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </>
+        )}
+      </div>
+      {!loading && !error && shown.length > 0
+        ? <ListFooter page={paged.page} pageCount={paged.pageCount} onPage={paged.setPage} />
+        : <CardBottom />}
     </div>
   );
 };

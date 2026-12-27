@@ -1,6 +1,5 @@
 import { friendlyError } from '../../../../utils/friendlyError';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import Icon from '../../../../components/AppIcon';
 import Button from 'components/ui/Button';
 import CustomSelect from '../../../../components/ui/CustomSelect';
 import { useOrg } from '../../../../contexts/OrgContext';
@@ -16,6 +15,10 @@ import {
 import Tooltip from 'components/ui/Tooltip';
 
 import { Textarea } from 'components/base/textarea/textarea';
+import { Checkbox } from 'components/base/checkbox/checkbox';
+import { Field, TextInput, InlineError } from '../../../../components/ui/PanelFormKit';
+import { Skeleton } from 'components/base/skeleton/skeleton';
+
 const CHANNEL_OPTIONS = [
   { value: 'email', label: 'Email' },
   { value: 'sms', label: 'SMS (coming soon)', disabled: true },
@@ -183,167 +186,102 @@ const TemplateEditorPanel = () => {
 
   if (loading) {
     return (
-      <div className="bg-surface rounded-spa-lg border border-border p-8 animate-pulse">
-        <div className="h-4 bg-background rounded-sm w-48 mb-4" />
-        <div className="space-y-3">
-          {[0, 1, 2].map((i) => <div key={i} className="h-10 bg-background rounded-sm" />)}
-        </div>
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <Skeleton className="h-96 w-full" />
+        <Skeleton className="h-40 w-full" />
       </div>
     );
   }
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-5 gap-4">
-      {/* List */}
-      <div className="lg:col-span-2 space-y-3">
-        <div className="flex items-center justify-between">
-          <h4 className="font-body font-body-semibold text-sm text-text-primary">Templates</h4>
-          <Button variant="secondary" size="sm" iconName="Plus" onClick={() => selectTemplate(null)}>New</Button>
-        </div>
+    <div className={`grid grid-cols-1 items-start gap-6 ${templates.length > 0 ? 'lg:grid-cols-[220px_minmax(0,1fr)] xl:grid-cols-[220px_minmax(0,1fr)_minmax(0,1fr)]' : 'lg:grid-cols-2'}`}>
+      {error && <div className="col-span-full"><InlineError message={error} /></div>}
 
-        {error && (
-          <div className="bg-error/5 border border-error/20 rounded-spa p-3 flex items-center space-x-2">
-            <Icon name="AlertCircle" size={14} className="text-error shrink-0" />
-            <p className="font-body text-xs text-error">{error}</p>
-          </div>
-        )}
-
-        {templates.length === 0 ? (
-          <div className="bg-surface rounded-spa-lg border border-border p-8 text-center">
-            <Icon name="FileText" size={28} className="text-text-tertiary mx-auto mb-2" />
-            <p className="font-body font-body-medium text-sm text-text-secondary">No templates yet</p>
-          </div>
-        ) : (
-          <div className="bg-surface rounded-spa-lg border border-border overflow-hidden divide-y divide-border">
+      {/* List: only once there is something in it */}
+      {templates.length > 0 && (
+        <div className="space-y-3">
+          <h3 className="text-headline-medium text-text-primary">Your templates</h3>
+          <ul className="space-y-1">
             {templates.map((t) => (
-              <div
+              <li
                 key={t.id}
-                onClick={() => selectTemplate(t)}
-                className={`px-3 py-2.5 cursor-pointer spa-transition-fast flex items-center justify-between gap-2 ${
-                  form.id === t.id ? 'bg-primary/5' : 'hover:bg-background/50'
+                className={`flex items-center gap-2 rounded-2lg pr-2 spa-transition-fast ${
+                  form.id === t.id ? 'bg-accent-50' : 'hover:bg-dropdown-item-hover-background'
                 }`}
               >
-                <div className="min-w-0">
-                  <p className="font-body font-body-medium text-sm text-text-primary truncate">{t.key}</p>
-                  <p className="font-caption text-xs text-text-tertiary">
-                    {t.channel} {!t.is_active && '· inactive'}
-                  </p>
-                </div>
-                <Button variant="ghost" size="sm" iconOnly iconName="Trash2" aria-label="Delete template" className="shrink-0" onClick={(e) => { e.stopPropagation(); handleDelete(t.id); }} disabled={deletingId === t.id} />
-              </div>
+                <button type="button" aria-pressed={form.id === t.id} onClick={() => selectTemplate(t)} className="flex-1 min-w-0 rounded-2lg px-3 py-2.5 text-left">
+                  <span className="block truncate text-body-medium text-text-primary">{t.key}</span>
+                  <span className="block text-caption-1-regular text-text-secondary">{t.channel}{!t.is_active && ' · Inactive'}</span>
+                </button>
+                <Button variant="ghost" size="sm" iconOnly iconName="Trash2" aria-label={`Delete template ${t.key}`} className="shrink-0" onClick={() => handleDelete(t.id)} disabled={deletingId === t.id} />
+              </li>
             ))}
-          </div>
-        )}
-      </div>
+          </ul>
+          {/* While editing, this is the way back to an empty form; otherwise the form is already a new one. */}
+          {form.id && <Button variant="secondary" iconName="Plus" onClick={() => selectTemplate(null)}>New template</Button>}
+        </div>
+      )}
 
-      {/* Editor + preview */}
-      <div className="lg:col-span-3 space-y-4">
-        <form onSubmit={handleSubmit} className="bg-surface rounded-spa-lg border border-border p-4 space-y-3">
-          <h4 className="font-body font-body-semibold text-sm text-text-primary">
-            {form.id ? 'Edit template' : 'New template'}
-          </h4>
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <h3 className="text-headline-medium text-text-primary">{form.id ? 'Edit template' : 'New template'}</h3>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block font-body font-body-medium text-xs text-text-secondary mb-1.5">Key</label>
-              <input
-                type="text"
-                value={form.key}
-                onChange={(e) => setForm((prev) => ({ ...prev, key: e.target.value }))}
-                placeholder="e.g. win_back_email"
-                className="w-full h-10 px-3 text-sm border border-border rounded-spa bg-surface text-text-primary placeholder:text-text-secondary/50 focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary"
-              />
-            </div>
-            <div>
-              <label className="block font-body font-body-medium text-xs text-text-secondary mb-1.5">Channel</label>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <Field label="Key" id="tpl-key">
+              <TextInput id="tpl-key" value={form.key} onChange={(e) => setForm((prev) => ({ ...prev, key: e.target.value }))} placeholder="e.g. win_back_email" />
+            </Field>
+            <Field label="Channel">
               <CustomSelect
                 value={form.channel}
                 onChange={(v) => setForm((prev) => ({ ...prev, channel: v }))}
                 options={CHANNEL_OPTIONS}
                 placeholder="Select channel"
               />
-            </div>
+            </Field>
           </div>
 
           {form.channel === 'email' && (
-            <div>
-              <label className="block font-body font-body-medium text-xs text-text-secondary mb-1.5">Layout</label>
+            <Field label="Layout" labelExtra={!showNewLayout && <Button variant="ghost" size="xs" iconName="Plus" onClick={() => setShowNewLayout(true)}>Paste your own</Button>}>
               <CustomSelect
                 value={form.layoutId || ''}
                 onChange={(v) => setForm((prev) => ({ ...prev, layoutId: v || null }))}
                 options={layoutOptions}
                 placeholder="Select layout"
               />
-              <div className="mt-2">
-                {!showNewLayout ? (
-                  <Button variant="ghost" size="sm" iconName="Plus" onClick={() => setShowNewLayout(true)}>Can't find a style you like? Paste your own layout</Button>
-                ) : (
-                  <div className="bg-background border border-border rounded-spa p-3 space-y-2.5">
+              {showNewLayout && (
+                  <div className="mt-2 rounded-2xl bg-background-secondary-default p-4 space-y-3">
                     <div className="flex items-center justify-between">
-                      <h4 className="font-heading font-heading-semibold text-xs text-text-primary">New layout</h4>
-                      <Button variant="ghost" size="xs" iconOnly iconName="X" aria-label="Close" onClick={() => { setShowNewLayout(false); setNewLayout(EMPTY_NEW_LAYOUT); setNewLayoutError(null); }} />
+                      <h4 className="text-body-medium text-text-primary">New layout</h4>
+                      <Button variant="ghost" size="sm" iconOnly iconName="X" aria-label="Close" onClick={() => { setShowNewLayout(false); setNewLayout(EMPTY_NEW_LAYOUT); setNewLayoutError(null); }} />
                     </div>
-                    <input
-                      type="text"
-                      value={newLayout.name}
-                      onChange={(e) => setNewLayout((p) => ({ ...p, name: e.target.value }))}
-                      placeholder="Layout name, e.g. Autumn Promo"
-                      className="w-full h-9 px-2.5 text-xs border border-border rounded-spa bg-surface text-text-primary placeholder:text-text-secondary/50 focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary"
-                    />
-                    <Textarea value={newLayout.html ?? ''} onChange={(v) => setNewLayout((p) => ({ ...p, html: v }))} rows={6} placeholder="Paste your HTML here — must include a {{content}} placeholder where the template body goes." />
-                    {newLayoutError && (
-                      <p className="font-caption text-xs text-error">{newLayoutError}</p>
-                    )}
+                    <TextInput aria-label="Layout name" value={newLayout.name} onChange={(e) => setNewLayout((p) => ({ ...p, name: e.target.value }))} placeholder="Layout name, e.g. Autumn Promo" />
+                    <Textarea aria-label="Layout HTML" value={newLayout.html ?? ''} onChange={(v) => setNewLayout((p) => ({ ...p, html: v }))} rows={6} placeholder="Paste your HTML here — must include a {{content}} placeholder where the template body goes." />
+                    <InlineError message={newLayoutError} />
                     <div className="flex justify-end">
-                      <Button variant="primary" size="sm" onClick={handleCreateLayout} loading={newLayoutSubmitting}>Save layout</Button>
+                      <Button variant="secondary" onClick={handleCreateLayout} loading={newLayoutSubmitting}>Save layout</Button>
                     </div>
                   </div>
-                )}
-              </div>
-            </div>
+              )}
+            </Field>
           )}
 
-          <div>
-            <label className="block font-body font-body-medium text-xs text-text-secondary mb-1.5">Subject (email only)</label>
-            <input
-              type="text"
-              value={form.subject}
-              onChange={(e) => setForm((prev) => ({ ...prev, subject: e.target.value }))}
-              placeholder={`We miss you at ${orgName || 'our business'}!`}
-              className="w-full h-10 px-3 text-sm border border-border rounded-spa bg-surface text-text-primary placeholder:text-text-secondary/50 focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary"
-            />
-          </div>
+          <Field label="Subject (email only)" id="tpl-subject">
+            <TextInput id="tpl-subject" value={form.subject} onChange={(e) => setForm((prev) => ({ ...prev, subject: e.target.value }))} placeholder={`We miss you at ${orgName || 'our business'}!`} />
+          </Field>
 
-          <div>
-            <div className="flex items-center justify-between mb-1.5">
-              <label className="block font-body font-body-medium text-xs text-text-secondary">Body</label>
-              <div className="flex items-center gap-1.5">
-                {MERGE_FIELDS.map((f) => (
-                  <Tooltip key={f.token} label={`Insert ${f.label}`} className="contents"><Button variant="secondary" size="xs" iconName="Plus" onClick={() => insertMergeField(f.token)}>{f.token}</Button></Tooltip>
-                ))}
-              </div>
+          <Field label="Body">
+            <Textarea ref={bodyRef} aria-label="Body" value={form.body ?? ''} onChange={(v) => setForm((prev) => ({ ...prev, body: v }))} rows={6} placeholder="Hi {{customer_name}}, it's been a while..." />
+            <div className="mt-2 flex flex-wrap items-center gap-1.5 text-caption-1-medium text-text-secondary">
+              <span>Insert:</span>
+              {MERGE_FIELDS.map((f) => (
+                <Tooltip key={f.token} label={`Insert ${f.token}`} className="contents"><Button variant="secondary" size="xs" onClick={() => insertMergeField(f.token)}>{f.label}</Button></Tooltip>
+              ))}
             </div>
-            <Textarea ref={bodyRef} value={form.body ?? ''} onChange={(v) => setForm((prev) => ({ ...prev, body: v }))} rows={6} placeholder="Hi {{customer_name}}, it's been a while..." />
-          </div>
+          </Field>
 
-          <label className="inline-flex items-center space-x-2 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={form.isActive}
-              onChange={(e) => setForm((prev) => ({ ...prev, isActive: e.target.checked }))}
-              className="rounded-sm border-border text-primary focus:ring-primary/30"
-            />
-            <span className="font-body text-xs text-text-secondary">Active</span>
-          </label>
+          <InlineError message={formError} />
 
-          {formError && (
-            <div className="bg-error/5 border border-error/20 rounded-spa px-3 py-2 flex items-start space-x-2">
-              <Icon name="AlertCircle" size={14} className="text-error shrink-0 mt-0.5" />
-              <p className="font-body text-xs text-error">{formError}</p>
-            </div>
-          )}
-
-          <div className="flex items-center justify-end gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <Checkbox className="mr-auto" isSelected={form.isActive} onChange={(v) => setForm((prev) => ({ ...prev, isActive: v }))}>Active</Checkbox>
             {form.id && (
               <Button variant="secondary" onClick={() => selectTemplate(null)}>Cancel</Button>
             )}
@@ -352,23 +290,20 @@ const TemplateEditorPanel = () => {
         </form>
 
         {/* Live preview */}
-        <div className="bg-background rounded-spa-lg border border-border p-4">
-          <h4 className="font-body font-body-medium text-xs text-text-secondary mb-2 uppercase tracking-wide">Preview</h4>
-          <div className="bg-surface rounded-spa border border-border p-3 space-y-1.5">
-            {form.channel === 'email' && preview.subject && (
-              <p className="font-body font-body-semibold text-sm text-text-primary">{preview.subject}</p>
-            )}
-            {preview.body ? (
-              <div
-                className="text-sm text-text-secondary"
-                dangerouslySetInnerHTML={{ __html: sanitizeHtml(preview.body) }}
-              />
-            ) : (
-              <p className="font-body text-sm text-text-secondary">Preview will appear here as you type.</p>
-            )}
-          </div>
-        </div>
-      </div>
+        <section aria-label="Preview" className="min-w-0 lg:last:col-start-2 xl:last:col-start-auto rounded-2xl bg-background-secondary-default p-4 space-y-2">
+          <h3 className="text-body-medium text-text-secondary">Preview</h3>
+          {form.channel === 'email' && preview.subject && (
+            <p className="text-body-medium text-text-primary">{preview.subject}</p>
+          )}
+          {preview.body ? (
+            <div
+              className="text-body-regular text-text-secondary"
+              dangerouslySetInnerHTML={{ __html: sanitizeHtml(preview.body) }}
+            />
+          ) : (
+            <p className="text-body-regular text-text-tertiary">Preview will appear here as you type.</p>
+          )}
+        </section>
     </div>
   );
 };

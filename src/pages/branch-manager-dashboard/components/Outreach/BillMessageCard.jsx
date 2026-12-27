@@ -5,10 +5,14 @@ import { BILL_PLACEHOLDERS } from '../../../../utils/billMessage';
 import { fetchBillMessages, saveBillMessage } from '../../../../services/api';
 
 import { Textarea } from 'components/base/textarea/textarea';
-const FIELD = 'w-full px-3 py-2 text-sm border border-border rounded-spa bg-surface text-text-primary focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary';
+import MessageRow from './MessageRow';
+import { Field, TextInput, InlineError, Segmented } from '../../../../components/ui/PanelFormKit';
+import { Skeleton } from 'components/base/skeleton/skeleton';
+import { ErrorBlock } from '../Area/listKit';
+
 
 // One channel's wording: a box plus chips that drop {placeholder} at the cursor. Saved on its own.
-function ChannelEditor({ channel, title, initial, note, onSaved }) {
+function ChannelEditor({ channel, title, initial, onSaved }) {
   const [subject, setSubject] = useState(initial.subject || '');
   const [body, setBody] = useState(initial.body || '');
   const [saving, setSaving] = useState(false);
@@ -35,66 +39,64 @@ function ChannelEditor({ channel, title, initial, note, onSaved }) {
   };
 
   return (
-    <div className="rounded-spa border border-border p-3">
-      <div className="flex items-center justify-between gap-2 mb-2">
-        <span className="font-body font-body-medium text-sm text-text-primary">{title}</span>
-        {note}
-      </div>
+    <div className="flex flex-col gap-4">
       {channel === 'email' && (
-        <>
-          <label className="block font-body font-body-medium text-xs text-text-secondary mb-1.5">Subject</label>
-          <input value={subject} onChange={(e) => { setSubject(e.target.value); setMsg(null); }} className={`${FIELD} h-10 mb-3`} />
-        </>
+        <Field label="Subject" id="bill-email-subject">
+          <TextInput id="bill-email-subject" value={subject} onChange={(e) => { setSubject(e.target.value); setMsg(null); }} />
+        </Field>
       )}
-      <label className="block font-body font-body-medium text-xs text-text-secondary mb-1.5">Message</label>
-      <Textarea ref={bodyRef} rows={4} aria-label="Message" value={body} onChange={(v) => { setBody(v); setMsg(null); }} />
-      <div className="mt-2 flex flex-wrap items-center gap-1.5 font-caption text-xs text-text-secondary">
-        <span>Insert:</span>
-        {BILL_PLACEHOLDERS.map((p) => (
-          <Button key={p.key} variant="secondary" size="xs" onClick={() => insert(p.key)}>{p.label}</Button>
-        ))}
-      </div>
-      <p className="font-caption text-xs text-text-tertiary mt-1.5">The <b>View bill</b> button is always added. No amounts are ever put in the message.</p>
-      {msg && <p className={`font-body text-xs mt-2 ${msg.ok ? 'text-success' : 'text-error'}`}>{msg.text}</p>}
-      <div className="mt-3 flex justify-end">
-        <Button variant="primary" size="sm" onClick={save} loading={saving} disabled={!dirty}>{saving ? 'Saving…' : 'Save'}</Button>
+      <Field label="Message" hint={<>The <b className="font-medium">View bill</b> button is always added. No amounts are ever put in the message.</>}>
+        <Textarea ref={bodyRef} rows={4} aria-label={`${title} message`} value={body} onChange={(v) => { setBody(v); setMsg(null); }} />
+        <div className="mt-2 flex flex-wrap items-center gap-1.5 text-caption-1-medium text-text-secondary">
+          <span>Insert:</span>
+          {BILL_PLACEHOLDERS.map((p) => (
+            <Button key={p.key} variant="secondary" size="xs" onClick={() => insert(p.key)}>{p.label}</Button>
+          ))}
+        </div>
+      </Field>
+      {msg && !msg.ok && <InlineError message={msg.text} />}
+      <div className="flex items-center gap-3">
+        <Button variant="primary" onClick={save} loading={saving} disabled={!dirty}>{saving ? 'Saving…' : 'Save changes'}</Button>
+        {msg?.ok && <span role="status" className="text-caption-1-medium text-success">{msg.text}</span>}
       </div>
     </div>
   );
 }
 
 // The "Bill" card in Outreach → Rules (mockup scene 10). Admin/manager edit; the wording is used by Send to ▾ on a bill.
-const BillMessageCard = () => {
+const CHANNELS = [['email', 'Email'], ['whatsapp', 'WhatsApp']];
+const NOTES = { email: 'Changes apply at once.', whatsapp: 'This wording has not been sent to Meta yet.' };
+
+const BillMessageCard = ({ open, onToggleOpen }) => {
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
-  const [version, setVersion] = useState(0);
+  const [channel, setChannel] = useState('email');
 
   const load = useCallback(async () => {
     const res = await fetchBillMessages();
     if (res.error) { setError(friendlyError(res.error, 'Could not load the bill message.')); return; }
-    setError(null); setData(res.data); setVersion((v) => v + 1);
+    setError(null); setData(res.data);
   }, []);
   useEffect(() => { load(); }, [load]);
 
   return (
-    <div className="bg-surface rounded-spa-lg border border-border p-4">
-      <h4 className="font-body font-body-semibold text-sm text-text-primary">Bill</h4>
-      <p className="font-caption text-xs text-text-tertiary mt-0.5 mb-3">The message that goes with a bill when staff press Send to.</p>
-      {error && <p className="font-body text-xs text-error">{error} <Button variant="ghost" size="sm" onClick={load}>Retry</Button></p>}
-      {!data && !error && <div className="h-24 bg-background rounded-sm animate-pulse" />}
+    <MessageRow title="Bill" help="The message that goes with a bill when staff press Send to." status="Sent by staff" open={open} onToggleOpen={onToggleOpen}>
+      {error && <ErrorBlock error={error} onRetry={load} />}
+      {!data && !error && <Skeleton className="h-40 w-full" />}
       {data && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-3" key={version}>
-          <ChannelEditor channel="email" title="Email" initial={data.email} onSaved={load}
-            note={<span className="font-caption text-xs text-text-tertiary">Applies at once</span>} />
-          <ChannelEditor channel="whatsapp" title="WhatsApp" initial={data.whatsapp} onSaved={load}
-            note={<span className="font-caption text-xs text-text-tertiary">● Not sent to Meta yet</span>} />
-        </div>
+        <>
+          <div className="flex flex-wrap items-center gap-3">
+            <Segmented options={CHANNELS} value={channel} onChange={setChannel} fit />
+            <span className="text-caption-1-medium text-text-secondary">{NOTES[channel]}</span>
+          </div>
+          {/* Both stay mounted, so unsaved wording survives switching channel. */}
+          {CHANNELS.map(([id, title]) => (
+            <div key={id} hidden={channel !== id}><ChannelEditor channel={id} title={title} initial={data[id]} onSaved={load} /></div>
+          ))}
+        </>
       )}
-      <div className="mt-3 pt-3 border-t border-border flex items-center justify-between gap-2 font-caption text-xs text-text-tertiary">
-        <span>Send automatically when a visit is fully paid</span>
-        <span className="px-2 py-0.5 rounded-full bg-background border border-border">Later</span>
-      </div>
-    </div>
+      <p className="text-caption-1-medium text-text-tertiary">Coming later: send automatically when a visit is fully paid.</p>
+    </MessageRow>
   );
 };
 

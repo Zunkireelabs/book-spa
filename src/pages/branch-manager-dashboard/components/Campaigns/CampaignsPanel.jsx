@@ -108,14 +108,14 @@ const CampaignsPanel = () => {
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 xl:-mt-3">
       <HeaderSlot>
         <div className="flex items-center max-md:items-start gap-3 min-w-0">
           <h1 className="text-title-2-medium text-text-primary shrink-0">Campaigns</h1>
           <span className="hidden xl:block truncate text-body-regular text-text-tertiary">
             {campaigns.length} campaign{campaigns.length !== 1 ? 's' : ''} — named promotions for specific services/categories on specific days
           </span>
-          <Button variant="primary" iconName="Plus" onClick={() => setPanel({})} className="ml-auto shrink-0">
+          <Button variant="primary" iconName="Plus" onClick={() => setPanel({})} className="ml-auto shrink-0 lg:-my-1.5">
             Add Campaign
           </Button>
         </div>

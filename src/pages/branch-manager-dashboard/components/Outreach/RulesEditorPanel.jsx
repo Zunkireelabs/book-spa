@@ -1,10 +1,14 @@
 import { friendlyError } from '../../../../utils/friendlyError';
 import React, { useCallback, useEffect, useState } from 'react';
-import Icon from '../../../../components/AppIcon';
 import Button from 'components/ui/Button';
 import { Switch } from 'components/base/switch/switch';
 import CustomSelect from '../../../../components/ui/CustomSelect';
+import { Field, NumberInput, InlineError } from '../../../../components/ui/PanelFormKit';
+import { Skeleton } from 'components/base/skeleton/skeleton';
+import { ErrorBlock } from '../Area/listKit';
+import { settingsCard } from '../Settings/SettingsKit';
 import BillMessageCard from './BillMessageCard';
+import MessageRow from './MessageRow';
 import {
   fetchOutreachRules,
   fetchOutreachTemplates,
@@ -75,6 +79,8 @@ const RulesEditorPanel = () => {
   const [savingKey, setSavingKey] = useState(null);
   const [rowErrors, setRowErrors] = useState({});
   const [drafts, setDrafts] = useState({});
+  const [openKey, setOpenKey] = useState(null); // one form open at a time
+  const toggleOpen = (key) => setOpenKey((k) => (k === key ? null : key));
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -152,6 +158,7 @@ const RulesEditorPanel = () => {
     if (!existing) {
       // No saved rule yet — just flip the draft's enabled flag locally.
       setRow(triggerType, { enabled: !getRow(triggerType).enabled });
+      setOpenKey(triggerType); // it only counts once created, so show the form
       return;
     }
     setSavingKey(`toggle-${triggerType}`);
@@ -164,45 +171,30 @@ const RulesEditorPanel = () => {
     await loadData();
   };
 
-  if (loading) {
-    return (
-      <div className="space-y-3">
-        {[0, 1, 2].map((i) => (
-          <div key={i} className="bg-surface rounded-spa-lg border border-border p-4 animate-pulse">
-            <div className="h-4 bg-background rounded-sm w-40 mb-3" />
-            <div className="h-10 bg-background rounded-sm" />
-          </div>
-        ))}
-      </div>
-    );
-  }
+  if (loading) return <Skeleton className="h-96 w-full max-w-4xl" />;
 
-  if (error) {
-    return (
-      <div className="bg-error/5 border border-error/20 rounded-spa p-4 flex items-center space-x-3">
-        <Icon name="AlertCircle" size={18} className="text-error shrink-0" />
-        <p className="font-body text-sm text-error">{error}</p>
-        <Button variant="ghost" size="sm" className="ml-auto" onClick={loadData}>Retry</Button>
-      </div>
-    );
-  }
+  if (error) return <ErrorBlock error={error} onRetry={loadData} />;
 
   return (
-    <div className="space-y-3">
-      <BillMessageCard />
+    <div className={`max-w-4xl ${settingsCard} divide-y divide-separator-border`}>
+      <BillMessageCard open={openKey === 'bill'} onToggleOpen={() => toggleOpen('bill')} />
       {TRIGGER_TYPES.map((trigger) => {
         const row = getRow(trigger.key);
         const paramFields = TRIGGER_PARAM_FIELDS[trigger.key] || [];
         const isSaving = savingKey === trigger.key || savingKey === `toggle-${trigger.key}`;
         const hasSavedRule = rules.some((r) => r.trigger_type === trigger.key);
+        const channelTemplates = templatesForChannel(row.channel);
+        const status = drafts[trigger.key] ? 'Not saved yet' : !hasSavedRule ? 'Not set up' : SEND_MODE_OPTIONS.find((o) => o.value === row.sendMode)?.label;
 
         return (
-          <div key={trigger.key} className="bg-surface rounded-spa-lg border border-border p-4">
-            <div className="flex items-start justify-between gap-3 mb-3">
-              <div>
-                <h4 className="font-body font-body-semibold text-sm text-text-primary">{trigger.label}</h4>
-                <p className="font-caption text-xs text-text-tertiary mt-0.5">{trigger.description}</p>
-              </div>
+          <MessageRow
+            key={trigger.key}
+            title={trigger.label}
+            help={trigger.description}
+            status={status}
+            open={openKey === trigger.key || !!rowErrors[trigger.key]}
+            onToggleOpen={() => { setRowErrors((prev) => ({ ...prev, [trigger.key]: null })); toggleOpen(trigger.key); }}
+            control={(
               <Switch
                 aria-label={`${trigger.label} on or off`}
                 isSelected={!!row.enabled}
@@ -210,63 +202,50 @@ const RulesEditorPanel = () => {
                 isDisabled={isSaving}
                 className="shrink-0"
               />
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-              <div>
-                <label className="block font-body font-body-medium text-xs text-text-secondary mb-1.5">Channel</label>
+            )}
+          >
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <Field label="Channel">
                 <CustomSelect
                   value={row.channel}
                   onChange={(v) => setRow(trigger.key, { channel: v, templateId: '' })}
                   options={CHANNEL_OPTIONS}
                   placeholder="Select channel"
                 />
-              </div>
-              <div>
-                <label className="block font-body font-body-medium text-xs text-text-secondary mb-1.5">Template</label>
+              </Field>
+              <Field label="Template" hint={channelTemplates.length === 0 ? 'Create one in the Templates tab first.' : undefined}>
                 <CustomSelect
                   value={row.templateId}
                   onChange={(v) => setRow(trigger.key, { templateId: v })}
-                  options={templatesForChannel(row.channel).map((t) => ({ value: t.id, label: t.key }))}
-                  placeholder={templatesForChannel(row.channel).length === 0 ? 'No templates for this channel' : 'Select template'}
-                  disabled={templatesForChannel(row.channel).length === 0}
+                  options={channelTemplates.map((t) => ({ value: t.id, label: t.key }))}
+                  placeholder={channelTemplates.length === 0 ? 'No templates yet' : 'Select template'}
+                  disabled={channelTemplates.length === 0}
                 />
-              </div>
-              <div>
-                <label className="block font-body font-body-medium text-xs text-text-secondary mb-1.5">Send mode</label>
+              </Field>
+              <Field label="Send mode">
                 <CustomSelect
                   value={row.sendMode}
                   onChange={(v) => setRow(trigger.key, { sendMode: v })}
                   options={SEND_MODE_OPTIONS}
                   placeholder="Select send mode"
                 />
-              </div>
+              </Field>
               {paramFields.map((f) => (
-                <div key={f.key}>
-                  <label className="block font-body font-body-medium text-xs text-text-secondary mb-1.5">{f.label}</label>
-                  <input
-                    type="number"
+                <Field key={f.key} label={f.label} hint={f.hint}>
+                  <NumberInput
+                    aria-label={f.label}
                     min="0"
                     value={row[f.key]}
                     onChange={(e) => setRow(trigger.key, { [f.key]: e.target.value })}
-                    placeholder={f.hint}
-                    className="w-full h-10 px-3 text-sm border border-border rounded-spa bg-surface text-text-primary placeholder:text-text-secondary/50 focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary"
                   />
-                </div>
+                </Field>
               ))}
             </div>
 
-            {rowErrors[trigger.key] && (
-              <div className="mt-3 bg-error/5 border border-error/20 rounded-spa px-3 py-2 flex items-start space-x-2">
-                <Icon name="AlertCircle" size={14} className="text-error shrink-0 mt-0.5" />
-                <p className="font-body text-xs text-error">{rowErrors[trigger.key]}</p>
-              </div>
-            )}
+            <InlineError message={rowErrors[trigger.key]} />
 
-            <div className="mt-3 flex items-center justify-end">
-              <Button variant="primary" size="sm" onClick={() => handleSave(trigger.key)} disabled={isSaving} loading={savingKey === trigger.key}>{hasSavedRule ? 'Save changes' : 'Create rule'}</Button>
-            </div>
-          </div>
+            <Button variant="primary" onClick={() => handleSave(trigger.key)} disabled={isSaving} loading={savingKey === trigger.key}>{hasSavedRule ? 'Save changes' : 'Create rule'}</Button>
+          </MessageRow>
         );
       })}
     </div>

@@ -1,3 +1,4 @@
+import { displayPrice } from '../../../../utils/serviceCatalog';
 // ZNLY-402 piece 3b: pure helpers for "+ Add another service" in the New booking panel (orgs with "Several services in one booking" ON).
 // The first service is the panel's own Service row; every extra row is { key, serviceId, therapistId, start } where `start` is '' until the user edits
 // it (then the row starts when the previous service ends).
@@ -23,14 +24,15 @@ export function rowTimes(rows, services, firstStart, firstDuration) {
 }
 
 /** The booking total over the first service and the extra rows. `approx` = a tiered service is in it (its price depends on who does it). */
-export function bookingTotal(first, rows, services) {
+export function bookingTotal(first, rows, services, tiers = {}, firstPrice = '') {
   const byId = new Map((services || []).map((s) => [s.id, s]));
-  const all = [first, ...(rows || []).map((r) => byId.get(r.serviceId))].filter(Boolean);
+  const all = [[first, firstPrice], ...(rows || []).map((r) => [byId.get(r.serviceId), r.price])].filter(([sv]) => sv);
   let total = 0; let approx = false; let known = true;
-  for (const s of all) {
-    const p = s.effective_price_npr ?? s.price_npr;
-    if (p == null) { known = false; continue; }
-    total += Number(p);
+  for (const [s, typed] of all) {
+    if (typed !== '' && typed != null && Number.isFinite(Number(typed))) { total += Number(typed); continue; }
+    const p = displayPrice(s, tiers[s.id]);
+    if (!p) { known = false; continue; }
+    total += p.amount;
     if (s.price_type === 'tiered') approx = true;
   }
   return { total, approx, known, count: all.length };
@@ -42,15 +44,18 @@ export const rowsIncompleteReason = (rows, offset = 0) => {
   return k < 0 ? '' : `Pick a service for service ${k + 2 + offset}`;
 };
 
+/** A changed price with its reason, saved through edit_checkout_line once the booking exists; undefined = the list price. */
+export const priceEditOf = (price, reason) => (price !== '' && price != null ? { price: Number(price), reason } : undefined);
+
 /** The `services` list createBookingGroup takes: the first service, then each extra row, with its own start and staff. */
-export function toGroupServices({ first, firstStart, firstTherapistIds, rows, services, overrides = [], overrideNotes = [] }) {
+export function toGroupServices({ first, firstStart, firstTherapistIds, firstPrice, rows, services, overrides = [], overrideNotes = [] }) {
   const byId = new Map((services || []).map((s) => [s.id, s]));
   const times = rowTimes(rows, services, firstStart, first?.duration_minutes);
   return [
-    { id: first.id, name: first.name, duration_minutes: first.duration_minutes, startTime: firstStart, therapistIds: firstTherapistIds?.length ? firstTherapistIds : null, ...(overrides[0] ? { overrideNeeded: true, overrideNote: overrideNotes[0] } : {}) },
+    { id: first.id, name: first.name, duration_minutes: first.duration_minutes, startTime: firstStart, therapistIds: firstTherapistIds?.length ? firstTherapistIds : null, priceEdit: firstPrice, ...(overrides[0] ? { overrideNeeded: true, overrideNote: overrideNotes[0] } : {}) },
     ...rows.map((r, i) => {
       const s = byId.get(r.serviceId);
-      return { id: s.id, name: s.name, duration_minutes: s.duration_minutes, startTime: times[i].start, therapistIds: r.therapistId ? [r.therapistId] : null, ...(overrides[i + 1] ? { overrideNeeded: true, overrideNote: overrideNotes[i + 1] } : {}) };
+      return { id: s.id, name: s.name, duration_minutes: s.duration_minutes, startTime: times[i].start, therapistIds: r.therapistId ? [r.therapistId] : null, priceEdit: priceEditOf(r.price, r.priceReason), ...(overrides[i + 1] ? { overrideNeeded: true, overrideNote: overrideNotes[i + 1] } : {}) };
     }),
   ];
 }

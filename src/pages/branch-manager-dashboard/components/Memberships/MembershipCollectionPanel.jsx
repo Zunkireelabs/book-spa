@@ -157,7 +157,7 @@ const MembershipCollectionPanel = ({ members, tiers, error, onRetry, onChanged, 
       <div ref={blockRef} className={`sticky z-sticky-filter bg-white ${CARD_TOP}`} style={{ top: stickyTop }}>
         <div className="flex items-center gap-2 pt-3 pb-2 flex-wrap">
           <ListTotal count={loading ? null : visible.length} noun={visible.length === 1 ? 'tier' : 'tiers'} />
-          <div className="flex flex-wrap items-center gap-2.5 sm:ml-auto">
+          <div className="flex flex-wrap items-center gap-2.5 sm:flex-1 sm:min-w-0 sm:justify-end">
             <SearchBox ref={searchRef} value={searchText} onChange={setSearchText} placeholder="Search tiers" ariaLabel="Search tiers" />
             {isAdmin && (
               <Button variant="secondary" iconName="Plus" onClick={() => setEditing('new')}>New tier</Button>

@@ -133,7 +133,7 @@ const PaymentsListPanel = ({ branchIds, isOverall, branches, stickyTop, register
     });
   }
 
-  const searchBox = <SearchBox ref={searchRef} value={searchText} onChange={setSearchText} placeholder="Ref # or customer" ariaLabel="Search payments" className="w-full sm:w-[280px]" />;
+  const searchBox = <SearchBox ref={searchRef} value={searchText} onChange={setSearchText} placeholder="Ref # or customer" ariaLabel="Search payments" className="w-full sm:min-w-[200px] sm:max-w-[280px] sm:flex-1" />;
 
   return (
     <div>
@@ -146,7 +146,7 @@ const PaymentsListPanel = ({ branchIds, isOverall, branches, stickyTop, register
         <div className="flex items-center gap-2 pt-2.5 pb-2 md:pt-3 md:pb-3 flex-wrap">
           <ListTotal count={loading || error ? null : (data?.n ?? rows.length)} noun="payments" />
           {isMd && <DateNavigator range={range} today={today} onChange={onRange} past max={today} />}
-          <div className="flex flex-wrap items-center gap-2.5 sm:ml-auto max-sm:w-full">
+          <div className="flex flex-wrap items-center gap-2.5 sm:flex-1 sm:min-w-0 sm:justify-end max-sm:w-full">
             {isMd && chips}
             {isMd && <SortMenu sorts={PAY_SORTS} value={sort} onChange={(v) => patch({ sort: v === 'date_desc' ? '' : v })} />}
             {isMd && searchBox}

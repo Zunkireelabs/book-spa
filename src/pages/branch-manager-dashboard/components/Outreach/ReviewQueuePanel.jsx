@@ -1,6 +1,5 @@
 import { friendlyError } from '../../../../utils/friendlyError';
 import React, { useCallback, useEffect, useState } from 'react';
-import Icon from '../../../../components/AppIcon';
 import Button from 'components/ui/Button';
 import {
   fetchOutreachReviewQueue,
@@ -12,6 +11,16 @@ import { htmlToText } from '../../../../utils/htmlToText';
 import { formatStampNow } from '../../../../utils/clockTime';
 
 import { Textarea } from 'components/base/textarea/textarea';
+import { Checkbox } from 'components/base/checkbox/checkbox';
+import { TextInput, InlineError } from '../../../../components/ui/PanelFormKit';
+import { Skeleton } from 'components/base/skeleton/skeleton';
+import { ListTotal, StatusPill, EmptyBlock, ErrorBlock } from '../Area/listKit';
+
+const ROW_STATUS = {
+  review: { label: 'Review', dot: 'var(--color-warning)', pill: 'bg-warning/10 text-warning' },
+  edited: { label: 'Edited', dot: 'var(--color-primary)', pill: 'bg-primary/10 text-primary' },
+};
+
 function formatDateTime(d) {
   if (!d) return '—';
   return formatStampNow(d);
@@ -152,122 +161,78 @@ const ReviewQueuePanel = () => {
 
   if (loading) {
     return (
-      <div className="bg-surface rounded-spa-lg border border-border p-8 animate-pulse">
-        <div className="h-4 bg-background rounded-sm w-48 mb-4" />
-        <div className="space-y-3">
-          {[0, 1, 2].map((i) => <div key={i} className="h-16 bg-background rounded-sm" />)}
-        </div>
+      <div className="space-y-4">
+        {[0, 1, 2].map((i) => <Skeleton key={i} className="h-24 w-full" />)}
       </div>
     );
   }
 
-  if (error) {
-    return (
-      <div className="bg-error/5 border border-error/20 rounded-spa p-4 flex items-center space-x-3">
-        <Icon name="AlertCircle" size={18} className="text-error shrink-0" />
-        <p className="font-body text-sm text-error">{error}</p>
-        <Button variant="ghost" size="sm" className="ml-auto" onClick={loadData}>Retry</Button>
-      </div>
-    );
-  }
+  if (error) return <ErrorBlock error={error} onRetry={loadData} />;
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between flex-wrap gap-2">
-        <div className="flex items-center gap-3">
-          <h4 className="font-body font-body-semibold text-sm text-text-primary">Review queue</h4>
-          <span className="font-caption text-xs text-text-tertiary">
-            {messages.length} awaiting review
-          </span>
-        </div>
+      <div className="flex items-center justify-between flex-wrap gap-2.5">
+        <ListTotal count={messages.length} noun="awaiting review" />
         {messages.length > 0 && (
           <div className="flex items-center gap-2">
-            <Button variant="ghost" size="sm" onClick={toggleSelectAll}>{selectedIds.length === messages.length ? 'Deselect all' : 'Select all'}</Button>
-            <Button variant="primary" size="sm" onClick={handleBulkApprove} loading={bulkActing} disabled={selectedIds.length === 0}>Approve selected ({selectedIds.length})</Button>
+            <Button variant="ghost" onClick={toggleSelectAll}>{selectedIds.length === messages.length ? 'Deselect all' : 'Select all'}</Button>
+            <Button variant="primary" onClick={handleBulkApprove} loading={bulkActing} disabled={selectedIds.length === 0}>Approve selected ({selectedIds.length})</Button>
           </div>
         )}
       </div>
 
-      {actionError && (
-        <div className="bg-error/5 border border-error/20 rounded-spa p-3 flex items-center space-x-2">
-          <Icon name="AlertCircle" size={14} className="text-error shrink-0" />
-          <p className="font-body text-xs text-error">{actionError}</p>
-        </div>
-      )}
+      <InlineError message={actionError} />
 
       {messages.length === 0 ? (
-        <div className="bg-surface rounded-spa-lg border border-border p-12 text-center">
-          <Icon name="ClipboardCheck" size={32} className="text-text-tertiary mx-auto mb-3" />
-          <p className="font-body font-body-medium text-sm text-text-secondary">Nothing waiting for review</p>
-          <p className="font-caption text-xs text-text-tertiary mt-1">Messages queued in review mode will show up here.</p>
-        </div>
+        <EmptyBlock icon="ClipboardCheck" title="Nothing waiting for review" hint="Messages queued in review mode will show up here." />
       ) : (
-        <div className="space-y-3">
+        <ul className="divide-y divide-separator-border border-t border-separator-border">
           {messages.map((m) => {
             const isEditing = editingId === m.id;
             const isActing = actionId === m.id;
+            const name = m.customer?.full_name || 'Unknown customer';
             return (
-              <div key={m.id} className="bg-surface rounded-spa-lg border border-border p-4">
-                <div className="flex items-start gap-3">
-                  <input
-                    type="checkbox"
-                    checked={selectedIds.includes(m.id)}
-                    onChange={() => toggleSelect(m.id)}
-                    className="mt-1 rounded-sm border-border text-primary focus:ring-primary/30"
-                  />
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center justify-between gap-2 flex-wrap">
-                      <div>
-                        <p className="font-body font-body-medium text-sm text-text-primary">
-                          {m.customer?.full_name || 'Unknown customer'}
-                        </p>
-                        <p className="font-caption text-xs text-text-tertiary">
-                          {m.rule?.trigger_type || 'manual'} · {m.channel} · {formatDateTime(m.created_at)}
-                        </p>
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        {drafts[m.id] && (
-                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-caption font-caption-medium bg-primary/10 text-primary">
-                            Edited
-                          </span>
-                        )}
-                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-caption font-caption-medium bg-warning/10 text-warning">
-                          Review
-                        </span>
-                      </div>
+              <li key={m.id} className="flex items-start gap-3 py-4">
+                <Checkbox className="mt-0.5" aria-label={`Select message to ${name}`} isSelected={selectedIds.includes(m.id)} onChange={() => toggleSelect(m.id)} />
+                <div className="flex-1 min-w-0 space-y-3">
+                  <div className="flex items-start justify-between gap-2 flex-wrap">
+                    <div>
+                      <p className="text-body-medium text-text-primary">{name}</p>
+                      <p className="text-caption-1-regular text-text-secondary">
+                        {m.rule?.trigger_type || 'manual'} · {m.channel} · {formatDateTime(m.created_at)}
+                      </p>
                     </div>
-
-                    {isEditing ? (
-                      <div className="mt-3 space-y-2">
-                        {m.channel === 'email' && (
-                          <input
-                            type="text"
-                            value={editDraft.subject}
-                            onChange={(e) => setEditDraft((prev) => ({ ...prev, subject: e.target.value }))}
-                            className="w-full h-9 px-3 text-sm border border-border rounded-spa bg-surface text-text-primary focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary"
-                          />
-                        )}
-                        <Textarea aria-label="Message body" value={editDraft.body ?? ''} onChange={(v) => setEditDraft((prev) => ({ ...prev, body: v }))} rows={4} />
-                        <Button variant="ghost" size="sm" onClick={() => setEditingId(null)}>Close without saving changes</Button>
-                      </div>
-                    ) : (
-                      <div className="mt-2 bg-background rounded-spa border border-border p-3">
-                        {contentOf(m).subject && <p className="font-body font-body-medium text-sm text-text-primary mb-1">{contentOf(m).subject}</p>}
-                        <p className="font-body text-sm text-text-secondary whitespace-pre-wrap">{htmlToText(contentOf(m).body)}</p>
-                      </div>
-                    )}
-
-                    <div className="mt-3 flex items-center gap-2">
-                      <Button variant="secondary" size="sm" iconName="Pencil" onClick={() => (isEditing ? finishEdit(m) : startEdit(m))}>{isEditing ? 'Done editing' : 'Edit'}</Button>
-                      <Button variant="secondary" size="sm" iconName="Check" onClick={() => handleApprove(m.id)} disabled={isActing}>Approve</Button>
-                      <Button variant="secondary" size="sm" iconName="X" onClick={() => handleCancel(m.id)} disabled={isActing}>Cancel</Button>
+                    <div className="flex items-center gap-1.5">
+                      {drafts[m.id] && <StatusPill status="edited" config={ROW_STATUS} />}
+                      <StatusPill status="review" config={ROW_STATUS} />
                     </div>
                   </div>
+
+                  {isEditing ? (
+                    <div className="space-y-2">
+                      {m.channel === 'email' && (
+                        <TextInput aria-label="Subject" value={editDraft.subject} onChange={(e) => setEditDraft((prev) => ({ ...prev, subject: e.target.value }))} />
+                      )}
+                      <Textarea aria-label="Message body" value={editDraft.body ?? ''} onChange={(v) => setEditDraft((prev) => ({ ...prev, body: v }))} rows={4} />
+                      <Button variant="ghost" size="sm" onClick={() => setEditingId(null)}>Close without saving changes</Button>
+                    </div>
+                  ) : (
+                    <div>
+                      {contentOf(m).subject && <p className="text-body-medium text-text-primary mb-1">{contentOf(m).subject}</p>}
+                      <p className="text-body-regular text-text-secondary whitespace-pre-wrap">{htmlToText(contentOf(m).body)}</p>
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button variant="secondary" size="sm" iconName="Pencil" onClick={() => (isEditing ? finishEdit(m) : startEdit(m))}>{isEditing ? 'Done editing' : 'Edit'}</Button>
+                    <Button variant="secondary" size="sm" iconName="Check" onClick={() => handleApprove(m.id)} disabled={isActing}>Approve</Button>
+                    <Button variant="secondary" size="sm" iconName="X" onClick={() => handleCancel(m.id)} disabled={isActing}>Cancel</Button>
+                  </div>
                 </div>
-              </div>
+              </li>
             );
           })}
-        </div>
+        </ul>
       )}
     </div>
   );

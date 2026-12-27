@@ -107,7 +107,7 @@ const AssistantChat = ({ docked = false }) => {
   }
 
   return (
-        <div className="flex h-full min-h-0 bg-background-primary-default p-2.5">
+        <div className="flex h-full min-h-0 bg-background-primary-default p-2.5 lg:px-0 lg:pt-1.5">
       <section className="flex min-w-0 flex-1 flex-col rounded-[20px] border border-separator-border bg-background-primary-default p-2.5">
         {isNew ? (
           <div className="mx-auto flex w-full max-w-[880px] flex-1 flex-col justify-center gap-20 overflow-y-auto px-3">

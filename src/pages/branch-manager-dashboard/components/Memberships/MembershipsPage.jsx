@@ -83,7 +83,6 @@ const MembershipsPage = ({ view, branchId, readOnly = false }) => {
                 key={`${openId}:${openView || ''}`}
                 membershipId={openId}
                 initialView={openView}
-                width="460px"
                 isAdmin={role === 'admin'}
                 readOnly={readOnly}
                 branchId={branchId}

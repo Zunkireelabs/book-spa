@@ -4,11 +4,12 @@ vi.mock('../../../../services/api', () => ({
   createBooking: vi.fn(async () => ({ data: { id: 'new', booking_number: 'BK-1' }, error: null })),
   createBookingGroup: vi.fn(async () => ({ data: { bookings: [{ id: 'a', booking_number: 'BK-1' }, { id: 'b' }] }, error: null })),
   joinVisitOfBooking: vi.fn(),
+  editCheckoutLine: vi.fn(async () => ({ data: {}, error: null })),
   updateCustomerProfileDetails: vi.fn(async () => ({ data: {}, error: null })),
   fillCustomerDateOfBirth: vi.fn(async () => ({ data: null, error: null })),
   updateBookingStatus: vi.fn(async () => ({ data: {}, error: null })),
 }));
-import { createBooking, createBookingGroup, joinVisitOfBooking, updateCustomerProfileDetails, fillCustomerDateOfBirth, updateBookingStatus } from '../../../../services/api';
+import { createBooking, createBookingGroup, joinVisitOfBooking, updateCustomerProfileDetails, fillCustomerDateOfBirth, updateBookingStatus, editCheckoutLine } from '../../../../services/api';
 import { visitUpdate } from '../../../../services/visitApi';
 import { submitQuickCreate } from './quickCreateSubmit';
 import { buildAddServiceSlot } from './addServiceSlot';
@@ -150,10 +151,11 @@ describe('group booking: Together / One by one, several services per guest', () 
     expect(new Set(calls.map((c) => c.bookingGroupId)).size).toBe(1);
     expect(r.toast.msg).toMatch(/^4 bookings/);
   });
-  it('One by one: each service keeps its own start and staff', async () => {
+  it('One by one: each service keeps its own start and staff, and its changed price is saved with the reason', async () => {
     createBooking.mockClear();
-    await submitQuickCreate({ formData: grp([{ serviceId: 's', customerName: 'A', startTime: '10:15', extras: [{ serviceId: 'x', startTime: '11:15', therapistIds: ['t2'] }] }]), branchId: 'br', guard });
+    await submitQuickCreate({ formData: grp([{ serviceId: 's', customerName: 'A', startTime: '10:15', priceEdit: { price: 700, reason: 'Agreed price' }, extras: [{ serviceId: 'x', startTime: '11:15', therapistIds: ['t2'] }] }]), branchId: 'br', guard });
     expect(createBooking.mock.calls.map((c) => [c[0].startTime, c[0].therapistIds ?? null])).toEqual([['10:15', null], ['11:15', ['t2']]]);
+    expect(editCheckoutLine.mock.calls).toEqual([[{ bookingId: 'new', price: 700, reason: 'Agreed price' }]]);
   });
   it('a refused extra service stops the group and says how many were already made', async () => {
     createBooking.mockClear();
@@ -230,23 +232,35 @@ describe('confirmation step OFF (migration 531): confirm right after create, nev
   });
 });
 
-// The New booking form's per-service Confirm: every service is saved, only the clicked position is confirmed.
-describe("a row's own Confirm (confirmOnly)", () => {
-  const three = { ...form, multiServices: [{ id: 's1' }, { id: 's2' }, { id: 's3' }] };
-  it.each([[0, 'a'], [1, 'b'], [2, 'c']])('position %i confirms only booking %s', async (confirmOnly, id) => {
-    createBookingGroup.mockResolvedValueOnce({ data: { bookings: [{ id: 'a' }, { id: 'b' }, { id: 'c' }] }, error: null });
-    await submitQuickCreate({ formData: { ...three, confirmOnly }, branchId: 'br', guard });
-    expect(updateBookingStatus.mock.calls).toEqual([[{ bookingId: id, newStatus: 'Confirmed' }]]);
+describe("the panel's one Confirm (confirmNow)", () => {
+  it('books and confirms every service', async () => {
+    createBookingGroup.mockResolvedValueOnce({ data: { bookings: [{ id: 'a' }, { id: 'b' }] }, error: null });
+    await submitQuickCreate({ formData: { ...form, multiServices: [{ id: 's1' }, { id: 's2' }], confirmNow: true }, branchId: 'br', guard });
+    expect(updateBookingStatus.mock.calls.map((c) => c[0].bookingId)).toEqual(['a', 'b']);
   });
   it('a refusal is shown, not swallowed', async () => {
-    createBookingGroup.mockResolvedValueOnce({ data: { bookings: [{ id: 'a' }, { id: 'b' }] }, error: null });
     updateBookingStatus.mockResolvedValueOnce({ data: null, error: { code: 'DAY_LOCKED', message: 'This day has been closed.' } });
-    const r = await submitQuickCreate({ formData: { ...three, confirmOnly: 1 }, branchId: 'br', guard });
-    expect(r.toast.type).toBe('error');
+    const r = await submitQuickCreate({ formData: { ...form, confirmNow: true }, branchId: 'br', guard });
     expect(r.toast.msg).toMatch(/Booked, but not confirmed: .*It is still waiting/);
   });
-  it('no row Confirm: nothing is confirmed', async () => {
-    await submitQuickCreate({ formData: form, branchId: 'br', guard });
-    expect(updateBookingStatus).not.toHaveBeenCalled();
+});
+
+describe('a price changed in the New booking form', () => {
+  const priced = { ...form, priceEdit: { price: 800, reason: 'Regular customer' } };
+  it('is saved through the shared price rule once the booking exists', async () => {
+    const r = await submitQuickCreate({ formData: priced, branchId: 'br', guard });
+    expect(editCheckoutLine).toHaveBeenCalledWith({ bookingId: 'new', price: 800, reason: 'Regular customer' });
+    expect(r.toast.type).toBeUndefined();
+  });
+  it('several services: only the changed one is edited', async () => {
+    await submitQuickCreate({ formData: { ...form, multiServices: [{ id: 's1' }, { id: 's2', priceEdit: { price: 5, reason: 'Upgrade' } }] }, branchId: 'br', guard });
+    expect(editCheckoutLine.mock.calls).toEqual([[{ bookingId: 'b', price: 5, reason: 'Upgrade' }]]);
+  });
+  it('a refused price keeps the booking and says the price was not changed', async () => {
+    editCheckoutLine.mockResolvedValueOnce({ data: null, error: { message: 'Ask a manager.' } });
+    const r = await submitQuickCreate({ formData: priced, branchId: 'br', guard });
+    expect(r.bookingId).toBe('new');
+    expect(r.toast).toMatchObject({ type: 'error' });
+    expect(r.toast.msg).toMatch(/^Booking created, but a price was not changed/);
   });
 });

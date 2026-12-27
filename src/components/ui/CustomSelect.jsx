@@ -38,7 +38,7 @@ const ListSelect = ({
       popoverClassName="z-popover min-w-[max(120px,var(--trigger-width))] data-[placement=bottom]:-mt-1 data-[placement=bottom]:rounded-t-none data-[placement=bottom]:border-t-0"
       renderValue={({ isPlaceholder, defaultChildren }) => (isPlaceholder || !selected ? defaultChildren : rowContent(selected))}
     >
-      {(o) => <SelectItem id={o.id} textValue={o.label} className={(st) => (st.isSelected && !st.isFocused ? 'bg-transparent!' : '')}>{rowContent(o)}</SelectItem>}
+      {(o) => <SelectItem id={o.id} textValue={o.label}>{rowContent(o)}</SelectItem>}
     </Select>
   );
 };

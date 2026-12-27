@@ -47,7 +47,7 @@ import { shouldShowFillFree } from '../../../../utils/serviceCatalog';
 import { fieldForErrorCode } from '../../../../utils/quickCreateErrorField';
 import { useOrg } from '../../../../contexts/OrgContext';
 import ExtraServiceRows from './ExtraServiceRows';
-import { rowTimes, rowsIncompleteReason, toGroupServices, ownOverlaps, staffRowProblem, newRow, bookingTotal, minToClock } from './multiServiceRows';
+import { rowTimes, rowsIncompleteReason, toGroupServices, priceEditOf, ownOverlaps, staffRowProblem, newRow, bookingTotal, minToClock } from './multiServiceRows';
 import InlineServicePicker from './InlineServicePicker';
 import QuickCreateReview from './QuickCreateReview';
 import Tooltip from '../../../../components/ui/Tooltip';
@@ -136,6 +136,8 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
   // ZNLY-402 piece 3b: extra services of the same booking (only when the org setting is ON; [] otherwise and the panel is exactly as before).
   const [extraRows, setExtraRows] = useState([]);
   const [picked, setPicked] = useState(() => new Set());   // services ticked on a new booking; the rest are left out when Confirm books ('first' = Service 1)
+  const [firstPrice, setFirstPrice] = useState('');   // staff-typed price for Service 1 ('' = the list price)
+  const [firstPriceReason, setFirstPriceReason] = useState('');   // why it was changed (saved with the price)
   const [errorRow, setErrorRow] = useState(null);   // which service (1 = the second) the refused save was about
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
@@ -189,7 +191,6 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
   const [walkSaved, setWalkSaved] = useState(false); // a walk-in's typed first name was saved (no name typed = nothing to save)
   const [newSaved, setNewSaved] = useState(false); // a NEW customer's details were saved with the Save button: the form folds into the picked-customer line
   const [addingService, setAddingService] = useState(false);   // step 2: the inline list is re-opened by Add service
-  const [savedRows, setSavedRows] = useState({});   // row key -> that service as it was when Save was pressed ('first' = Service 1). A service is unsaved until its row matches this again
   const [sideEdit, setSideEdit] = useState(null);             // 'dob' | 'notes': the card opened from the side buttons next to the drawer
   const [editDate, setEditDate] = useState(false);              // step 3: Change on the date line shows the date and time fields
   const [pickedCustomerId, setPickedCustomerId] = useState(null);  // the customer picked from search (their saved birthday shows as a read-only chip)
@@ -358,7 +359,7 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
       checkPreviousDue(`${slotInfo.defaultCustomerCountryCode || '+977'}${slotInfo.defaultCustomerPhone}`);
     }
     setConfirm(null);
-    setExtraRows([]); setPicked(new Set()); setFirstEdit(null); setRemovedIds([]); setErrorRow(null);
+    setExtraRows([]); setPicked(new Set()); setFirstPrice(''); setFirstPriceReason(''); setFirstEdit(null); setRemovedIds([]); setErrorRow(null);
     if (slotInfo?.edit) {
       const e = slotInfo.edit; const [f, ...rest] = e.rows;
       const xr = rest.map((r) => ({ key: `e${r.bookingId}`, bookingId: r.bookingId, serviceId: r.serviceId, therapistId: r.therapistId, roomId: r.roomId, start: r.start, locked: r.locked, name: r.name, date: r.date }));
@@ -411,8 +412,6 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
   const useCard = bookingMode === 'individual' && !selectedService?.is_combo && !selectedService?.is_couple;
   const activeRows = canMulti ? extraRows : [];
   const tick = !edit && !addMode && activeRows.length > 0;   // checkboxes only where there is a choice: a new booking with 2+ services
-  const [confirmingKey, setConfirmingKey] = useState(null); // the row whose Confirm was clicked: only its icon spins
-  const onlyRowRef = useRef(null); // a row's own Confirm sets this: the save then confirms only that service
   const skip = new Set(); // no tick boxes: every service in the booking is included
   const allSkipped = tick && skip.has('first') && activeRows.every((r) => skip.has(r.key));
   const toggleSkip = (key) => setPicked((s) => { const n = new Set(s); if (n.has(key)) n.delete(key); else n.add(key); return n; });
@@ -738,8 +737,8 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
       customerEmail: p.email?.trim() || (idx === 0 ? null : leadEmail) || null,
       customerGender: p.gender || (idx === 0 ? null : lead.gender) || null,
       serviceId: serviceMode === 'same' ? groupServiceId : p.serviceId,
-      ...(guestCards ? { startTime: p.start || undefined } : {}),
-      extras: guestCards ? rowTimes(p.extraRows, services, p.start || bookingTime, svcDur(guestServiceId(p))).map((x, k) => { const r = p.extraRows[k]; return { serviceId: r.serviceId, startTime: x.start, therapistIds: r.therapistId ? [r.therapistId] : null }; }) : [],
+      ...(guestCards ? { startTime: p.start || undefined, priceEdit: priceEditOf(p.price, p.priceReason) } : {}),
+      extras: guestCards ? rowTimes(p.extraRows, services, p.start || bookingTime, svcDur(guestServiceId(p))).map((x, k) => { const r = p.extraRows[k]; return { serviceId: r.serviceId, startTime: x.start, therapistIds: r.therapistId ? [r.therapistId] : null, priceEdit: priceEditOf(r.price, r.priceReason) }; }) : [],
       therapistIds: p.therapistId ? [p.therapistId] : null,
       roomId: groupType === 'couple' ? (groupRoomId || null) : (p.roomId || null),
       // ZNLY-303: a picked customer links the booking; a guest left fully blank is the contact, so shares their link.
@@ -762,7 +761,6 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
   const customerFields = { phoneRequired: requireCustomerPhone, kind: customerKind, name: customerName, phone: customerPhone, countryCode: customerCountryCode, email: customerEmail, gender: customerGender, knownCustomerId, walkInLabel };
   const handleSubmit = async (e) => {
     e.preventDefault();
-    const only = onlyRowRef.current; onlyRowRef.current = null;
     if (bookingMode === 'group' ? !groupValid : (!serviceId || customerMissing(customerFields))) return;
     if (blockOverlapMsg || allSkipped) return;
     if (bookingMode === 'individual' && (extraIncomplete || firstRowProblem)) return;
@@ -780,6 +778,7 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
     const leadSvc = lead ? (services || []).find((x) => x.id === lead.serviceId) : selectedService;
     const leadStart = lead ? (extraTimes[activeRows.indexOf(lead)]?.start || lead.start) : bookingTime;
     const leadStaff = lead ? (lead.therapistId ? [lead.therapistId] : []) : selectedTherapistIds;
+    const leadPrice = lead ? priceEditOf(lead.price, lead.priceReason) : priceEditOf(firstPrice, firstPriceReason);
     const ovr = (r) => !!rowProblems[r.key]?.overridable;
     const ovNote = (r) => rowProblems[r.key]?.text;
     const editRows = edit ? [
@@ -798,6 +797,7 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
         }
       : {
           serviceId: leadSvc?.id || serviceId,
+          priceEdit: leadPrice,
           ...customerSavePayload(customerFields),
           dateOfBirth: customerKind === 'new' && newDob ? newDob : undefined,
           specialRequests: specialRequests.trim() || null,
@@ -819,8 +819,9 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
             : undefined,
           // ZNLY-402 3b: several services for one person: the first service plus each extra row, each with its own start and staff.
           multiServices: outRows.length > 0
-            ? toGroupServices({ first: leadSvc, firstStart: leadStart, firstTherapistIds: leadStaff, rows: outRows, services, overrides: [lead ? ovr(lead) : !!precheck.warn, ...outRows.map(ovr)], overrideNotes: [lead ? ovNote(lead) : precheck.verdict?.message, ...outRows.map(ovNote)] })
+            ? toGroupServices({ first: leadSvc, firstStart: leadStart, firstTherapistIds: leadStaff, firstPrice: leadPrice, rows: outRows, services, overrides: [lead ? ovr(lead) : !!precheck.warn, ...outRows.map(ovr)], overrideNotes: [lead ? ovNote(lead) : precheck.verdict?.message, ...outRows.map(ovNote)] })
             : undefined,
+          confirmNow: wizard || undefined,
           bookingDate,
           bookingTime: leadStart,
           serviceNumberOffset: svcOffset,
@@ -830,8 +831,6 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
             ? Number(referringRewardAmount)
             : undefined,
         };
-    // A row's own Confirm: every service is saved, only that one is confirmed; the position matches the order the services are made in.
-    if (only && !edit && bookingMode === 'individual') payload.confirmOnly = only === 'first' ? 0 : outRows.findIndex((r) => r.key === only) + 1;
     // Confirmation step OFF (migration 531): the new booking(s) are confirmed right after they are made (quickCreateSubmit), a refusal is shown, never swallowed.
     const err = await onSubmit(edit || useConfirmationStep !== false ? payload : { ...payload, confirmAfterCreate: true });
     if (err) {
@@ -901,13 +900,10 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
   const indiv = bookingMode === 'individual';
   const draftName = !indiv ? '' : customerKind === 'walkin' ? (walkInLabel.trim() || 'Walk-in') : customerName.trim();
   const draftService = indiv ? selectedService?.name || '' : '';
-  const rowSig = (sid, staff, start) => JSON.stringify([sid, staff || '', start || '']);
-  const curRowSigs = { first: serviceId ? rowSig(serviceId, selectedTherapistIds[0], bookingTime) : '', ...Object.fromEntries(activeRows.map((x, i) => [x.key, x.serviceId ? rowSig(x.serviceId, x.therapistId, extraTimes[i]?.start || x.start) : ''])) };
-  const rowUnsaved = (key) => !!curRowSigs[key] && savedRows[key] !== curRowSigs[key];
   // As a string: activeRows / extraTimes can be new arrays every render, and this is an effect dependency that sets parent state.
   const draftExtras = JSON.stringify(indiv ? activeRows.flatMap((r, i) => {
     const svc = (services || []).find((x) => x.id === r.serviceId);
-    return svc ? [{ saved: !!curRowSigs[r.key] && !rowUnsaved(r.key), startTime: extraTimes[i].start, durationMinutes: svc.duration_minutes, serviceName: svc.name, therapistId: r.therapistId || null, roomId: r.roomId || roomId || null }] : [];
+    return svc ? [{ startTime: extraTimes[i].start, durationMinutes: svc.duration_minutes, serviceName: svc.name, therapistId: r.therapistId || null, roomId: r.roomId || roomId || null }] : [];
   }) : []);
   useEffect(() => {
     if (!isOpen || edit) { onDraftChange?.(null); return; }   // Edit: the booking's own cards are already on the grid, no ghost
@@ -920,12 +916,11 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
       overlap: !!blockOverlapMsg,
       name: draftName,
       serviceName: draftService,
-      saved: !!curRowSigs.first && !rowUnsaved('first'),   // saved, not confirmed: the grid ghost turns yellow
       extras: JSON.parse(draftExtras),
       // Opened from the toolbar (no column): don't draw the ghost until a therapist/room is chosen.
       hidden: !slotInfo?.colType && !selectedTherapistIds[0] && !roomId,
     });
-  }, [isOpen, bookingDate, bookingTime, draftDuration, selectedTherapistIds, roomId, blockOverlapMsg, draftName, draftService, draftExtras, savedRows, onDraftChange, slotInfo?.colType]);
+  }, [isOpen, bookingDate, bookingTime, draftDuration, selectedTherapistIds, roomId, blockOverlapMsg, draftName, draftService, draftExtras, onDraftChange, slotInfo?.colType]);
 
   // ── Retarget: clicking another empty slot while the panel is open moves the draft there ──
   const lastRetargetRef = useRef(null);
@@ -1095,7 +1090,7 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
 
   // Removing Service 1 promotes Service 2 into the panel's own service (its start only if it was set by hand).
   // No next service = the only one of a NEW booking: clear it (an existing booking's only service is removed by cancelling).
-  const removeFirstService = (next) => { if (!next) { if (!edit) { setServiceId(''); setSelectedTherapistIds([]); } return; } if (firstEdit?.bookingId) setRemovedIds((ids) => [...ids, firstEdit.bookingId]); setFirstEdit(next.bookingId ? { bookingId: next.bookingId, locked: next.locked || '', name: next.name, date: next.date } : null); setServiceId(next.serviceId); setSelectedTherapistIds(next.therapistId ? [next.therapistId] : []); if (next.start) setBookingTime(next.start); setExtraRows((rs) => rs.slice(1)); };
+  const removeFirstService = (next) => { if (!next) { if (!edit) { setServiceId(''); setSelectedTherapistIds([]); setFirstPrice(''); } return; } if (firstEdit?.bookingId) setRemovedIds((ids) => [...ids, firstEdit.bookingId]); setFirstEdit(next.bookingId ? { bookingId: next.bookingId, locked: next.locked || '', name: next.name, date: next.date } : null); setServiceId(next.serviceId); setSelectedTherapistIds(next.therapistId ? [next.therapistId] : []); if (next.start) setBookingTime(next.start); setFirstPrice(next.price ?? ''); setFirstPriceReason(next.priceReason || ''); setExtraRows((rs) => rs.slice(1)); };
 
   const wizard = !edit && !addMode && !slotInfo?.lockedClient && bookingMode === 'individual';
   // A new customer's details are complete: the service part shows on the same screen below them (no Save step).
@@ -1148,8 +1143,7 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
     const guest = { name: '', phone: '', countryCode: '+977', email: '', gender: '', therapistId: '', serviceId: '', roomId: '', kind: null, label: '' };
     setPeople([contact, guest]); setGroupServiceId(serviceId); setServiceMode('same'); setGroupType('separate'); setSeparateCount(2); setCountText('2'); setBookingMode('group');
   };
-  const wizTotal = bookingTotal(tick && skip.has('first') ? null : selectedService, activeRows.filter((r) => !isOut(r)), services);
-  const priceNote = (t) => (canViewPrices && t.known ? ` · ${t.approx ? 'from ' : ''}${formatNPR(t.total)}` : '');
+  const wizTotal = bookingTotal(tick && skip.has('first') ? null : selectedService, activeRows.filter((r) => !isOut(r)), services, svcTiers, firstPrice);
   const svcPrice = (sv) => { const p = displayPrice(sv, svcTiers[sv?.id]); return canViewPrices && p ? `${p.from ? 'from ' : ''}${formatNPR(p.amount)}` : ''; };
   // Step 3 (Review): one line per service, from the same rows and times the cards use.
   const reviewRows = selectedService ? [
@@ -1213,28 +1207,16 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
     </button>
   );
 
-  // Before Review the footer holds only Confirm (and an error): with neither, the panel has no footer bar at all.
-  const wizCheckout = !!serviceId; // same Save / Confirm controls before a customer is picked; Confirm stays off (with the reason) until one is
-  // Combo / couple services draw no card (useCard false), so their Confirm stays in the footer.
-  // No warning: Confirm sits on the last service card beside the price (like a row's step button), not in the footer.
-  const inlineConfirm = wizard && step < 3 && wizCheckout && useCard && !(precheck.warn || anyRowOverride);
-  // A new booking: Save (below the last service card) saves the services; Confirm stays off while any service is unsaved. Each service is judged on its own:
-  // a saved Service 1 keeps its tick when Service 2 is added, and only the new one carries the dot.
-  const needsSave = inlineConfirm && !edit && !addMode && Object.keys(curRowSigs).some(rowUnsaved);
-  // Unsaved: Confirm is off; an amber dot sits on the unsaved service's button. Save turns the dots off and Confirm on.
-  // Saved but not confirmed yet: the tick is yellow (pending). It turns green only in the booking that Confirm creates.
-  // While anything is unsaved, every row's disabled tick reads as "done": a label says which row is saved and which is not.
-  const rowStateLabel = (key) => !(inlineConfirm && needsSave) ? null : rowUnsaved(key)
-    ? <span className="text-caption-1-medium text-warning" data-qc-row-label>Not saved</span>
-    : curRowSigs[key] ? <span className="text-caption-1-medium text-primary" data-qc-row-label>Saved</span> : null;
-  const confirmFor = (key) => inlineConfirm ? <>{rowStateLabel(key)}<Tooltip label={rowUnsaved(key) ? 'Save this service' : createDisabled && disabledReason ? disabledReason : 'Saved, not confirmed yet. Confirm booking'} className="contents"><span className="relative inline-flex" data-qc-row-state={rowUnsaved(key) ? 'unsaved' : curRowSigs[key] ? 'saved' : undefined}><Button key="create" variant="ghost" size="sm" type="button" onClick={() => { if (rowUnsaved(key)) setSavedRows((r) => ({ ...r, [key]: curRowSigs[key] })); else { onlyRowRef.current = key; setConfirmingKey(key); document.getElementById('quick-create-form')?.requestSubmit(); } }} iconOnly iconName="CheckCircle" className={curRowSigs[key] && !rowUnsaved(key) ? 'text-warning' : 'text-primary'} aria-label={rowUnsaved(key) ? 'Save service' : 'Confirm booking'} disabled={rowUnsaved(key) ? false : submitting ? confirmingKey === key : createDisabled} loading={submitting && confirmingKey === key} />{rowUnsaved(key) && <span role="img" aria-label="Not saved yet" className="pointer-events-none absolute end-1 top-1 size-2.5 rounded-full bg-warning ring-2 ring-white" />}</span></Tooltip></> : null;
-  const confirmBtn = inlineConfirm ? confirmFor : null;
+  // New booking: one full-width Confirm at the bottom (where the booking panel has Checkout) once a service is picked. It books and confirms every service.
+  const wizConfirm = wizard && !!serviceId;
+  // A finished service card folds to a summary, unless it carries a "book anyway" warning.
+  const foldCards = wizard && step < 3 && !!serviceId && useCard && !(precheck.warn || anyRowOverride);
   const showAddService = wizard && !inlinePick && (canMulti || (servicesBelow && !serviceId) || (customerEntered && !serviceId));
-  const footerNode = wizard && step < 3 && (!wizCheckout || inlineConfirm) && !activeError && !comboPastMidnight ? null : (
-    <div key="actions" className="flex flex-wrap sm:flex-nowrap items-center justify-end gap-x-3 gap-y-2">
+  const footerNode = wizard && !wizConfirm && !activeError && !comboPastMidnight ? null : (
+    <div key="actions" className={`flex flex-wrap ${wizard ? '' : 'sm:flex-nowrap'} items-center justify-end gap-x-3 gap-y-2`}>
       {/* Phone: the reason gets its own full-width line (max 2 lines) above the buttons; from sm it sits beside them as before. */}
-      {/* Who / What: the step's own field says what is missing, so the footer would only repeat it (an error still shows). Add-a-service is one short form with the Service field in view: same. */}
-      {(wizard && step < 3 && !activeError && !comboPastMidnight) || (addMode && !activeError && /^Pick a service/.test(disabledReason || '')) ? <span className="flex-1" /> : <p className={`min-w-0 text-caption-1-medium ${activeError || precheck.blocked || blockOverlapMsg ? 'text-error font-medium' : 'text-text-secondary'} basis-full line-clamp-2 sm:basis-auto sm:flex-1 sm:line-clamp-3 ${(createDisabled && disabledReason) || groupReadyNote ? '' : 'hidden sm:block'}`} role={activeError ? 'alert' : undefined} aria-live="polite">{createDisabled && firstEmptyField && /^(Pick a (service|customer)|This number)/.test(disabledReason || '') && !activeError
+      {/* Add-a-service is one short form with the Service field in view: the footer would only repeat it (an error still shows). */}
+      {(addMode && !activeError && /^Pick a service/.test(disabledReason || '')) ? <span className="flex-1" /> : <p className={`min-w-0 text-caption-1-medium ${activeError || precheck.blocked || blockOverlapMsg ? 'text-error font-medium' : 'text-text-secondary'} basis-full line-clamp-2 ${wizard ? '' : 'sm:basis-auto sm:flex-1 sm:line-clamp-3'} ${(createDisabled && disabledReason) || groupReadyNote ? '' : wizard ? 'hidden' : 'hidden sm:block'}`} role={activeError ? 'alert' : undefined} aria-live="polite">{createDisabled && firstEmptyField && /^(Pick a (service|customer)|This number)/.test(disabledReason || '') && !activeError
         ? <LinkButton variant="secondary" size="small" onClick={tapPickService} className="text-left underline">{disabledReason}</LinkButton>
         : (createDisabled ? disabledReason : groupReadyNote)}</p>}
       {/* A new booking has no Cancel / Back here: × closes it, Back is the ‹ next to the title. */}
@@ -1244,13 +1226,10 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
       >
         {wizard && step > 1 || canBack ? 'Back' : 'Cancel'}
       </Button>}
-      {wizard && (!wizCheckout || inlineConfirm) ? null : wizard ? (
-        (precheck.warn || anyRowOverride)
-          ? <Button key="create" type="submit" form="quick-create-form" disabled={createDisabled} loading={submitting} className="whitespace-nowrap">{submitting ? 'Creating...' : 'Book anyway…'}</Button>
-          : <>
-            <span className="min-w-0 truncate text-body-medium font-body-medium text-text-primary tabular-nums" data-qc-footer-total>{wizTotal.count > 1 ? `${wizTotal.count} services` : selectedService?.name || ''}{priceNote(wizTotal)}</span>
-            <Tooltip label="Confirm booking" className="contents"><Button key="create" type="submit" form="quick-create-form" iconOnly iconName="Check" aria-label="Confirm booking" disabled={createDisabled} loading={submitting} /></Tooltip>
-          </>
+      {wizard ? wizConfirm && (
+        <Button key="create" type="submit" form="quick-create-form" className="flex-1" disabled={createDisabled} loading={submitting}>
+          {submitting ? 'Confirming...' : precheck.warn || anyRowOverride ? 'Book anyway…' : <>Confirm{canViewPrices && wizTotal.known && <span className="font-normal opacity-90 tabular-nums">{wizTotal.approx ? 'from ' : ''}{formatNPR(wizTotal.total)}</span>}</>}
+        </Button>
       ) : <Button key="create" type="submit" form="quick-create-form" disabled={createDisabled} loading={submitting} className="whitespace-nowrap">
         {submitting ? (edit ? 'Saving...' : addMode ? 'Adding...' : 'Creating...') : edit ? 'Save changes' : bookingMode === 'group' ? `Create ${peopleCount} bookings` : (precheck.warn || anyRowOverride) ? 'Book anyway…' : addMode ? 'Add to booking' : 'Create booking'}
       </Button>}
@@ -1583,11 +1562,11 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
               <ExtraServiceRows
                 offset={svcOffset} addTo={addMode ? { total: slotInfo.visit?.total ?? null } : null} rows={activeRows} setRows={setExtraRows} times={extraTimes} services={extraServices} first={selectedService} canAdd={canMulti && !wizard} hideTotal={wizard} tick={tick ? { skip, toggle: toggleSkip, setAll: (on) => setPicked(on ? new Set(['first', ...activeRows.map((r) => r.key)]) : new Set()) } : null}
                 firstCard={{
-                  confirm: confirmBtn,
+                  fold: foldCards, price: firstPrice, priceReason: firstPriceReason, onPrice: (v, reason) => { setFirstPrice(v); setFirstPriceReason(reason || ''); },
                   locked: firstEdit?.locked || '',
                   serviceId, therapistId: selectedTherapistIds[0] || '', roomId, onRoom: setRoomId, start: bookingTime, flash: flashSvc === 'service' && !serviceId,
                   firstServices: pickerServices, loading: servicesLoading, openSignal: wizard && !serviceId ? 0 : openServiceSignal, onSignalConsumed: () => setOpenServiceSignal(0),
-                  onService: (v) => { setServiceId(v); }, onStaff: (v) => setSelectedTherapistIds(v ? [v] : []), onStart: setBookingTime,
+                  onService: (v) => { setServiceId(v); setFirstPrice(''); }, onStaff: (v) => setSelectedTherapistIds(v ? [v] : []), onStart: setBookingTime,
                   // Removing Service 1 promotes Service 2 into the panel's own service (its start only if it was set by hand).
                   onRemove: removeFirstService,
                 }}
@@ -1610,7 +1589,6 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
               </div>
             )}
             {addingService && pickBlock}
-            {/* Add service on the left, Save on the right corner of the same row (Save only while the services are unsaved). */}
             {showAddService && (
               <div className="flex w-full items-center justify-between gap-2">
                 {showAddService ? <Button variant="secondary" size="medium" iconName="Plus" iconSize={15} className="min-w-[8.5rem]" onClick={() => setAddingService(true)} data-add-service>Add service</Button> : <span />}
@@ -1861,10 +1839,10 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
                           flat rows={rows} times={times} first={first} services={extraServices} canAdd={rows.length < 4}
                           setRows={(fn) => setPeople((prev) => prev.map((q, j) => (j === idx ? { ...q, extraRows: fn(q.extraRows || []) } : q)))}
                           firstCard={{
-                            serviceId: guestServiceId(p), therapistId: p.therapistId, start, firstServices: groupServices, flash: flashSvc === `service-${idx}` && !p.serviceId,
-                            onService: (v) => setFirstService(idx, { serviceId: v }), onStaff: (v) => setGuestStaff(idx, v),
-                            onStart: (v) => setPerson(idx, { start: v }),
-                            onRemove: (n) => setFirstService(idx, n ? { serviceId: n.serviceId, therapistId: n.therapistId, start: n.start, extraRows: rows.slice(1) } : { serviceId: '', therapistId: '', start: '' }),
+                            serviceId: guestServiceId(p), therapistId: p.therapistId, start, price: p.price ?? '', priceReason: p.priceReason, firstServices: groupServices, flash: flashSvc === `service-${idx}` && !p.serviceId,
+                            onService: (v) => setFirstService(idx, { serviceId: v, price: '' }), onStaff: (v) => setGuestStaff(idx, v),
+                            onStart: (v) => setPerson(idx, { start: v }), onPrice: (v, reason) => setPerson(idx, { price: v, priceReason: reason }),
+                            onRemove: (n) => setFirstService(idx, n ? { serviceId: n.serviceId, therapistId: n.therapistId, price: n.price || '', priceReason: n.priceReason, start: n.start, extraRows: rows.slice(1) } : { serviceId: '', therapistId: '', price: '', start: '' }),
                           }}
                           branchId={branchId} canViewPrices={canViewPrices} pickerPeople={pickerPeople} dayBookings={dayBookings} dayOff={dayOff}
                           branchHours={branchHours} bookingDate={bookingDate} allowStaffOverlap={allowStaffOverlap} staffLabel={staffLabel} staffLabelPlural={staffLabelPlural}

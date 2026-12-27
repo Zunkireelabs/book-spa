@@ -15,6 +15,7 @@ import type {
   SelectProps as AriaSelectProps,
   SelectValueRenderProps as AriaSelectValueRenderProps,
 } from "react-aria-components";
+import { RiCheckLine } from "@remixicon/react";
 import {
   MENU_ITEM,
   MENU_ITEM_ACTIVE,
@@ -246,13 +247,19 @@ export function SelectItem({ className, children, ...props }: SelectItemProps) {
           size === "sm"
             ? [MENU_ITEM_COMPACT, "text-body-2-medium"]
             : [variant === "compact" && MENU_ITEM_COMPACT, "text-body-medium"],
-          (state.isFocused || state.isSelected) && MENU_ITEM_ACTIVE,
+          (state.isHovered || state.isFocusVisible) && MENU_ITEM_ACTIVE,
           state.isDisabled && "cursor-not-allowed text-text-disabled",
           typeof className === "function" ? className(state) : className,
         )
       }
     >
-      {children}
+      {/* The chosen row carries a check at its end (like ComboBox), not a filled box inside the open list. */}
+      {({ isSelected }) => (
+        <>
+          <span className="flex min-w-0 flex-1 items-center gap-2">{children}</span>
+          {isSelected ? <RiCheckLine aria-hidden className="size-4 shrink-0 text-accent-500" /> : null}
+        </>
+      )}
     </AriaListBoxItem>
   );
 }
