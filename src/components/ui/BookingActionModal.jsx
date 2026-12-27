@@ -1937,7 +1937,7 @@ const BookingActionModal = ({
     const wait = (a) => a && { ...a, disabled: true, reason: 'Updating…' };
     // Another service's button was pressed: this one's status did not change, so its own buttons stay on (a press queues behind that write).
     if (pressedRows.size && !pressedRows.has(r.id)) return { ...acts, remove: wait(acts.remove) };
-    return { ...acts, start: wait(acts.start), done: wait(acts.done), stop: wait(acts.stop), confirm: wait(acts.confirm), remove: wait(acts.remove) };
+    return { ...acts, start: wait(acts.start), done: wait(acts.done), confirm: wait(acts.confirm), remove: wait(acts.remove) };
   };
   const blockRowActionBase = (r) => {
     if (isViewer || isLocked || !onUpdateStatus || r.dead) return null;

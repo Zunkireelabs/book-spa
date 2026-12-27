@@ -84,17 +84,16 @@ const lockTail = (r, acts, showWord) => {
 
 // The ONE next step of a service, as a button beside its ⋮: Confirm (waiting) -> Start (booked) -> Done (started). A finished service shows none.
 const STEP_COL = 'shrink-0 w-9 sm:w-[88px] flex justify-end'; // one fixed column so the buttons and prices line up on every row
-// Two fixed slots so every row lines up: [Confirm | Start | Stop] then [Mark completed]. Mark completed is greyed until the service is started.
+// Two fixed slots so every row lines up: [Confirm | Start] then [Mark completed]. Mark completed is greyed until the service is started.
 const STEP_W = 'w-[76px] max-sm:w-[60px]';
 const RowStep = ({ acts, busy, name, className = '' }) => {
   const first = acts?.confirm ? ['Confirm', acts.confirm, 'CheckCircle']
     : acts?.start ? ['Start', acts.start, 'Play']
-    : acts?.done && acts?.stop ? ['Stop', acts.stop, 'CircleStop']
     : null;
   const finish = acts?.done || null;
   if (!first && !finish) return <span className={`${STEP_W} shrink-0 max-sm:hidden ${className}`} aria-hidden />; // keeps the price column in line on rows with no step
   const btn = ([label, a, icon]) => (
-    <Tooltip label={a.reason || (label === 'Stop' ? 'Stop (back to Booked)' : label === 'Done' ? 'Mark completed' : `${label} service`)} className="contents">
+    <Tooltip label={a.reason || (label === 'Done' ? 'Mark completed' : `${label} service`)} className="contents">
       <Button variant="ghost" size="sm" iconOnly iconName={icon} className={label === 'Confirm' ? 'text-primary' : ''} disabled={a.disabled || busy} onClick={a.run} aria-label={`${label === 'Done' ? 'Mark completed' : label} ${name}`} />
     </Tooltip>
   );
