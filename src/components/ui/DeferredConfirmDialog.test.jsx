@@ -63,3 +63,18 @@ describe('DeferredConfirmDialog focus after a slow load', () => {
     opener.remove();
   });
 });
+
+describe('DeferredConfirmDialog with the real reason dialog (the "Book anyway" shape)', () => {
+  it('focuses the reason box after a slow load', async () => {
+    let release;
+    const real = await vi.importActual('./ConfirmDialog');
+    vi.doMock('./ConfirmDialog', () => new Promise((r) => { release = () => r(real); }));
+    const { default: Dialog } = await load();
+    render(<Dialog {...props} requireReason onClose={() => {}} />);
+    await vi.waitFor(() => expect(release).toBeTruthy());
+    release();
+    const box = await screen.findByRole('textbox');
+    await vi.waitFor(() => expect(screen.queryByText('Loading...')).toBeNull());
+    expect(document.activeElement).toBe(box);
+  });
+});
