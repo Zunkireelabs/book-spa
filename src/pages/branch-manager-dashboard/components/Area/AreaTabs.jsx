@@ -14,10 +14,10 @@ const AreaTabs = ({ area, view: rawView, children }) => {
   const view = resolveAreaView(rawView);
   const { profile } = useAuth();
   const { branchName, isOverall } = useBranch();
-  const { staffLabelPlural, productLabel } = useIndustry();
+  const { staffLabelPlural, productLabel, industryType } = useIndustry();
 
   const ownOnly = viewerAccess(profile).ownOnly;
-  const ctx = { role: profile?.role, ownOnly, hidePrices: !viewerAccess(profile).canViewPrices, isOverall, branchName, staffLabelPlural, productLabel };
+  const ctx = { role: profile?.role, ownOnly, hidePrices: !viewerAccess(profile).canViewPrices, isOverall, branchName, staffLabelPlural, productLabel, industryType };
   const tabs = getVisibleTabs(area, ctx);
   // The role cannot open this view: send it to the area's first visible tab, or to the dashboard when it has none.
   if (!tabs.some((t) => t.view === view)) {

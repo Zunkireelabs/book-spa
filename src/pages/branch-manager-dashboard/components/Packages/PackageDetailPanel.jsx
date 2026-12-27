@@ -8,7 +8,8 @@ import { PanelShell, OverflowMenu } from '../../../../components/ui/PanelFormKit
 import { fetchPackage, fetchPackageRedemptions, adminCorrectPackageSessions } from '../../../../services/api';
 import { useAuth } from '../../../../contexts/AuthContext';
 import { useOrg } from '../../../../contexts/OrgContext';
-import { displayStatus, isLive, valuePerSession, shortName, daysUntil, tendersLine, ENDS_SOON_DAYS } from '../../../../services/packagesView';
+import { useIndustry } from '../../../../hooks/useIndustry';
+import { displayStatus, isLive, packWords, valuePerSession, shortName, daysUntil, tendersLine, ENDS_SOON_DAYS } from '../../../../services/packagesView';
 import { buildWhatsAppUrl } from '../../../../utils/checkoutReceipt';
 import { nepalNow } from '../../../../utils/customerDirectory';
 import { PackPayments, TakePackPayment } from './packPayments';
@@ -23,6 +24,8 @@ const PackageDetailPanel = ({ packageId, today: todayProp, readOnly = false, can
   const { orgSlug } = useParams();
   const { profile } = useAuth();
   const { orgName } = useOrg();
+  const { isFitness } = useIndustry();
+  const words = packWords(isFitness);
   const isAdmin = profile?.role === 'admin';
   const today = todayProp || nepalNow().today;
   const [pkg, setPkg] = useState(null);
@@ -35,10 +38,11 @@ const PackageDetailPanel = ({ packageId, today: todayProp, readOnly = false, can
   const loadData = useCallback(async () => {
     setLoadError(null);
     const [packageRes, redemptionsRes] = await Promise.all([fetchPackage(packageId), fetchPackageRedemptions(packageId)]);
-    if (packageRes.error) { setLoadError(friendlyError(packageRes.error, 'Failed to load package.')); return; }
+    if (packageRes.error) { setLoadError(friendlyError(packageRes.error, words('Failed to load package.'))); return; }
     setPkg(packageRes.data);
     setRedemptions(redemptionsRes.data || []);
-  }, [packageId]);
+  }, [packageId, words]);
+  const say = (text) => words(text, pkg); // this pack counts in classes or in sessions
   useEffect(() => { setPkg(null); setView('detail'); setShowPayments(false); loadData(); }, [loadData]);
   useEffect(() => {
     if (!notice) return undefined;
@@ -49,13 +53,13 @@ const PackageDetailPanel = ({ packageId, today: todayProp, readOnly = false, can
   if (pkg && isAdmin && !readOnly && view === 'correct') {
     return (
       <ValueCorrectionView width={width}
-        title="Correct sessions" label="Total sessions on this package" currentLabel={`${pkg.sessionsTotal} total, ${pkg.sessionsUsed} used`} kind="integer"
-        warning="Sessions remaining is calculated as total minus redemptions, so this corrects the total. It cannot be set below the number already redeemed; void the incorrect redemption first."
+        title={say('Correct sessions')} label={say('Total sessions on this package')} currentLabel={`${pkg.sessionsTotal} total, ${pkg.sessionsUsed} used`} kind="integer"
+        warning={say('Sessions remaining is calculated as total minus redemptions, so this corrects the total. It cannot be set below the number already redeemed; void the incorrect redemption first.')}
         blocked={(v) => (v < pkg.sessionsUsed ? `Can't be below the ${pkg.sessionsUsed} already redeemed.` : null)}
-        afterRows={(v) => [['Total sessions', `${pkg.sessionsTotal} → ${v}`], ['Remaining', `${pkg.sessionsRemaining} → ${v - pkg.sessionsUsed}`, v < pkg.sessionsUsed ? 'error' : 'total']]}
+        afterRows={(v) => [[say('Total sessions'), `${pkg.sessionsTotal} → ${v}`], ['Remaining', `${pkg.sessionsRemaining} → ${v - pkg.sessionsUsed}`, v < pkg.sessionsUsed ? 'error' : 'total']]}
         onSubmit={({ value, reason }) => adminCorrectPackageSessions({ packageId, newSessionsTotal: value, reason })}
         onBack={() => setView('detail')} onClose={onClose}
-        onDone={() => { setView('detail'); setNotice('Sessions corrected.'); loadData(); onChanged?.(); }}
+        onDone={() => { setView('detail'); setNotice(say('Sessions corrected.')); loadData(); onChanged?.(); }}
       />
     );
   }
@@ -68,9 +72,9 @@ const PackageDetailPanel = ({ packageId, today: todayProp, readOnly = false, can
   const live = pkg ? isLive(pkg, today) : false;
   const phone = pkg ? phoneOf(pkg) : '';
   const firstName = pkg ? String(pkg.guestName || '').trim().split(/\s+/)[0] : '';
-  const messageUrl = pkg && !readOnly ? buildWhatsAppUrl(phone, `Hi ${firstName}, this is ${orgName || 'our team'} about your ${pkg.packageTypeName} package: ${pkg.sessionsRemaining} of ${pkg.sessionsTotal} sessions left, valid until ${longDate(pkg.expiryDate)}.`) : null;
+  const messageUrl = pkg && !readOnly ? buildWhatsAppUrl(phone, `Hi ${firstName}, this is ${orgName || 'our team'} about your ${pkg.packageTypeName} ${say(`package: ${pkg.sessionsRemaining} of ${pkg.sessionsTotal} sessions left`)}, valid until ${longDate(pkg.expiryDate)}.`) : null;
   const profileUrl = pkg?.customerId ? `/${orgSlug}/customers/${pkg.customerId}` : null;
-  const overflow = pkg && isAdmin && !readOnly ? [{ key: 'correct', label: 'Correct sessions', icon: 'Pencil', run: () => setView('correct') }] : [];
+  const overflow = pkg && isAdmin && !readOnly ? [{ key: 'correct', label: say('Correct sessions'), icon: 'Pencil', run: () => setView('correct') }] : [];
 
   // A class pack is used on the day of the class, not the day it was booked.
   const usedOn = (r) => (r.booking?.class_session_id ? r.booking.date : r.redeemed_date);
@@ -85,9 +89,9 @@ const PackageDetailPanel = ({ packageId, today: todayProp, readOnly = false, can
   const price = pkg ? (pkg.baseAmount ?? pkg.finalAmount ?? pkg.paidAmount) : 0;
 
   return (
-    <PanelShell width={width} variant="panel" title="Package" onClose={onClose} hideFooter headerExtra={overflow.length ? <OverflowMenu items={overflow} /> : null}>
+    <PanelShell width={width} variant="panel" title={say('Package')} onClose={onClose} hideFooter headerExtra={overflow.length ? <OverflowMenu items={overflow} /> : null}>
       {!pkg && !loadError && (
-        <div className="px-5 py-5 space-y-3" aria-busy="true" aria-label="Loading package">
+        <div className="px-5 py-5 space-y-3" aria-busy="true" aria-label={say('Loading package')}>
           <div className="flex items-center gap-3.5"><div className="w-11 h-11 rounded-full bg-[#F1F1EF] animate-pulse" /><div className="h-5 w-40 rounded-sm bg-[#F1F1EF] animate-pulse" /></div>
           {[0, 1, 2].map((i) => <div key={i} className="h-16 rounded-lg bg-[#F1F1EF] animate-pulse" />)}
         </div>
@@ -111,7 +115,7 @@ const PackageDetailPanel = ({ packageId, today: todayProp, readOnly = false, can
                   {profileUrl
                     ? <Link to={profileUrl} className="text-[17px] font-semibold tracking-[-0.3px] text-text-primary hover:text-primary hover:underline truncate">{pkg.guestName}</Link>
                     : <span className="text-[17px] font-semibold tracking-[-0.3px] text-text-primary truncate">{pkg.guestName}</span>}
-                  <StatusPill status={status} />
+                  <StatusPill status={status} say={words} pkg={pkg} />
                 </div>
                 <p className="text-[12.5px] text-text-tertiary mt-0.5 tabular-nums">
                   {phoneLabel(pkg) || 'No phone on file'}
@@ -153,7 +157,7 @@ const PackageDetailPanel = ({ packageId, today: todayProp, readOnly = false, can
               <div className="border border-border rounded-[10px] px-4 py-3.5">
                 <div className="flex items-baseline gap-2" data-sessions-left>
                   <b className="text-[28px] font-semibold tracking-[-0.8px] tabular-nums">{pkg.sessionsRemaining}</b>
-                  <span className="text-[13px] text-text-tertiary">of {total} session{total === 1 ? '' : 's'} left</span>
+                  <span className="text-[13px] text-text-tertiary">{say(`of ${total} session${total === 1 ? '' : 's'} left`)}</span>
                 </div>
                 {total > 0 && total <= 12 ? (
                   <div className="grid gap-1.5 mt-3" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }} data-session-boxes>
@@ -197,10 +201,10 @@ const PackageDetailPanel = ({ packageId, today: todayProp, readOnly = false, can
             <section>
               <div className={SECTION}>
                 <span>Used</span>
-                {redemptions.length > 0 && <span className="normal-case tracking-normal text-[#515152] font-normal text-[12px]">{redemptions.length} session{redemptions.length === 1 ? '' : 's'}</span>}
+                {redemptions.length > 0 && <span className="normal-case tracking-normal text-[#515152] font-normal text-[12px]">{say(`${redemptions.length} session${redemptions.length === 1 ? '' : 's'}`)}</span>}
               </div>
               {redemptions.length === 0 ? (
-                <p className="text-[13px] text-text-tertiary">No sessions used yet.</p>
+                <p className="text-[13px] text-text-tertiary">{say('No sessions used yet.')}</p>
               ) : (
                 <ul className="flex flex-col" data-timeline>
                   {redemptions.map((r) => {
@@ -215,7 +219,7 @@ const PackageDetailPanel = ({ packageId, today: todayProp, readOnly = false, can
                           <span className="text-[9.5px] text-text-tertiary font-semibold uppercase">{t.mon}</span>
                         </div>
                         <div className="min-w-0">
-                          <p className="text-[13px] font-medium text-text-primary">Session {k} · {r.booking?.service?.name || pkg.serviceName}</p>
+                          <p className="text-[13px] font-medium text-text-primary">{say('Session')} {k} · {r.booking?.service?.name || pkg.serviceName}</p>
                           {bits.length > 0 && <p className="text-[12.5px] text-text-tertiary mt-0.5">{bits.join(' · ')}</p>}
                           {(usedBy || r.notes) && <p className="text-[12.5px] text-text-tertiary mt-0.5">{[usedBy, r.notes].filter(Boolean).join(' · ')}</p>}
                         </div>
@@ -233,8 +237,8 @@ const PackageDetailPanel = ({ packageId, today: todayProp, readOnly = false, can
                   ['Price', npr(price)],
                   pkg.discountAmount > 0 ? [`Discount${pkg.discountType === 'percentage' && pkg.discountValue ? ` (${pkg.discountValue}%)` : ''}`, `−${npr(pkg.discountAmount)}`] : null,
                   [`Paid${tendersLine(pkg.tenders) ? ` · ${tendersLine(pkg.tenders)}` : (pkg.paymentMethod ? ` · ${pkg.paymentMethod}` : '')}`, npr(pkg.paidAmount)],
-                  pkg.dueAmount > 0 ? [`${pkg.serviceIds ? 'Left to pay' : 'Due'}${pkg.dueHolderName ? ` · ${pkg.dueHolderName}` : ''}`, npr(pkg.dueAmount), 'due'] : null,
-                  perSession != null ? ['Value per session', npr(perSession), 'total'] : null,
+                  pkg.dueAmount > 0 ? [`${isFitness ? 'Left to pay' : 'Due'}${pkg.dueHolderName ? ` · ${pkg.dueHolderName}` : ''}`, npr(pkg.dueAmount), 'due'] : null,
+                  perSession != null ? [say('Value per session'), npr(perSession), 'total'] : null,
                 ].filter(Boolean).map(([k, v, tone], i) => (
                   <div key={k} className={`flex items-center gap-2.5 px-3.5 py-2.5 ${i > 0 ? 'border-t border-[#F1F1EF]' : ''} ${tone === 'total' ? 'bg-[#FAFAF9] rounded-b-lg' : ''}`}>
                     <dt className="text-[#515152]">{k}</dt>
@@ -242,7 +246,7 @@ const PackageDetailPanel = ({ packageId, today: todayProp, readOnly = false, can
                   </div>
                 ))}
               </dl>
-              {pkg.serviceIds && (
+              {isFitness && (
                 <div className="mt-2.5 space-y-2.5">
                   <div className="flex flex-wrap items-center gap-2">
                     {pkg.dueAmount > 0 && <span className="text-[13px] font-medium text-[#B45309] tabular-nums mr-auto">{npr(pkg.dueAmount)} to pay</span>}
@@ -256,7 +260,7 @@ const PackageDetailPanel = ({ packageId, today: todayProp, readOnly = false, can
 
             <div className="text-[12.5px] text-text-tertiary space-y-2">
               <p>Sold {longDate(pkg.issuedDate)} at {pkg.branchName}{pkg.issuedByName && pkg.issuedByName !== '—' ? ` by ${shortName(pkg.issuedByName)}` : ''}</p>
-              {pkg.guestInfo && pkg.guestInfo !== phone && <p className="whitespace-pre-wrap"><span className="text-[#515152] font-medium">Guest info</span> · {pkg.guestInfo}</p>}
+              {pkg.guestInfo && pkg.guestInfo !== phone && <p className="whitespace-pre-wrap"><span className="text-[#515152] font-medium">{say('Guest info')}</span> · {pkg.guestInfo}</p>}
               {pkg.remarks && <p className="whitespace-pre-wrap"><span className="text-[#515152] font-medium">Remarks</span> · {pkg.remarks}</p>}
             </div>
           </div>

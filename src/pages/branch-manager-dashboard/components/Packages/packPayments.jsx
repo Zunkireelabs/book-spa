@@ -12,9 +12,10 @@ import { humanizePaymentMethod } from '../../../../services/paymentMethods';
 import { buildBill, billSource } from '../../../../utils/buildBill';
 import { resolveTenders, round2, splitReason } from '../../../../utils/splitTenders';
 import { PaymentLines } from '../Area/PaymentLines';
+import { packWords } from '../../../../services/packagesView';
 import { npr } from './packageBits';
 
-// Take (part of) what is left on a class pack, with the same three controls as selling one: amount, methods, responsible person.
+// Take (part of) what is left on a pack of a fitness studio, with the same three controls as selling one: amount, methods, responsible person.
 export const TakePackPayment = ({ pkg, onClose, onSaved }) => {
   const { paymentMethods } = useOrg();
   const qrs = usePaymentQrs();
@@ -71,7 +72,7 @@ export const packBill = (pkg, payments, orgInfo) => {
     billNumber: `PKG-${pkg.id.slice(0, 8).toUpperCase()}`,
     branch: { name: pkg.branchName, address: pkg.branchAddress, phone: pkg.branchPhone },
     rows: [{
-      id: pkg.id, date: pkg.issuedDate, status: 'Completed', service: `${pkg.packageTypeName} · ${pkg.sessionsTotal} ${pkg.sessionsTotal === 1 ? 'class' : 'classes'}`,
+      id: pkg.id, date: pkg.issuedDate, status: 'Completed', service: `${pkg.packageTypeName} · ${packWords(true)(`${pkg.sessionsTotal} ${pkg.sessionsTotal === 1 ? 'session' : 'sessions'}`, pkg)}`,
       base: pkg.baseAmount ?? pkg.finalAmount, discount: pkg.discountAmount, final: pkg.finalAmount, payments, refunds: [], customerName: pkg.guestName, customerPhone: pkg.customerPhone,
     }],
   }, orgInfo));

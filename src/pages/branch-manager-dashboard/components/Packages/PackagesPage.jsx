@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../../../../contexts/AuthContext';
 import { useBranch } from '../../../../contexts/BranchContext';
 import { fetchPackages, fetchPackageTypes } from '../../../../services/api';
-import { leadParts } from '../../../../services/packagesView';
+import { leadParts, packWords } from '../../../../services/packagesView';
 import { useIndustry } from '../../../../hooks/useIndustry';
 import { nepalNow } from '../../../../utils/customerDirectory';
 import { friendlyError } from '../../../../utils/friendlyError';
@@ -18,7 +18,7 @@ const PackagesPage = ({ view, branchId, readOnly = false }) => {
   const { profile } = useAuth();
   const { isOverall } = useBranch();
   const { isFitness } = useIndustry();
-  const word = isFitness ? 'pack' : 'package';
+  const say = packWords(isFitness);
   const role = profile?.role;
   const canExport = role === 'manager' || role === 'admin';
 
@@ -34,28 +34,28 @@ const PackagesPage = ({ view, branchId, readOnly = false }) => {
     setError(null);
     const [pk, ty] = await Promise.all([fetchPackages(), fetchPackageTypes({ includeInactive: true })]);
     setToday(nepalNow().today);
-    if (pk.error || ty.error) { setError(friendlyError(pk.error || ty.error, 'Failed to load packages.')); return; }
+    if (pk.error || ty.error) { setError(friendlyError(pk.error || ty.error, say('Failed to load packages.'))); return; }
     setPackages(pk.data || []);
     setTypes(ty.data || []);
-  }, []);
+  }, [say]);
   useEffect(() => { load(); }, [load]);
 
   const scoped = useMemo(() => (packages ? (isOverall ? packages : packages.filter((p) => p.branchId === branchId)) : null), [packages, isOverall, branchId]);
   const lead = view === 'packages'
-    ? (scoped ? leadNodes(leadParts(scoped, today)) : ' ')
-    : `The ${word}s you offer. Guests buy them up front and use the ${isFitness ? 'classes' : 'sessions'} over time.`;
+    ? (scoped ? leadNodes(leadParts(scoped, today, say)) : ' ')
+    : say('The packages you offer. Guests buy them up front and use the sessions over time.');
   const openSell = useCallback((prefill = {}) => setSell(prefill), []);
 
   return (
     <ListPageShell
       view={view}
-      title={isFitness ? 'Packs' : 'Packages'}
+      title={say('Packages')}
       lead={lead}
       counts={{ packages: scoped?.length, 'package-overview': types?.length }}
       actions={(
         <>
           {canExport && <ExportButton onClick={runExport} disabled={!exportReady} />}
-          {!readOnly && <PrimaryButton onClick={() => openSell()}>Sell {word}</PrimaryButton>}
+          {!readOnly && <PrimaryButton onClick={() => openSell()}>{say('Sell package')}</PrimaryButton>}
         </>
       )}
     >
@@ -70,7 +70,7 @@ const PackagesPage = ({ view, branchId, readOnly = false }) => {
                 initialCustomer={sell.customer || null}
                 initialPackageTypeId={sell.typeId || null}
                 onClose={() => setSell(null)}
-                onIssued={(issued) => { setSell(null); if (issued) notify(isFitness ? 'Pack sold' : 'Package sold'); load(); }}
+                onIssued={(issued) => { setSell(null); if (issued) notify(say('Package sold')); load(); }}
               />
             )}
             {toastNode}

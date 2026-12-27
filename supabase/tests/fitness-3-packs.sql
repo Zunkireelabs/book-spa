@@ -349,7 +349,7 @@ INSERT INTO package_types (id, org_id, name, service_id, default_sessions, stand
 INSERT INTO t VALUES ('old type', '54800000-0000-0000-0000-00000000cc01');
 SELECT pg_temp.sell('old', 'old type', 2, 5000);
 SELECT pg_temp.ok('no list, its one service', (SELECT service_ids IS NULL AND service_id = pg_temp.svc(1) FROM packages WHERE id = pg_temp.t('old')));
-SELECT pg_temp.refused('its rest is not collected here', 'PACK_NOT_FOUND', $$SELECT public.class_pack_collect(pg_temp.t('old'), '[{"amount": 1, "payment_mode": "Cash"}]', gen_random_uuid())$$);
+SELECT pg_temp.refused('paid in full: nothing to collect', 'NOTHING_LEFT', $$SELECT public.class_pack_collect(pg_temp.t('old'), '[{"amount": 1, "payment_mode": "Cash"}]', gen_random_uuid())$$);
 SELECT pg_temp.refused('nor does it pay for a class', 'PACK_WRONG_CLASS', $$SELECT pg_temp.bookp('x', 'B', 2, 'old')$$);
 SELECT public.redeem_package_session(pg_temp.t('old'), pg_temp.t('private'), '54800000-0000-0000-0000-0000000000a1', NULL, NULL, 2000, 2000);
 SELECT pg_temp.ok('it still pays for its service', pg_temp.used('old') = 1 AND (SELECT payment_status = 'paid' FROM bookings WHERE id = pg_temp.t('private')));
@@ -362,6 +362,44 @@ SELECT pg_temp.ok('nor does correcting it away remove its payment', pg_temp.st('
 SELECT pg_temp.as_user(101);
 SELECT public.redeem_package_session(pg_temp.t('old'), NULL, '54800000-0000-0000-0000-0000000000a1');
 SELECT pg_temp.ok('and can be used without a booking', pg_temp.used('old') = 2);
+
+-- ── a pack for a private session: an ordinary package of a fitness studio, whose rest can be collected ──
+CREATE TEMP TABLE before_priv AS SELECT pg_temp.day(pg_temp.today() - 2, 'money_in') AS sale_in, pg_temp.day(pg_temp.today(), 'money_in') AS today_in, pg_temp.day(pg_temp.today(), 'prepaid_sold') AS today_sold;
+SELECT pg_temp.sell('priv', 'old type', 9, 2000, pg_temp.today() - 2, pg_temp.today() + 30);
+UPDATE packages SET created_at = now() - interval '2 days' WHERE id = pg_temp.t('priv');
+SELECT pg_temp.ok('private pack: sold part paid', (SELECT service_ids IS NULL AND service_id = pg_temp.svc(1) AND paid_amount = 2000 AND final_amount = 5000 FROM packages WHERE id = pg_temp.t('priv')));
+SELECT pg_temp.as_user(103);
+SELECT pg_temp.refused('private pack: another organisation', 'PACK_NOT_FOUND', $$SELECT public.class_pack_collect(pg_temp.t('priv'), '[{"amount": 1, "payment_mode": "Cash"}]', gen_random_uuid())$$);
+SELECT pg_temp.as_user(101);
+SELECT pg_temp.refused('private pack: more than what is left', 'TOO_MUCH', $$SELECT public.class_pack_collect(pg_temp.t('priv'), '[{"amount": 3001, "payment_mode": "Cash"}]', gen_random_uuid())$$);
+SELECT pg_temp.ok('private pack: the rest is collected', public.class_pack_collect(pg_temp.t('priv'), '[{"amount": 3000, "payment_mode": "Cash"}]', gen_random_uuid()) @> '{"left": 0}');
+SELECT pg_temp.ok('private pack: paid in full, the sale''s own payment kept', (SELECT paid_amount = 5000 FROM packages WHERE id = pg_temp.t('priv'))
+  AND (SELECT array_agg(amount::int || ' ' || payment_mode || ' ' || COALESCE((received_on - pg_temp.today())::text, 'sale') ORDER BY created_at) = ARRAY['2000 Esewa sale', '3000 Cash 0'] FROM package_payments WHERE package_id = pg_temp.t('priv')));
+SELECT pg_temp.ok('private pack: each day holds its own money', (SELECT pg_temp.day(pg_temp.today() - 2, 'money_in') - sale_in = 2000 AND pg_temp.day(pg_temp.today(), 'money_in') - today_in = 3000
+  AND pg_temp.day(pg_temp.today(), 'prepaid_sold') - today_sold = 3000 FROM before_priv));
+SELECT pg_temp.refused('private pack: does not pay for a class', 'PACK_WRONG_CLASS', $$SELECT pg_temp.bookp('x', 'B', 9, 'priv')$$);
+SELECT pg_temp.ok('private pack: not offered for a class', NOT EXISTS (SELECT 1 FROM jsonb_array_elements(public.class_pay_options(pg_temp.t('B'), pg_temp.c(9))->'packs') p WHERE p->>'id' = pg_temp.t('priv')::text));
+INSERT INTO bookings (id, branch_id, service_id, customer_id, customer_name, date, start_time, status, base_amount, discount_amount)
+VALUES ('54800000-0000-0000-0000-00000000bb02', '54800000-0000-0000-0000-0000000000a1', pg_temp.svc(1), pg_temp.c(9), 'Person', pg_temp.today() + 1, '13:00', 'Confirmed', 2000, 0);
+INSERT INTO t VALUES ('private9', '54800000-0000-0000-0000-00000000bb02');
+SELECT public.redeem_package_session(pg_temp.t('priv'), pg_temp.t('private9'), '54800000-0000-0000-0000-0000000000a1', NULL, NULL, 2000, 2000);
+SELECT pg_temp.ok('private pack: pays for its private session', pg_temp.used('priv') = 1 AND pg_temp.pays('private9') = 'SessionPackage 2000.00');
+
+-- ── the same package in a spa: its rest is still not collected here ──
+INSERT INTO organizations (id, name, code, slug, industry_type, require_customer_phone) VALUES ('54800000-0000-0000-0000-00000000000c', 'ZZ548 Spa', 'ZZ548C', 'zz548-c', 'spa', false);
+INSERT INTO branches (id, name, org_id, is_active, open_time, close_time) VALUES ('54800000-0000-0000-0000-0000000000c1', 'ZZ548 C1', '54800000-0000-0000-0000-00000000000c', true, '05:00', '23:00');
+INSERT INTO auth.users (id, email) VALUES ('54800000-0000-0000-0000-000000000109', 'zz548-109@example.test');
+INSERT INTO users (id, email, full_name, role, branch_id, org_id, login_access, is_active) VALUES
+  ('54800000-0000-0000-0000-000000000109', 'zz548-109@example.test', 'ZZ Spa', 'manager', '54800000-0000-0000-0000-0000000000c1', '54800000-0000-0000-0000-00000000000c', 'email', true);
+INSERT INTO user_branches (user_id, branch_id) VALUES ('54800000-0000-0000-0000-000000000109', '54800000-0000-0000-0000-0000000000c1');
+INSERT INTO services (id, name, duration_minutes, price_npr, org_id, price_type, is_combo) VALUES ('54800000-0000-0000-0000-0000000f000c', 'ZZ548 Massage', 60, 2000, '54800000-0000-0000-0000-00000000000c', 'fixed', false);
+INSERT INTO customers (id, org_id, branch_id, full_name, phone) VALUES ('54800000-0000-0000-0000-000000000cc1', '54800000-0000-0000-0000-00000000000c', '54800000-0000-0000-0000-0000000000c1', 'Guest', '+9779847000101');
+INSERT INTO package_types (id, org_id, name, service_id, default_sessions, standard_price) VALUES ('54800000-0000-0000-0000-00000000cc0c', '54800000-0000-0000-0000-00000000000c', 'Massage 3', '54800000-0000-0000-0000-0000000f000c', 3, 5000);
+SELECT pg_temp.as_user(109);
+INSERT INTO t SELECT 'spa', (public.issue_package('54800000-0000-0000-0000-00000000000c', '54800000-0000-0000-0000-0000000000c1', '54800000-0000-0000-0000-00000000cc0c', '54800000-0000-0000-0000-000000000cc1', 'Guest', NULL,
+  NULL, NULL, 2000, NULL, NULL, NULL, NULL, 'Payer', 'Cash', NULL)).id;
+SELECT pg_temp.refused('a spa''s package', 'PACK_NOT_FOUND', $$SELECT public.class_pack_collect(pg_temp.t('spa'), '[{"amount": 1, "payment_mode": "Cash"}]', gen_random_uuid())$$);
+SELECT pg_temp.ok('nothing of it changed', (SELECT paid_amount = 2000 AND final_amount = 5000 FROM packages WHERE id = pg_temp.t('spa')) AND NOT EXISTS (SELECT 1 FROM package_payments WHERE package_id = pg_temp.t('spa')));
 
 -- ── nothing is open to the client ──
 SET LOCAL ROLE authenticated;

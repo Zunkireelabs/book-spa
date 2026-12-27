@@ -16,6 +16,7 @@ import { toDateInputValue } from '../../../../utils/date';
 import { friendlyError } from '../../../../utils/friendlyError';
 import { wordBranch } from '../../../../utils/industryTerms';
 import { resolveTenders, splitReason } from '../../../../utils/splitTenders';
+import { packWords } from '../../../../services/packagesView';
 
 const formatNPR = (amount) => `NPR ${Number(amount || 0).toLocaleString('en-IN')}`;
 const round2 = (n) => Math.round(Number(n) * 100) / 100;
@@ -43,6 +44,7 @@ const NewPackagePanel = ({ userRole, onClose, onIssued, initialCustomer = null, 
   const { profile } = useAuth();
   const { orgId, paymentMethods, requireCustomerPhone, industryType } = useOrg();
   const isFitness = industryType === 'fitness';
+  const say = packWords(isFitness);
   const qrs = usePaymentQrs();
   const isAdmin = (userRole || profile?.role) === 'admin';
   const today = toDateInputValue(new Date());
@@ -97,7 +99,7 @@ const NewPackagePanel = ({ userRole, onClose, onIssued, initialCustomer = null, 
   const loadTypes = async ({ selectId } = {}) => {
     const { data: all, error } = await fetchPackageTypes();
     const data = forService ? all?.filter((t) => t.service_ids?.includes(forService)) : all;
-    if (error) { setLoadError(friendlyError(error, 'Failed to load package types.')); setTypes([]); return; }
+    if (error) { setLoadError(friendlyError(error, say('Failed to load package types.'))); setTypes([]); return; }
     setTypes(data || []);
     const pick = (selectId && data?.find((t) => t.id === selectId)) || data?.[0];
     if (pick) applyType(pick, issuedDate, { keepExpiryTouched: selectId ? false : expiryTouched });
@@ -132,11 +134,11 @@ const NewPackagePanel = ({ userRole, onClose, onIssued, initialCustomer = null, 
     || (selectedType && (paidAmount !== (selectedType.standard_price != null ? String(selectedType.standard_price) : '')
       || (!fixedSessions && sessionsTotal))));
 
-  const reason = types === null ? 'Loading package types…'
+  const reason = types === null ? say('Loading package types…')
     : !packageTypeId ? (isFitness ? 'Pick a pack' : 'Pick a package type')
     : customers === null ? 'Loading customers…'
     : customerProblem(customer, customers, requireCustomerPhone) ? customerProblem(customer, customers, requireCustomerPhone)
-    : !(sessionsTotalNum > 0) ? 'Enter the sessions'
+    : !(sessionsTotalNum > 0) ? say('Enter the sessions', selectedType)
     : dueAmountNum > 0 && !dueHolderName.trim() ? 'Name who settles the due'
     : splitReason(tenderRows, paidAmountNum, splitPendingQr(tenderRows, qrs, paidAmountNum));
 
@@ -219,7 +221,7 @@ const NewPackagePanel = ({ userRole, onClose, onIssued, initialCustomer = null, 
     });
     submittingRef.current = false;
     setSubmitting(false);
-    if (error) { setServerError(friendlyError(error, 'Failed to issue package.')); return; }
+    if (error) { setServerError(friendlyError(error, say('Failed to issue package.'))); return; }
     setIssued(data);
   };
 
@@ -250,16 +252,16 @@ const NewPackagePanel = ({ userRole, onClose, onIssued, initialCustomer = null, 
   // ── Render ─────────────────────────────────────────────────────────────────────────────────────
   const typeOptions = (types || []).map((t) => ({
     value: t.id,
-    label: `${t.name} — ${t.service?.name || 'service'}${t.default_sessions ? ` (${t.default_sessions} sessions)` : ''}${t.standard_price != null ? ` — ${formatNPR(t.standard_price)}` : ''}`,
+    label: `${t.name} — ${t.service?.name || 'service'}${t.default_sessions ? say(` (${t.default_sessions} sessions)`, t) : ''}${t.standard_price != null ? ` — ${formatNPR(t.standard_price)}` : ''}`,
   }));
   const priceRows = useMemo(() => {
     // A fixed session count is a value of the type, so it is read here rather than shown as a disabled input.
     const rows = [];
-    if (fixedSessions) rows.push(['Sessions', String(selectedType.default_sessions)]);
+    if (fixedSessions) rows.push([say('Sessions', selectedType), String(selectedType.default_sessions)]);
     rows.push(['Price', baseAmount != null ? formatNPR(baseAmount) : 'Set at sale']);
     if (dueAmountNum > 0) { rows.push(['Paid', formatNPR(paidAmountNum)]); rows.push(['Due', formatNPR(dueAmountNum), 'total']); }
     return rows;
-  }, [baseAmount, dueAmountNum, paidAmountNum, fixedSessions, selectedType]);
+  }, [baseAmount, dueAmountNum, paidAmountNum, fixedSessions, selectedType, say]);
 
   if (issued) {
     const due = dueAmountNum; // still reflects the form that was just submitted
@@ -288,10 +290,10 @@ const NewPackagePanel = ({ userRole, onClose, onIssued, initialCustomer = null, 
               </button>
             </>
           ) : (
-            <p className="mt-3 font-data font-data-medium text-2xl text-primary tabular-nums">{issued.sessions_total} session{issued.sessions_total !== 1 ? 's' : ''}</p>
+            <p className="mt-3 font-data font-data-medium text-2xl text-primary tabular-nums">{say(`${issued.sessions_total} session${issued.sessions_total !== 1 ? 's' : ''}`, selectedType)}</p>
           )}
           <p className="mt-4 text-[13px] text-text-secondary tabular-nums">
-            {issued.package_code ? `${issued.sessions_total} session${issued.sessions_total !== 1 ? 's' : ''} · ` : ''}{customer.name.trim() || 'Linked customer'} · {formatNPR(issued.paid_amount)} paid · expires {longDate(expiryDate)}
+            {issued.package_code ? say(`${issued.sessions_total} session${issued.sessions_total !== 1 ? 's' : ''} · `, selectedType) : ''}{customer.name.trim() || 'Linked customer'} · {formatNPR(issued.paid_amount)} paid · expires {longDate(expiryDate)}
           </p>
           {due > 0 && <p className="mt-1 text-[13px] text-warning tabular-nums">{formatNPR(due)} due · {dueHolderName.trim()}</p>}
         </div>
@@ -300,7 +302,7 @@ const NewPackagePanel = ({ userRole, onClose, onIssued, initialCustomer = null, 
   }
 
   if (isFitness && showNewType) {
-    return <PackageTypePanel onClose={() => setShowNewType(false)} onSaved={(saved) => { setShowNewType(false); setExpiryTouched(false); loadTypes({ selectId: saved.id }); }} />;
+    return <PackageTypePanel classesOnly={!!forService} onClose={() => setShowNewType(false)} onSaved={(saved) => { setShowNewType(false); setExpiryTouched(false); loadTypes({ selectId: saved.id }); }} />;
   }
 
   return (
@@ -313,7 +315,7 @@ const NewPackagePanel = ({ userRole, onClose, onIssued, initialCustomer = null, 
       busy={submitting}
       reason={reason}
       primary={isOverall ? undefined : {
-        label: submitting ? 'Issuing…' : splitPrimaryLabel(tenderRows, qrs, paidAmountNum, paidAmountNum > 0 ? `Issue · ${formatNPR(paidAmountNum)}` : 'Issue package'),
+        label: submitting ? 'Issuing…' : splitPrimaryLabel(tenderRows, qrs, paidAmountNum, paidAmountNum > 0 ? `Issue · ${formatNPR(paidAmountNum)}` : say('Issue package')),
         onClick: submit,
         disabled: !!reason,
         loading: submitting,
@@ -323,7 +325,7 @@ const NewPackagePanel = ({ userRole, onClose, onIssued, initialCustomer = null, 
         <FormBody>
           <div className="py-10 text-center">
             <Icon name="Layers" size={28} className="text-text-tertiary mx-auto mb-3" />
-            <p className="text-[13px] text-text-secondary">Packages are issued from one {wordBranch()}. Switch {wordBranch()} in the header to continue.</p>
+            <p className="text-[13px] text-text-secondary">{say('Packages')} are issued from one {wordBranch()}. Switch {wordBranch()} in the header to continue.</p>
           </div>
         </FormBody>
       ) : (
@@ -392,11 +394,11 @@ const NewPackagePanel = ({ userRole, onClose, onIssued, initialCustomer = null, 
 
           {selectedType && !fixedSessions && (
             <Field
-              label="Sessions"
+              label={say('Sessions', selectedType)}
               required
               id="pkg-sessions"
               error={errors.sessions}
-              hint={selectedType && !fixedSessions ? 'This package type has no fixed session count — enter it manually.' : undefined}
+              hint={selectedType && !fixedSessions ? say('This package type has no fixed session count — enter it manually.', selectedType) : undefined}
             >
               <input
                 {...controlA11y('pkg-sessions', errors.sessions)}
@@ -436,7 +438,7 @@ const NewPackagePanel = ({ userRole, onClose, onIssued, initialCustomer = null, 
 
           {showRemarks ? (
             <Field label="Remarks">
-              <textarea value={remarks} onChange={(e) => setRemarks(e.target.value)} rows={3} placeholder="Anything to remember for this package…" className="w-full px-3 py-2 text-[13px] border border-border rounded-spa bg-surface text-text-primary placeholder:text-text-tertiary focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary resize-y" />
+              <textarea value={remarks} onChange={(e) => setRemarks(e.target.value)} rows={3} placeholder={say('Anything to remember for this package…')} className="w-full px-3 py-2 text-[13px] border border-border rounded-spa bg-surface text-text-primary placeholder:text-text-tertiary focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary resize-y" />
             </Field>
           ) : (
             <button type="button" onClick={() => setShowRemarks(true)} className="block text-[13px] font-body-medium text-primary hover:underline">+ Add remarks</button>

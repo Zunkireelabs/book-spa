@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   daysUntil, isLive, isExpired, isEndsSoon, isLastSession, displayStatus, owedValue, toCollect, stripStats, leadParts, needsItems,
-  sortPackages, matchesPackageSearch, validityLabel, perSession, typeUsage, valuePerSession, shortName, SEGMENTS, reminderText,
+  sortPackages, matchesPackageSearch, validityLabel, perSession, typeUsage, valuePerSession, shortName, SEGMENTS, reminderText, packWords,
 } from './packagesView';
 
 const TODAY = '2026-10-19';
@@ -153,5 +153,27 @@ describe('package types', () => {
   });
   it('reminder text', () => {
     expect(reminderText(byId.pari, TODAY, 'Nuad Thai Spa')).toBe('Hi Pari, a friendly reminder from Nuad Thai Spa: your Swedish · 6 sessions package has 4 sessions left and ends in 15 days. Reply here to book your next visit.');
+  });
+});
+
+describe('words of a fitness studio', () => {
+  const say = packWords(true);
+  const classPack = { serviceIds: ['s1'] };
+  const privatePack = { serviceIds: null, serviceId: 'p1' };
+  it('pack, customer and class; a private pack keeps "session"', () => {
+    expect(['Guest packages', 'Package types', 'New package type', 'Sell package', 'Per session', 'Guests'].map((x) => say(x))).toEqual(['Customer packs', 'Pack types', 'New pack', 'Sell pack', 'Per class', 'Customers']);
+    expect([say('1 session left', classPack), say('4 sessions left', classPack), say('4 sessions left', { service_ids: ['s1'] })]).toEqual(['1 class left', '4 classes left', '4 classes left']);
+    expect(say('Last session of this package', privatePack)).toBe('Last session of this pack');
+  });
+  it('every other business reads exactly as before', () => { expect(packWords(false)('Guest packages, 4 sessions', classPack)).toBe('Guest packages, 4 sessions'); });
+  it('the lead, the tiles and needs-you-now', () => {
+    expect(leadParts(MOCK, TODAY, say).map((p) => p.strong || p.text).join('')).toBe('28 classes still owed to customers, worth NPR 59,500 prepaid · NPR 3,000 to collect');
+    expect(stripStats(MOCK, TODAY, say)).toMatchObject({ active: { count: 7, sub: '28 classes left' }, usedup: { hint: 'Every class given' }, expired: { sub: '1 class lost' } });
+    expect(needsItems(MOCK, TODAY, say).map((i) => i.text)).toEqual(['2 end within 30 days · 7 classes unused', 'Gaurav K. is on the last session', 'NPR 3,000 due on 1 pack']);
+    expect(needsItems([{ ...byId.gaurav, serviceIds: ['s1'] }], TODAY, say)[0].text).toBe('Gaurav K. is on the last class');
+  });
+  it('the reminder never changes a name', () => {
+    expect(reminderText({ ...byId.pari, guestName: 'Guest Rai', packageTypeName: 'Session package', serviceIds: ['s1'] }, TODAY, 'Package House', say))
+      .toBe('Hi Guest, a friendly reminder from Package House: your Session package pack has 4 classes left and ends in 15 days. Reply here to book your next visit.');
   });
 });

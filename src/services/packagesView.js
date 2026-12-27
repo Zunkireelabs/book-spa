@@ -3,6 +3,20 @@
 
 export const ENDS_SOON_DAYS = 30;
 
+// The words of the Packs page of a fitness studio: pack, customer, class. Give the pack (or its type) when the text is about one:
+// a pack for a private session keeps "session". Never pass names through it. Identity for every other business.
+const FITNESS_WORDS = { package: 'pack', packages: 'packs', guest: 'customer', guests: 'customers', session: 'class', sessions: 'classes' };
+const fitnessWords = (text, pack) => text
+  .replace(/\b(new|edit|create) package type\b/gi, '$1 pack')
+  .replace(/\b(packages?|guests?|sessions?)\b/gi, (m) => {
+    const word = m.toLowerCase();
+    if (pack && !(pack.serviceIds || pack.service_ids) && word.startsWith('session')) return m;
+    const to = FITNESS_WORDS[word];
+    return m[0] === word[0] ? to : to[0].toUpperCase() + to.slice(1);
+  });
+const sameWords = (text) => text;
+export const packWords = (isFitness) => (isFitness ? fitnessWords : sameWords);
+
 const dayNumber = (iso) => {
   const [y, m, d] = String(iso).slice(0, 10).split('-').map(Number);
   return Math.round(Date.UTC(y, m - 1, d) / 86400000);
@@ -72,34 +86,35 @@ export const segmentById = (id) => SEGMENTS.find((s) => s.id === id) || null;
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-export function stripStats(packages, today) {
+export function stripStats(packages, today, say = sameWords) {
   const by = Object.fromEntries(SEGMENTS.map((s) => [s.id, packages.filter((p) => s.test(p, today))]));
   const left = (list) => list.reduce((n, p) => n + remainingOf(p), 0);
   const notStarted = by.active.filter((p) => p.status === 'unused').length;
-  return {
+  const stats = {
     active: { count: by.active.length, sub: plural(left(by.active), 'session') + ' left', hint: notStarted > 0 ? `Includes ${notStarted} not started yet` : '' },
     last: { count: by.last.length, sub: '', hint: SEGMENTS[1].hint },
     ending: { count: by.ending.length, sub: plural(left(by.ending), 'session') + ' unused', hint: SEGMENTS[2].hint },
     usedup: { count: by.usedup.length, sub: '', hint: SEGMENTS[3].hint },
     expired: { count: by.expired.length, sub: plural(left(by.expired), 'session') + ' lost', hint: SEGMENTS[4].hint },
   };
+  return Object.fromEntries(Object.entries(stats).map(([id, s]) => [id, { ...s, sub: say(s.sub), hint: say(s.hint) }]));
 }
 
 /** Lead sentence parts; the caller bolds `strong` parts. Parts that are 0 are dropped. */
-export function leadParts(packages, today) {
+export function leadParts(packages, today, say = sameWords) {
   const sessions = packages.filter((p) => isLive(p, today)).reduce((n, p) => n + remainingOf(p), 0);
   const worth = owedValue(packages, today);
   const due = toCollect(packages);
   const out = [];
   if (sessions > 0) {
-    out.push({ strong: plural(sessions, 'session') }, { text: ' still owed to guests' });
+    out.push({ strong: say(plural(sessions, 'session')) }, { text: say(' still owed to guests') });
     if (worth > 0) out.push({ text: ', worth ' }, { strong: npr(worth) }, { text: ' prepaid' });
   }
   if (due > 0) {
     if (out.length) out.push({ text: ' · ' });
     out.push({ strong: npr(due) }, { text: ' to collect' });
   }
-  if (!out.length) out.push({ text: 'No sessions owed right now.' });
+  if (!out.length) out.push({ text: say('No sessions owed right now.') });
   return out;
 }
 
@@ -113,20 +128,20 @@ export const shortName = (name) => {
 };
 
 /** Needs-you-now items (count > 0 only). `pkg` is set when exactly one package is involved. */
-export function needsItems(packages, today) {
+export function needsItems(packages, today, say = sameWords) {
   const items = [];
   const ending = packages.filter((p) => isEndsSoon(p, today));
   if (ending.length) {
     const unused = ending.reduce((n, p) => n + remainingOf(p), 0);
-    items.push({ id: 'ending', text: `${ending.length} end${ending.length === 1 ? 's' : ''} within 30 days · ${plural(unused, 'session')} unused`, action: 'Remind', dot: '#F59E0B', pkg: ending.length === 1 ? ending[0] : null });
+    items.push({ id: 'ending', text: say(`${ending.length} end${ending.length === 1 ? 's' : ''} within 30 days · ${plural(unused, 'session')} unused`, ending.length === 1 ? ending[0] : null), action: 'Remind', dot: '#F59E0B', pkg: ending.length === 1 ? ending[0] : null });
   }
   const last = packages.filter((p) => isLastSession(p, today));
   if (last.length) {
-    items.push({ id: 'last', text: last.length === 1 ? `${shortName(last[0].guestName)} is on the last session` : `${last.length} guests on their last session`, action: 'Offer renewal', dot: '#E7B93E', pkg: last.length === 1 ? last[0] : null });
+    items.push({ id: 'last', text: last.length === 1 ? `${shortName(last[0].guestName)} ${say('is on the last session', last[0])}` : say(`${last.length} guests on their last session`), action: 'Offer renewal', dot: '#E7B93E', pkg: last.length === 1 ? last[0] : null });
   }
   const due = packages.filter((p) => (Number(p.dueAmount) || 0) > 0);
   if (due.length) {
-    items.push({ id: 'due', text: `${npr(toCollect(due))} due on ${plural(due.length, 'package')}`, action: 'View', dot: '#B45309', pkg: due.length === 1 ? due[0] : null });
+    items.push({ id: 'due', text: say(`${npr(toCollect(due))} due on ${plural(due.length, 'package')}`), action: 'View', dot: '#B45309', pkg: due.length === 1 ? due[0] : null });
   }
   return items;
 }
@@ -199,12 +214,12 @@ export function typeUsage(packages, today) {
 }
 
 /** WhatsApp reminder text for a package that is about to end. */
-export function reminderText(p, today, orgName) {
+export function reminderText(p, today, orgName, say = sameWords) {
   const first = String(p.guestName || '').trim().split(/\s+/)[0] || 'there';
   const d = daysUntil(p.expiryDate, today);
   const when = d === 0 ? 'today' : d === 1 ? 'tomorrow' : `in ${d} days`;
   const left = remainingOf(p);
-  return `Hi ${first}, a friendly reminder from ${orgName || 'us'}: your ${p.packageTypeName} package has ${plural(left, 'session')} left and ends ${when}. Reply here to book your next visit.`;
+  return `Hi ${first}, a friendly reminder from ${orgName || 'us'}: your ${p.packageTypeName} ${say(`package has ${plural(left, 'session')} left`, p)} and ends ${when}. Reply here to book your next visit.`;
 }
 
 // "Cash 20,000 + eSewa 15,280": what a split package was paid with. '' for a single method (the page shows that as before).

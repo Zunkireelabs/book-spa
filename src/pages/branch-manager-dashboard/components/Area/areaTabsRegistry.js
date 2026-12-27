@@ -2,6 +2,7 @@ import { canOpenArea } from 'services/roleAccess';
 import { OWN_BOOKINGS_HEADER } from 'services/dataMasking';
 import { MEMBERSHIP_ENABLED, VOUCHER_ENABLED, OUTREACH_ENABLED, PRODUCTS_ENABLED } from 'lib/featureFlags';
 import { wordBranch, wordBranches } from '../../../../utils/industryTerms';
+import { packWords } from '../../../../services/packagesView';
 
 // Small areas (2–4 pages) get tabs at the top of the page; each tab is an existing `?view=` URL, so every view URL keeps working.
 // Roles, flags and `overallHidden` mirror the sidebar entries these tabs replace.
@@ -9,6 +10,7 @@ const ALL = ['staff', 'manager', 'admin', 'admin_viewer'];
 const STAFF_UP = ['manager', 'admin', 'admin_viewer'];
 const MGR_ADMIN_VIEWER = STAFF_UP; // Packages / Memberships / Vouchers tabs: admin_viewer is read-only (#411)
 
+const packLabel = (text) => ({ industryType }) => packWords(industryType === 'fitness')(text);
 const FRONT_DESK = ['staff', 'manager', 'admin']; // sell/collect tools; admin_viewer stays read-only (ZNLY-149)
 
 export const AREAS = [
@@ -73,12 +75,12 @@ export const AREAS = [
   // Packages (V20) draws its own header (lead sentence + counted tabs), so `selfHeader` skips the shared one.
   {
     id: 'packages',
-    title: 'Packages',
+    title: packLabel('Packages'),
     description: () => 'Packages you sell and the ones customers hold.',
     selfHeader: true,
     tabs: [
-      { view: 'packages', label: 'Guest packages', roles: MGR_ADMIN_VIEWER },
-      { view: 'package-overview', label: 'Package types', roles: MGR_ADMIN_VIEWER },
+      { view: 'packages', label: packLabel('Guest packages'), roles: MGR_ADMIN_VIEWER },
+      { view: 'package-overview', label: packLabel('Package types'), roles: MGR_ADMIN_VIEWER },
     ],
   },
   // Flagged areas: only present when the feature is on.

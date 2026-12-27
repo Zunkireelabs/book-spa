@@ -50,7 +50,7 @@ export const buildPages = ({ hidePrices, restricted, role, isOverall, staffLabel
   getVisibleSettings({ role, isOverall, enableRooms, roleAccess }).map((s) => forIndustry(s, { industryType, locationLabelPlural })).forEach((s) =>
     add({ key: `page:${s.view}`, kind: 'page', label: s.title, secondary: 'Settings', icon: s.icon, view: s.view, href: viewHref(basePath, s.view), keywords: s.keywords }));
   AREAS.forEach((area) => {
-    const ctx = { hidePrices, role, isOverall, staffLabelPlural, productLabel, roleAccess };
+    const ctx = { hidePrices, role, isOverall, staffLabelPlural, productLabel, industryType, roleAccess };
     const tabs = getVisibleTabs(area, ctx);
     if (tabs.length < 2) return;
     const title = typeof area.title === 'function' ? area.title(ctx) : area.title;

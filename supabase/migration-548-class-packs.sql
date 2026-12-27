@@ -497,7 +497,9 @@ BEGIN
   IF (public.get_user_role() IN ('manager', 'admin')) IS NOT TRUE THEN
     RAISE EXCEPTION 'NOT_ALLOWED: Only a manager or admin can take a payment for a pack.' USING ERRCODE = 'PT403';
   END IF;
-  SELECT * INTO pk FROM public.packages WHERE id = p_package AND org_id = public.get_user_org_id() AND service_ids IS NOT NULL FOR UPDATE;
+  -- A class pack, or any pack of a fitness studio (a pack for a private session has no list).
+  SELECT * INTO pk FROM public.packages WHERE id = p_package AND org_id = public.get_user_org_id()
+     AND (service_ids IS NOT NULL OR EXISTS (SELECT 1 FROM public.organizations o WHERE o.id = packages.org_id AND o.industry_type = 'fitness')) FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'PACK_NOT_FOUND: This pack was not found.'; END IF;
   IF p_request_id IS NULL THEN RAISE EXCEPTION 'REQUEST_ID_REQUIRED: Please try again.'; END IF;
   v_left := pk.final_amount - pk.paid_amount;

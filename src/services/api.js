@@ -21910,7 +21910,7 @@ export const giveBackClass = (bookingId) => classRpc('class_give_back', { p_book
 export const saveClassPackType = ({ id = null, name, serviceIds, sessions, price, days, active = true }) =>
   classRpc('class_pack_type_save', { p_id: id, p_name: name, p_service_ids: serviceIds, p_sessions: sessions, p_price: price, p_days: days, p_active: active },
     "Couldn't save the pack. Please try again.");
-// Takes (part of) what is left on a class pack. The same requestId never takes the money twice.
+// Takes (part of) what is left on a class pack, or on any pack of a fitness studio. The same requestId never takes the money twice.
 export const collectPackPayment = ({ packageId, tenders, dueHolder = null, requestId }) =>
   classRpc('class_pack_collect', { p_package: packageId, p_tenders: tenders, p_request_id: requestId, p_due_holder: dueHolder }, "Couldn't save the payment. Please try again.");
 

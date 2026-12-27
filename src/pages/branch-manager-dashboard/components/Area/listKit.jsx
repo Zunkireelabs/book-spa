@@ -87,7 +87,7 @@ export const leadNodes = (parts) => parts.map((part, i) => (part.strong ? <b key
 export const ListPageShell = ({ view, title, lead, actions, counts = {}, children }) => {
   const { profile } = useAuth();
   const { isOverall } = useBranch();
-  const { productLabel } = useIndustry();
+  const { productLabel, industryType } = useIndustry();
   const rootRef = useRef(null);
   const tabsRef = useRef(null);
   const [tabsH, setTabsH] = useState(53);
@@ -105,7 +105,7 @@ export const ListPageShell = ({ view, title, lead, actions, counts = {}, childre
     if (sc) sc.scrollTop = 0;
   }, [view]);
   const area = getAreaForView(view);
-  const tabs = area ? getVisibleTabs(area, { role: profile?.role, isOverall, productLabel, hidePrices: !viewerAccess(profile).canViewPrices }) : [];
+  const tabs = area ? getVisibleTabs(area, { role: profile?.role, isOverall, productLabel, industryType, hidePrices: !viewerAccess(profile).canViewPrices }) : [];
   return (
     <div ref={rootRef} className="pb-6">
       <div className="flex items-start justify-between gap-3 flex-wrap">

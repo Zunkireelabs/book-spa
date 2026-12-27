@@ -39,9 +39,9 @@ describe('class packs', () => {
     rows.users = [{ id: 'u2', full_name: 'Ravi' }];
     expect((await fetchPackPayments(pkg)).data).toEqual([{ id: 'x', mode: 'Cash', amount: 500, at: '2026-12-05T00:00:00Z', by: 'Ravi' }]);
   });
-  it('what is owed on packs is price minus paid, never below 0', async () => {
-    rows.packages = [{ customer_id: 'c1', final_amount: '7000', paid_amount: '3500' }, { customer_id: 'c1', final_amount: null, paid_amount: '900' }, { customer_id: 'c2', final_amount: '9000', paid_amount: '0' }];
-    expect((await fetchPackDue('c1')).data).toBe(3500);
+  it('what is owed on packs is price minus paid, never below 0; private packs count too', async () => {
+    rows.packages = [{ customer_id: 'c1', service_ids: ['s2'], final_amount: '7000', paid_amount: '3000' }, { customer_id: 'c1', service_id: 's1', service_ids: null, final_amount: '2500', paid_amount: '2000' }, { customer_id: 'c1', final_amount: null, paid_amount: '900' }, { customer_id: 'c2', final_amount: '9000', paid_amount: '0' }];
+    expect((await fetchPackDue('c1')).data).toBe(4500);
   });
   it('a booking sends its pack', async () => {
     await bookClassSpot({ sessionId: 'c', who: { customerId: 'c1' }, requestId: 'r', packageId: 'pk' });
