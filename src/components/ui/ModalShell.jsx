@@ -32,6 +32,8 @@ const ModalShell = ({ onClose, closeOnEscape = true, sheet = false, viewer = fal
     window.addEventListener('keydown', onKey, true);
     return () => {
       window.removeEventListener('keydown', onKey, true);
+      // A popup that replaces this one may already hold the focus (autofocus): leave it there.
+      if (document.activeElement?.closest('[data-modal-shell]') && !frame?.contains(document.activeElement)) return;
       if (prev && typeof prev.focus === 'function' && document.contains(prev)) prev.focus();
     };
   }, [closeOnEscape]);

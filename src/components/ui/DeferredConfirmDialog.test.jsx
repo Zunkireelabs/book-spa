@@ -42,3 +42,24 @@ describe('DeferredConfirmDialog', () => {
     expect(screen.queryByText('Loading...')).toBeNull();
   });
 });
+
+describe('DeferredConfirmDialog focus after a slow load', () => {
+  it('the reason box keeps its autofocus on the swap, and focus returns to the opener on close', async () => {
+    let release;
+    const real = await vi.importActual('./ModalShell');
+    const Shell = real.default;
+    vi.doMock('./ConfirmDialog', () => new Promise((r) => { release = () => r({ default: (p) => <Shell onClose={p.onClose}><textarea aria-label="Reason" autoFocus /></Shell> }); }));
+    const { default: Dialog } = await load();
+    const opener = document.body.appendChild(document.createElement('input'));
+    opener.focus();
+    const view = render(<Dialog {...props} onClose={() => {}} />);
+    await vi.waitFor(() => expect(release).toBeTruthy());
+    release();
+    const box = await screen.findByRole('textbox', { name: 'Reason' });
+    await vi.waitFor(() => expect(screen.queryByText('Loading...')).toBeNull());
+    expect(document.activeElement).toBe(box);
+    view.rerender(<></>);
+    expect(document.activeElement).toBe(opener);
+    opener.remove();
+  });
+});

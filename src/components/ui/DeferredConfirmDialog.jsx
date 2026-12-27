@@ -18,6 +18,10 @@ export const preloadConfirmDialog = () => {
 export default function DeferredConfirmDialog(props) {
   const [state, setState] = useState(Dialog ? 'ready' : 'loading');
 
+  // After a slow load the dialog's own "previous focus" is gone, so remember who had it before either frame opened.
+  const [opener] = useState(() => document.activeElement);
+  useEffect(() => () => { if (opener?.isConnected) opener.focus?.(); }, [opener]);
+
   useEffect(() => {
     if (state !== 'loading') return undefined;
     let alive = true;
