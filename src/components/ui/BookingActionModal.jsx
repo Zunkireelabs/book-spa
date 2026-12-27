@@ -1884,11 +1884,11 @@ const BookingActionModal = ({
     <div className="border-b border-border">
       <div className="flex items-center justify-between gap-1 pl-5 pr-2">
         <h3 id="booking-panel-title" className="min-w-0 flex items-center gap-2 text-headline-medium text-text-primary">
-          <span className="truncate">{booking.customerName}</span>
-          {walkInTag}{onlineTag}
+          <span className={booking.isWalkIn ? 'line-clamp-2 break-words' : 'truncate'}>{booking.customerName}</span>
+          {!booking.isWalkIn && <>{walkInTag}{onlineTag}</>}
         </h3>
-        {dateChip}
-        <div className="flex items-center shrink-0">
+        {!booking.isWalkIn && dateChip}
+        <div className="flex items-center shrink-0 ml-auto">
           {canEditDetails && (
             <Button variant="ghost" iconOnly iconName="Pencil" aria-label="Edit booking details" onClick={openEdit} />
           )}
@@ -1896,6 +1896,8 @@ const BookingActionModal = ({
           <Button variant="ghost" iconOnly iconName="X" aria-label="Close" onClick={requestPanelClose} />
         </div>
       </div>
+      {/* A walk-in's typed name needs the whole first line at 390px, so its tags and date sit under it. */}
+      {booking.isWalkIn && <div className="flex items-center gap-2 pl-5 pr-4">{walkInTag}{onlineTag}{dateChip}</div>}
       <div className="flex items-center gap-2 pr-4">
         <div className="min-w-0 flex-1">{customerLine}</div>
         {viewProfile && <Tooltip label="Open this customer's profile" className="contents"><Button variant="secondary" size="xs" iconName="User" onClick={viewProfile} className="shrink-0">View profile</Button></Tooltip>}
