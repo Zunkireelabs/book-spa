@@ -184,7 +184,7 @@ const CustomerEditModal = ({ customer, onClose, onSaved }) => {
                     </div>
                     <div className="flex flex-col items-start gap-1">
                       <p className="text-body-2-regular text-text-primary">{photoBusy ? 'Uploading…' : 'Photo'}</p>
-                      <p className="text-caption-1-regular text-text-tertiary">Optional. Tap the + to add one. JPEG, PNG, WebP or GIF, up to 2 MB.</p>
+                      <p className="text-caption-1-regular text-text-tertiary">Optional. Tap the + to add one. JPEG, PNG, WebP or GIF, up to 10 MB.</p>
                       {photoError && <p className="text-caption-1-regular text-error">{photoError}</p>}
                     </div>
                     <input ref={photoInput} type="file" accept="image/jpeg,image/png,image/webp,image/gif" onChange={handlePhoto} className="hidden" />

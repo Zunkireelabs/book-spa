@@ -413,11 +413,11 @@ describe('group booking: timing, extra services, guests, Review shortcuts', () =
     fireEvent.click(screen.getByRole('radio', { name }));
   };
 
-  it('Together shares one service; One by one asks for a service per guest and blocks Create until each has one', () => {
+  it('Same for all shares one service; Per guest asks for a service per guest and blocks Create until each has one', () => {
     openGroup();
-    expect(screen.getByRole('radio', { name: 'Together' })).toBeTruthy();
+    expect(screen.getByRole('radio', { name: 'Same for all' })).toBeTruthy();
     expect(document.querySelector('[data-qc-field="service-0"]')).toBeNull();
-    fireEvent.click(screen.getByRole('radio', { name: 'One by one' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Per guest' }));
     expect(document.querySelector('[data-qc-field="service-0"]')).toBeTruthy();
     expect(document.querySelector('[data-qc-field="service-2"]')).toBeTruthy();
   });
@@ -462,7 +462,7 @@ describe('group booking: timing, extra services, guests, Review shortcuts', () =
     fireEvent.click(screen.getAllByRole('button', { name: /Pick a customer/ })[0]);
     fireEvent.click(screen.getByLabelText('Walk-in'));
     expect(screen.getByRole('button', { name: /save 3 bookings/i }).disabled).toBe(false);
-    expect(document.querySelectorAll('[data-add-service]')).toHaveLength(3); // Together: every guest has the shared service as Service 1
+    expect(document.querySelectorAll('[data-add-service]')).toHaveLength(3); // Same for all: every guest has the shared service as Service 1
     expect(screen.getAllByText('Massage').length).toBeGreaterThan(3);
     fireEvent.click(document.querySelectorAll('[data-add-service]')[0]);
     expect(screen.getByRole('button', { name: /save 3 bookings/i }).disabled).toBe(true); // the new extra row has no service yet

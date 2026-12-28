@@ -314,7 +314,7 @@ const SplitPayment = ({ rows, onChange, total, paymentMethods, extraLeaf = null,
                     {isRest ? (
                       <Button variant="ghost" size="sm" aria-label={`${label} amount, rest: ${fmt(t.amount)}. Click to set it yourself`} onClick={() => setRestOn(false)} onFocus={() => setRestOn(false)}
                         className="w-[120px] max-md:flex-1 flex-none">
-                        <span className="flex w-full items-center justify-between">
+                        <span className="flex w-full items-center justify-between gap-2">
                           <span className="inline-flex items-center gap-1 text-[10.5px] font-semibold tracking-[.04em]"><Icon name="Link2" size={11} strokeWidth={2.2} />REST</span>
                           <span className="text-body-medium font-medium tabular-nums">{fmt(t.amount)}</span>
                         </span>
