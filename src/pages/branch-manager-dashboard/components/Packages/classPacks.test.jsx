@@ -23,7 +23,7 @@ import PackageTypePanel from './PackageTypePanel';
 import PackagesPage from './PackagesPage';
 import { Bill } from '../../../../components/ui/Bill/Bill';
 import { getVisibleTabs, getAreaForView } from '../Area/areaTabsRegistry';
-import { PackPayments, TakePackPayment, packBill } from './packPayments';
+import { PackPayments, packBill } from './packPayments';
 
 let wide = false;
 beforeEach(() => { wide = false; org.industryType = 'fitness'; window.matchMedia = (q) => ({ matches: wide, media: q, addEventListener() {}, removeEventListener() {} }); vi.clearAllMocks(); });
@@ -122,35 +122,6 @@ describe('selling for one class', () => {
     render(<NewPackagePanel userRole="admin" onClose={() => {}} onIssued={() => {}} />);
     fireEvent.click(await screen.findByText('+ New type'));
     expect(await screen.findByText('Pack for')).toBeTruthy();
-  });
-});
-
-describe('taking the rest', () => {
-  const type = (v) => fireEvent.change(document.getElementById('pack-paid'), { target: { value: v } });
-  it('starts at what is left, refuses more, and asks who settles a rest', async () => {
-    api.collectPackPayment.mockResolvedValue({ data: {}, error: null });
-    const onSaved = vi.fn();
-    render(<TakePackPayment pkg={{ ...pkg, dueHolderName: null }} onClose={() => {}} onSaved={onSaved} />);
-    expect(document.getElementById('pack-paid').value).toBe('3500');
-    type('3600');
-    expect(document.body.textContent).toMatch(/Only NPR 3,500 is left to pay/);
-    type('1000');
-    expect(document.body.textContent).toMatch(/Name who settles the rest/);
-    fireEvent.change(document.getElementById('pack-due'), { target: { value: 'Hari' } });
-    fireEvent.click(btn(/^Take NPR 1,000/));
-    await waitFor(() => expect(onSaved).toHaveBeenCalled());
-    expect(api.collectPackPayment).toHaveBeenCalledWith(expect.objectContaining({ packageId: pkg.id, dueHolder: 'Hari', tenders: [{ amount: 1000, payment_mode: 'Cash' }] }));
-  });
-  it('a retry keeps its request id; another amount is a new payment', async () => {
-    api.collectPackPayment.mockResolvedValue({ data: null, error: { message: 'No connection' } });
-    render(<TakePackPayment pkg={pkg} onClose={() => {}} onSaved={() => {}} />);
-    const go = async (n) => { fireEvent.click(btn(/^Take NPR/)); await waitFor(() => expect(api.collectPackPayment).toHaveBeenCalledTimes(n)); await screen.findByText('No connection'); };
-    await go(1); await go(2);
-    type('3000');
-    await go(3);
-    const ids = api.collectPackPayment.mock.calls.map((c) => c[0].requestId);
-    expect(ids[0]).toBe(ids[1]);
-    expect(ids[2]).not.toBe(ids[0]);
   });
 });
 

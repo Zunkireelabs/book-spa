@@ -1,94 +1,50 @@
 import React, { useEffect, useRef, useState } from 'react';
 import Icon from '../../../../components/AppIcon';
 import SidePanel from '../../../../components/ui/SidePanel';
-import SplitPayment, { usePaymentQrs, splitPendingQr, splitPrimaryLabel } from '../../../../components/ui/SplitPayment';
-import { PanelShell, FormBody, Field, TextInput, MoneyInput, InfoRows, InlineError } from '../../../../components/ui/PanelFormKit';
+import PaymentModal from '../../../../components/ui/PaymentModal';
+import { InlineError } from '../../../../components/ui/PanelFormKit';
 import { BillDocBody, PrintMenu } from '../../../../components/ui/Bill/BillActions';
 import { printBill } from '../../../../components/ui/Bill/Bill';
 import { useBillOrg } from '../../../../components/ui/Bill/useBillOrg';
-import { useOrg } from '../../../../contexts/OrgContext';
-import { collectPackPayment, fetchPackPayments } from '../../../../services/api';
+import { collectPackPayment, fetchPackPayments, fetchPackage } from '../../../../services/api';
 import { humanizePaymentMethod } from '../../../../services/paymentMethods';
 import { buildBill, billSource } from '../../../../utils/buildBill';
-import { resolveTenders, round2, splitReason } from '../../../../utils/splitTenders';
+import { round2 } from '../../../../utils/splitTenders';
 import { PaymentLines } from '../Area/PaymentLines';
 import { packWords } from '../../../../services/packagesView';
 import { npr } from './packageBits';
+import { packKind } from './packText';
 
-// How a pack or a full course is paid: how much now, with which methods, and who settles the rest. Everything now and the customer are the defaults.
-// `total` changes with the pack; `resetKey` starts over. `mustPay`: paying nothing now makes no sense.
-export function usePackPay({ total, name = '', mustPay = false, onEdit, resetKey }) {
-  const [paid, setPaid] = useState(null);     // null = all of it
-  const [rows, setRows] = useState([{ amount: '', paymentMode: 'Cash' }]);
-  const [holder, setHolder] = useState(null); // null = `name`
-  const qrs = usePaymentQrs();
-  const clear = () => { setPaid(null); setRows([{ amount: '', paymentMode: 'Cash' }]); setHolder(null); };
-  useEffect(clear, [resetKey]);
-  const edit = (set) => (v) => { onEdit?.(); set(v); };
-
-  const paidText = paid ?? String(total);
-  const due = holder ?? name;
-  const now = round2(paidText);
-  const left = round2(total - now);
-  const problem = String(paidText).trim() === '' || !(now >= 0) || (mustPay && !now) ? 'Enter how much they pay now'
-    : left < 0 ? `Only ${npr(total)} is left to pay`
-    : left > 0 && !due.trim() ? 'Name who settles the due'
-    : splitReason(rows, now, splitPendingQr(rows, qrs, now));
-  return {
-    paidText, due, total, now, left, rows, qrs, problem, clear, setPaid: edit(setPaid), setRows: edit(setRows), setHolder: edit(setHolder),
-    dueHolder: left > 0 ? due.trim() : null, tenders: now > 0 ? resolveTenders(rows, now) : [],
+// The business checkout for what is left on a pack or a full course, as for any booking. onClose(changed) runs when it is closed.
+export const PackCheckout = ({ packageId, onNotice, onClose }) => {
+  const [pkg, setPkg] = useState(null);
+  const paid = useRef(false);
+  const request = useRef({}); // { of, id }: a retry of the same payment keeps its id, so the money is never taken twice; another amount is a new payment
+  const load = async () => {
+    const { data, error } = await fetchPackage(packageId);
+    if (error) throw error;
+    setPkg(data);
   };
-}
+  useEffect(() => {
+    load().catch(() => { onNotice?.("Couldn't open the checkout. Take the payment from Packs.", 'error'); onClose(false); });
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps -- read once, as the checkout opens
+  if (!pkg) return null;
 
-export const PackPayFields = ({ pay, id, busy, onPay }) => {
-  const { paymentMethods } = useOrg();
-  const over = pay.left < 0;
-  return (
-    <>
-      <Field label="Paid amount" id={`${id}-paid`} error={over ? `Only ${npr(pay.total)} is left to pay.` : undefined}>
-        <MoneyInput id={`${id}-paid`} value={pay.paidText} onChange={pay.setPaid} error={over} />
-      </Field>
-      {pay.now > 0 && !over && <SplitPayment rows={pay.rows} onChange={pay.setRows} total={pay.now} paymentMethods={paymentMethods} qrs={pay.qrs} idPrefix={`${id}-pay`} onSingleConfirm={onPay} submitDisabled={!!pay.problem || busy} submitReason={pay.problem} />}
-      {pay.left > 0 && (
-        <Field label="Responsible person" required id={`${id}-due`} hint={`Who settles the remaining ${npr(pay.left)}`}>
-          <TextInput id={`${id}-due`} value={pay.due} onChange={(e) => pay.setHolder(e.target.value)} placeholder="Full name" />
-        </Field>
-      )}
-    </>
-  );
-};
-
-// Take (part of) what is left on a pack or a full course.
-export const TakePackPayment = ({ pkg, onClose, onSaved }) => {
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState('');
-  const requestId = useRef(crypto.randomUUID()); // a retry keeps it, so the money is never taken twice; any change is a new payment
-
-  const pay = usePackPay({ total: Number(pkg.dueAmount), name: pkg.dueHolderName || pkg.guestName, mustPay: true, onEdit: () => { requestId.current = crypto.randomUUID(); setError(''); } });
-  const reason = pay.problem;
-
-  const submit = async () => {
-    if (saving || reason) return;
-    setSaving(true); setError('');
-    const r = await collectPackPayment({
-      packageId: pkg.id, requestId: requestId.current, dueHolder: pay.dueHolder,
-      tenders: pay.tenders.map((t) => ({ amount: t.amount, payment_mode: t.paymentMode })),
-    });
-    setSaving(false);
-    if (r.error) { setError(r.error.message); return; }
-    onSaved(`${npr(pay.now)} taken from ${pkg.guestName}${pay.left > 0 ? `. ${npr(pay.left)} left to pay.` : ''}`);
+  const confirm = async ({ tenders, dueHolderName }) => {
+    const list = tenders.map((t) => ({ amount: t.amount, payment_mode: t.paymentMode }));
+    const of = JSON.stringify([list, dueHolderName]);
+    if (request.current.of !== of) request.current = { of, id: crypto.randomUUID() };
+    const r = await collectPackPayment({ packageId, tenders: list, dueHolder: dueHolderName || null, requestId: request.current.id });
+    if (r.error) return { error: r.error };
+    paid.current = true;
+    return { error: null };
   };
-
   return (
-    <PanelShell title={`Take payment from ${pkg.guestName}`} onClose={onClose} busy={saving} reason={reason}
-      primary={{ label: saving ? 'Saving…' : splitPrimaryLabel(pay.rows, pay.qrs, pay.now, `Take ${npr(pay.now)}`), onClick: submit, disabled: !!reason, loading: saving }}>
-      <FormBody>
-        <InlineError message={error} />
-        <InfoRows rows={[[pkg.packageTypeName, npr(pkg.finalAmount)], ['Paid', npr(pkg.paidAmount)], ['Left to pay', npr(pkg.dueAmount), 'total']]} />
-        <PackPayFields pay={pay} id="pack" busy={saving} onPay={submit} />
-        {pkg.paidAmount > 0 && <Field label="Paid so far"><PackPayments pkg={pkg} /></Field>}
-      </FormBody>
-    </PanelShell>
+    <PaymentModal packSale showBill={false} onStale={load} onConfirm={confirm} onClose={() => onClose(paid.current)} dueHolderSuggestions={[pkg.guestName]}
+      booking={{
+        booking_number: packKind(pkg), service: pkg.packageTypeName, customerName: pkg.guestName, customerPhone: pkg.customerPhone, customerId: pkg.customerId,
+        finalAmount: round2(pkg.paidAmount + pkg.dueAmount), amountPaid: pkg.paidAmount, dueHolderName: pkg.dueHolderName || pkg.guestName,
+      }} />
   );
 };
 

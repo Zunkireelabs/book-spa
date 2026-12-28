@@ -62,7 +62,8 @@ describe('submitCheckout (ZNLY-233): products on the bill are saved, never dropp
 // Guard: fails if a screen renders PaymentModal but its confirm handler can drop products.
 describe('every PaymentModal host saves products', () => {
   const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((d) => (d.isDirectory() ? walk(path.join(dir, d.name)) : [path.join(dir, d.name)]));
-  const hosts = walk('src').filter((f) => /\.jsx$/.test(f) && !f.endsWith('PaymentModal.jsx') && /<PaymentModal[\s>]/.test(fs.readFileSync(f, 'utf8')));
+  const hosts = walk('src').filter((f) => /\.jsx$/.test(f) && !f.endsWith('PaymentModal.jsx') && /<PaymentModal[\s>]/.test(fs.readFileSync(f, 'utf8'))
+    && !/<PaymentModal packSale\b/.test(fs.readFileSync(f, 'utf8'))); // the money left on a pack: no booking, so products are never offered
 
   it('finds the known hosts', () => { expect(hosts.length).toBeGreaterThanOrEqual(5); });
 

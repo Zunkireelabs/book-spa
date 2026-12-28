@@ -12,7 +12,7 @@ import { useIndustry } from '../../../../hooks/useIndustry';
 import { displayStatus, isLive, packWords, valuePerSession, shortName, daysUntil, tendersLine, ENDS_SOON_DAYS } from '../../../../services/packagesView';
 import { buildWhatsAppUrl } from '../../../../utils/checkoutReceipt';
 import { nepalNow } from '../../../../utils/customerDirectory';
-import { PackPayments, TakePackPayment } from './packPayments';
+import { PackCheckout, PackPayments } from './packPayments';
 import { Avatar, MiniButton, StatusPill, longDate, shortDate, tileDate, timeLeft, npr, phoneOf, phoneLabel } from './packageBits';
 import { StatusPill as BaseStatusPill } from '../Area/listKit';
 import { PACK_STATUS, packStatus } from './packText';
@@ -67,7 +67,7 @@ const PackageDetailPanel = ({ packageId, today: todayProp, readOnly = false, can
   }
 
   if (pkg && !readOnly && view === 'pay') {
-    return <TakePackPayment pkg={pkg} onClose={() => setView('detail')} onSaved={(message) => { setView('detail'); setNotice(message); loadData(); onChanged?.(); }} />;
+    return <PackCheckout packageId={pkg.id} onNotice={setNotice} onClose={(changed) => { setView('detail'); if (changed) { loadData(); onChanged?.(); } }} />;
   }
 
   const status = pkg ? displayStatus(pkg, today) : null;

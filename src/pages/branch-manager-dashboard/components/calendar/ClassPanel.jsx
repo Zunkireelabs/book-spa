@@ -4,7 +4,7 @@ import { Checkbox } from 'components/ui/Checkbox';
 import { PANEL_WIDTH_BOOKING } from 'components/ui/SidePanel';
 import { PanelShell, FormBody, InfoRows, OverflowMenu, InlineError, InlineWarning, formatShortDate } from 'components/ui/PanelFormKit';
 import {
-  addToClassWaitlist, bookClassSpot, bookFromClassWaitlist, cancelClass, cancelClassSpot, closeClass, fetchClass, fetchPackage, giveBackClass, joinCourse, leaveCourse,
+  addToClassWaitlist, bookClassSpot, bookFromClassWaitlist, cancelClass, cancelClassSpot, closeClass, fetchClass, giveBackClass, joinCourse, leaveCourse,
   removeFromClassWaitlist, saveCourse, stopClassWeekly,
 } from '../../../../services/api';
 import { useIndustry } from '../../../../hooks/useIndustry';
@@ -15,7 +15,7 @@ import { Avatar, MiniButton, StatusPill, npr } from '../Area/listKit';
 import { WEEKDAYS, attendance, hasStarted, isBooked, isHere, personState, reasonInClock, stillToPay, whyNoAdd } from './classes';
 import SellPackPanel from '../Packages/SellPackPanel';
 import { humanizePaymentMethod } from '../../../../services/paymentMethods';
-import { TakePackPayment } from '../Packages/packPayments';
+import { PackCheckout } from '../Packages/packPayments';
 import { AddButton, ClassCheckout, ClassPersonField, PaymentHistory, buyerOf, contactOf, soldTo, useClassAccess, useClassPerson } from './classPeople';
 import { PayPicker, useClassPay } from './classPay';
 import { CourseJoin, CoursePayments, MakeUpDate, MakeupPicker } from './coursePanels';
@@ -59,7 +59,7 @@ const ClassPanel = ({ cls, payFor = null, canManage = false, onEdit, onClose, on
   const [paying, setPaying] = useState(null); // the person in the checkout
   const [seeing, setSeeing] = useState('');   // whose payments are open
   const [makingUp, setMakingUp] = useState(''); // whose make-up class is being picked
-  const [payPack, setPayPack] = useState(null); // someone's place in the course, being paid
+  const [payPack, setPayPack] = useState(null); // someone's place in the course (its pack id), being paid
   const c = { ...cls, ...detail };
   const { course } = c;
   const person = useClassPerson(c.branch_id);
@@ -110,10 +110,6 @@ const ClassPanel = ({ cls, payFor = null, canManage = false, onEdit, onClose, on
     );
   }
 
-  if (payPack) {
-    return <TakePackPayment pkg={payPack} onClose={() => setPayPack(null)} onSaved={(message) => { setPayPack(null); notify(message); load(); onChanged?.(); }} />;
-  }
-
   const title = c.name || 'Class';
   if (!detail && !cls.date) {
     return (
@@ -152,17 +148,12 @@ const ClassPanel = ({ cls, payFor = null, canManage = false, onEdit, onClose, on
   const bookWaiting = (w, packageId) => write(() => bookFromClassWaitlist(w.id, packageId), () => { setAdding(null); notify(`${w.name} added to ${c.name}`); });
   const giveBack = (p) => write(() => giveBackClass(p.booking_id), () => notify(`${p.name} has the class back on their pack`));
 
-  const join = (sale) => write(() => joinCourse({ courseId: course.id, sessionId: c.id, who: person.who, requestId: person.requestId(), ...sale }), (data) => {
+  const join = (sale, payNowToo) => write(() => joinCourse({ courseId: course.id, sessionId: c.id, who: person.who, requestId: person.requestId(), ...sale }), (data) => {
     notify(`${person.name} added to the full course (${count(data.classes, 'class', 'classes')})`);
     person.clear();
+    if (payNowToo) setPayPack(data.package_id);
   });
   const leave = ({ person: p, clearDue = false }) => write(() => leaveCourse(p.package_id, clearDue), (d) => notify(`${p.name} is off the course. ${count(d.freed, 'spot is', 'spots are')} free.${d.cleared > 0 ? ` ${npr(d.cleared)} cleared.` : ''}`)).then(() => setAsk(null));
-  const payCourse = async (p) => {
-    setBusy(true); setError('');
-    const r = await fetchPackage(p.package_id);
-    setBusy(false);
-    if (r.error) setError("Couldn't load what is left to pay. Please try again."); else setPayPack(r.data);
-  };
 
   const cancelSpot = async (p, keepPayment = null) => {
     const held = p.paid - p.refunded;
@@ -286,7 +277,7 @@ const ClassPanel = ({ cls, payFor = null, canManage = false, onEdit, onClose, on
                     {personState(p) && <StatusPill status={personState(p)} config={PERSON_STATUS} />}
                     {seeMoney && (p.course_pack || (p.paid > 0 && !p.pack)) && <MiniButton aria-label={`Payments from ${p.name}`} aria-expanded={seeing === p.booking_id} onClick={() => setSeeing(seeing === p.booking_id ? '' : p.booking_id)}>Payments</MiniButton>}
                     {takeMoney && booked && p.due > 0 && <MiniButton aria-label={`Take payment from ${p.name}`} disabled={busy} onClick={() => setPaying(p)}>Take payment</MiniButton>}
-                    {takeMoney && p.course_pack && p.course_due > 0 && <MiniButton aria-label={`Take payment from ${p.name}`} disabled={busy} onClick={() => payCourse(p)}>Take payment</MiniButton>}
+                    {takeMoney && p.course_pack && p.course_due > 0 && <MiniButton aria-label={`Take payment from ${p.name}`} disabled={busy} onClick={() => setPayPack(p.package_id)}>Take payment</MiniButton>}
                     {act && p.can_make_up && <MiniButton aria-label={`Make-up class for ${p.name}`} aria-expanded={makingUp === p.booking_id} disabled={busy} onClick={() => setMakingUp(makingUp === p.booking_id ? '' : p.booking_id)}>Make-up class</MiniButton>}
                     {act && p.pack && !p.course_pack && !booked && <MiniButton aria-label={`Give the class back to ${p.name}`} disabled={busy} onClick={() => giveBack(p)}>Give back</MiniButton>}
                     {canChange && booked && <MiniButton aria-label={`Cancel ${p.name}`} disabled={busy} onClick={() => setAsk({ kind: 'spot', person: p })}>Cancel</MiniButton>}
@@ -352,6 +343,7 @@ const ClassPanel = ({ cls, payFor = null, canManage = false, onEdit, onClose, on
           )}
         </ConfirmDialog>
       )}
+      {payPack && <PackCheckout packageId={payPack} onNotice={notify} onClose={(changed) => { setPayPack(null); if (changed) { load(); onChanged?.(); } }} />}
       {paying && <ClassCheckout cls={c} person={paying} onNotice={notify} onChanged={() => { load(); onChanged?.(); }} onClose={() => setPaying(null)} />}
     </>
   );

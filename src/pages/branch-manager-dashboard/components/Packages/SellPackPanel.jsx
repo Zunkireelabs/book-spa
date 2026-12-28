@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { splitPrimaryLabel } from 'components/ui/SplitPayment';
 import { PanelShell, FormBody, Field, RadioCards, InfoRows, InlineError } from 'components/ui/PanelFormKit';
+import { Checkbox } from 'components/ui/Checkbox';
 import { EMPTY_CUSTOMER, customerFromInitial, customerIdentity, resolveCustomer } from 'components/ui/CustomerPick';
 import { useBranch } from '../../../../contexts/BranchContext';
 import { useAuth } from '../../../../contexts/AuthContext';
@@ -12,7 +12,7 @@ import { wordBranch } from '../../../../utils/industryTerms';
 import { addDays, nepalNow } from '../../../../utils/nepalTime';
 import { ClassPersonField, useClassPerson } from '../calendar/classPeople';
 import PackPanel from './PackPanel';
-import { PackPayFields, usePackPay } from './packPayments';
+import { PackCheckout } from './packPayments';
 import { MiniButton, longDate, npr } from './packageBits';
 import { includesText, packKind, worksFor } from './packText';
 
@@ -29,6 +29,8 @@ const SellPackPanel = ({ forService = null, initialCustomer = null, initialPacka
   const [edited, setEdited] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [payNow, setPayNow] = useState(true);
+  const [sold, setSold] = useState(null); // the pack just sold, being paid
   const inFlight = useRef(false);
 
   const load = async (select) => {
@@ -41,9 +43,8 @@ const SellPackPanel = ({ forService = null, initialCustomer = null, initialPacka
 
   const pack = types?.find((t) => t.id === typeId) || types?.[0];
   const price = Number(pack?.standard_price) || 0;
-  const pay = usePackPay({ total: price, name: person.name, resetKey: pack?.id });
   const until = pack ? addDays(nepalNow().today, pack.validity_days || 365) : '';
-  const problem = types === null ? 'Loading packs' : !person.touched ? 'Pick a customer' : person.problem || (!pack ? 'Pick a pack' : pay.problem);
+  const problem = types === null ? 'Loading packs' : !person.touched ? 'Pick a customer' : person.problem || (!pack ? 'Pick a pack' : '');
 
   const sell = async () => {
     if (inFlight.current || problem) return;
@@ -58,15 +59,17 @@ const SellPackPanel = ({ forService = null, initialCustomer = null, initialPacka
     const ident = customerIdentity(value);
     const r = who.error ? who : await issuePackage({
       orgId, branchId, packageTypeId: pack.id, customerId: who.id, guestName: ident.name || null, guestInfo: ident.info || null,
-      issuedDate: nepalNow().today, expiryDate: until, paidAmount: pay.now, sessionsTotal: pack.default_sessions, remarks: null,
-      dueHolderName: pay.dueHolder, paymentMethod: pay.tenders[0]?.paymentMode || null, tenders: pay.tenders,
+      issuedDate: nepalNow().today, expiryDate: until, paidAmount: 0, sessionsTotal: pack.default_sessions, remarks: null,
+      dueHolderName: price > 0 ? ident.name : null, // paid in the checkout, like any booking
     });
     inFlight.current = false;
     setSaving(false);
     if (r.error) { setError(friendlyError(r.error, "Couldn't sell the pack. Please try again.")); return; }
-    onIssued(r.data, `${pack.name} sold to ${ident.name}`);
+    const message = `${pack.name} sold to ${ident.name}`;
+    if (payNow && price > 0) setSold({ pack: r.data, message }); else onIssued(r.data, message);
   };
 
+  if (sold) return <PackCheckout packageId={sold.pack.id} onClose={() => onIssued(sold.pack, sold.message)} />;
   if (adding) return <PackPanel onClose={() => setAdding(false)} onSaved={(saved) => { setAdding(false); load(saved.id); }} />;
   if (isOverall) {
     return (
@@ -75,10 +78,9 @@ const SellPackPanel = ({ forService = null, initialCustomer = null, initialPacka
       </PanelShell>
     );
   }
-  const label = pay.now > 0 ? `Sell · ${npr(pay.now)}` : 'Sell';
   return (
     <PanelShell title="Sell pack" onClose={onClose} guardRef={guardRef} dirty={edited || (person.touched && !initialCustomer)} busy={saving} reason={problem}
-      primary={{ label: splitPrimaryLabel(pay.rows, pay.qrs, pay.now, label), onClick: sell, disabled: !!problem, loading: saving }}>
+      primary={{ label: price > 0 ? `Sell · ${npr(price)}` : 'Sell', onClick: sell, disabled: !!problem, loading: saving }}>
       <FormBody>
         <InlineError message={error} />
         <ClassPersonField person={person} branchId={branchId} id="pkg-cust" allowWalkIn={false} />
@@ -93,8 +95,8 @@ const SellPackPanel = ({ forService = null, initialCustomer = null, initialPacka
               options={types.map((t) => ({ value: t.id, title: `${t.name} · ${npr(t.standard_price)}`, detail: `${packKind(t)} · ${worksFor(t)} · ${t.validity_days} days` }))} />
           )}
         </Field>
-        {pack && <PackPayFields pay={pay} id="pkg" busy={saving} onPay={sell} />}
         {pack && <InfoRows rows={[['Includes', includesText(pack)], ['Valid until', longDate(until)], ['Total', npr(price), 'total']]} />}
+        {price > 0 && <Checkbox checked={payNow} onChange={(e) => setPayNow(e.target.checked)} label="Take payment now" />}
       </FormBody>
     </PanelShell>
   );

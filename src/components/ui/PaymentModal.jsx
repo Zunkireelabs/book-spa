@@ -164,6 +164,7 @@ const CreditRow = ({ icon, title, sub, applied, onApply, onRemove, disabledText 
 
 
 const PaymentModal = ({
+  packSale = false, // the money left on a pack or a full course (PackCheckout): no booking, so no vouchers, tip or note
   showBill = true, // false for a login that may not see customer details: no bill actions
   booking: bookingProp,
   additionalBookings: initialAdditional = [],
@@ -589,7 +590,8 @@ const PaymentModal = ({
     [customerVouchers]
   );
   const voucherPoolUsable = voucherPoolBalance > 0;
-  const voucherLeaf = VOUCHER_ENABLED ? { value: 'VoucherWallet', label: 'Voucher' } : null;
+  const vouchersOn = VOUCHER_ENABLED && !packSale;
+  const voucherLeaf = vouchersOn ? { value: 'VoucherWallet', label: 'Voucher' } : null;
 
   const voucherPoolCommitted = useMemo(() => {
     if (!voucherPoolUsable) return 0;
@@ -1855,7 +1857,7 @@ const PaymentModal = ({
 
           {cp.available && <ProductsBlock cp={cp} guestName={guestName} disabled={busy} />}
 
-          {(membershipUsable || referralWalletUsable || (referralReward?.vouchers || []).length > 0 || voucherPoolUsable || VOUCHER_ENABLED || packagesUsable) && (
+          {(membershipUsable || referralWalletUsable || (referralReward?.vouchers || []).length > 0 || voucherPoolUsable || vouchersOn || packagesUsable) && (
             <div className="mt-5">
               <SectionLabel>Guest credit</SectionLabel>
               {membershipUsable && (
@@ -1907,7 +1909,7 @@ const PaymentModal = ({
                     onRemove={() => removeCredit((t) => t.paymentMode === 'VoucherWallet' && t.voucherId === v.voucherId)} />
                 );
               })}
-              {VOUCHER_ENABLED && (showVoucherSearch ? (
+              {vouchersOn && (showVoucherSearch ? (
                 <div className="mt-2">
                   <div className="flex items-center justify-between text-[12px] text-text-tertiary mb-1.5">
                     <span>Redeem a voucher code</span>
@@ -1925,7 +1927,7 @@ const PaymentModal = ({
           )}
 
           {/* Tip: separate booking_tips write, never part of the total */}
-          <div className="mt-5">
+          {!packSale && <div className="mt-5">
             <SectionLabel hint="Given to staff · not in the total">Tip</SectionLabel>
             {showTip ? (
               <div className="space-y-2">
@@ -1969,7 +1971,7 @@ const PaymentModal = ({
                 <Icon name="Heart" size={14} strokeWidth={1.6} />Add a tip
               </button>
             )}
-          </div>
+          </div>}
         </div>
 
         {/* Right: amount due + tenders */}
@@ -2203,14 +2205,14 @@ const PaymentModal = ({
             </div>
           )}
 
-          <div className="mt-4">
+          {!packSale && <div className="mt-4">
             {showNotes ? (
               <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} placeholder="Note about this payment" aria-label="Payment note" autoFocus
                 className="w-full rounded-[7px] border border-[#E7E8E6] bg-white px-3 py-2 text-[13px] placeholder:text-[#B4B4BA] focus:outline-hidden focus:border-[#B9C7B6] focus:ring-[3px] focus:ring-primary/10 resize-none" />
             ) : (
               <button type="button" onClick={() => setShowNotes(true)} className="max-[959px]:min-h-11 text-[12.5px] text-[#515152] inline-flex items-center gap-1.5 hover:text-[#0E0D0C]"><Icon name="StickyNote" size={13} strokeWidth={1.6} />Add a note</button>
             )}
-          </div>
+          </div>}
 
           {cashAmount > 0 && (() => {
             const cash = tenders[cashIdx];

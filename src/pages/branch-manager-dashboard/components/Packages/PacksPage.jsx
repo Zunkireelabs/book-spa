@@ -12,7 +12,7 @@ import { ListPageShell, PrimaryButton, SearchBox, RowSwitch, StatusPill, EmptyBl
 import PackageDetailPanel from './PackageDetailPanel';
 import PackPanel from './PackPanel';
 import SellPackPanel from './SellPackPanel';
-import { PackPayments, TakePackPayment } from './packPayments';
+import { PackCheckout, PackPayments } from './packPayments';
 import { Avatar, MiniButton, SessionMeter, longDate, npr, phoneLabel, phoneOf, timeLeft } from './packageBits';
 import { PACK_STATUS, includesText, packKind, packStatus, worksFor } from './packText';
 
@@ -163,7 +163,7 @@ const PacksPage = ({ view, branchId, readOnly = false }) => {
 
           {people && openId && !panel && <PackageDetailPanel packageId={openId} today={today} readOnly={readOnly} canBook={!readOnly && !isOverall} onBook={book} onClose={() => open(null)} onChanged={load} />}
           {panel?.type === 'sell' && <SellPackPanel initialCustomer={panel.customer} initialPackageTypeId={panel.typeId} onClose={close} onIssued={(_, message) => done(message)} />}
-          {panel?.type === 'pay' && <TakePackPayment pkg={panel.pack} onClose={close} onSaved={done} />}
+          {panel?.type === 'pay' && <PackCheckout packageId={panel.pack.id} onNotice={notify} onClose={(changed) => { close(); if (changed) load(); }} />}
           {panel?.type === 'see' && (
             <PanelShell title={`${panel.pack.guestName} · ${panel.pack.packageTypeName}`} onClose={close} cancelLabel="Close"><FormBody><Field label="Payments"><PackPayments pkg={panel.pack} /></Field></FormBody></PanelShell>
           )}

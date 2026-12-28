@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Field, SelectField, TextInput, TimeField, DateField, MoneyInput, Segmented, InlineError, formatShortDate } from 'components/ui/PanelFormKit';
+import { Checkbox } from 'components/ui/Checkbox';
 import Icon from 'components/AppIcon';
 import { addCourseDate, bookMakeupClass, fetchAllBranches, fetchClassSessions, fetchPackage } from '../../../../services/api';
 import { useIndustry } from '../../../../hooks/useIndustry';
@@ -7,41 +8,41 @@ import { addDays, nepalNow } from '../../../../utils/nepalTime';
 import { wordBranchCap } from '../../../../utils/industryTerms';
 import { round2 } from '../../../../utils/splitTenders';
 import { MiniButton, npr } from '../Area/listKit';
-import { PackPayFields, PackPayments, usePackPay } from '../Packages/packPayments';
+import { PackPayments } from '../Packages/packPayments';
 import { ClashList, ClassChoices, ClassDays, useStaffAndStudios } from './classFormBits';
 import { AddButton, ClassPersonField } from './classPeople';
 import { CLASS_DAYS, hm, roomOption, suggestedCoursePrice } from './classes';
 
 // The parts of the class panel that only a full course has. One payment books every class left, so a place is sold like a pack.
 
-// What one place in a full course costs and how it is paid. The price is the one suggested for the classes left, unless it is changed.
+// What one place in a full course costs. The price is the one suggested for the classes left, unless it is changed. It is paid in the checkout, like any booking.
 export function useCoursePay(course, name, person) {
   const [price, setPrice] = useState(null); // null = the suggested price
+  const [now, setNow] = useState(true);
   useEffect(() => setPrice(null), [course?.id]);
   const priceText = price ?? (course ? suggestedCoursePrice(course) : '');
   const total = round2(priceText);
-  // a retry of the same sale keeps its request id, so it can never be taken twice; any change is a new sale
-  const pay = usePackPay({ total: total || 0, name, onEdit: person.renew, resetKey: course?.id });
   const problem = !course ? 'Loading the course'
     : String(priceText).trim() === '' || !(total >= 0) ? 'Enter the course price'
     : course.price != null && total > course.price ? `The full course costs ${npr(course.price)}`
-    : pay.problem;
+    : '';
   return {
-    ...pay, priceText, total, problem,
-    clear: () => { setPrice(null); pay.clear(); },
+    priceText, total, problem, now, setNow, payNow: now && total > 0,
+    clear: () => { setPrice(null); setNow(true); },
+    // a retry of the same sale keeps its request id, so nobody joins twice; any change is a new sale
     setPrice: (v) => { person.renew(); setPrice(v); },
-    sale: () => ({ price: total, paid: pay.now, dueHolder: pay.dueHolder, tenders: pay.now > 0 ? pay.tenders.map((t) => ({ amount: t.amount, payment_mode: t.paymentMode })) : null }),
+    sale: () => ({ price: total, paid: 0, dueHolder: total > 0 ? name : null, tenders: null }),
   };
 }
 
 export const courseBooks = (course) => (course.left === course.total ? `Books all ${course.total} classes` : `Books the ${course.left} ${course.left === 1 ? 'class' : 'classes'} left of ${course.total}`);
 
-// "Add to the full course". onJoin(sale) resolves to { error }.
+// "Add to the full course". onJoin(sale, payNow) resolves to { error }.
 export const CourseJoin = ({ cls, person, busy, onJoin }) => {
   const { course } = cls;
   const pay = useCoursePay(course, person.name, person);
   if (!course.left) return <p className="px-3 py-2.5 border border-border rounded-spa bg-background text-[13px] text-text-secondary">This course has no classes left.</p>;
-  const join = async () => { const r = await onJoin(pay.sale()); if (!r.error) pay.clear(); };
+  const join = async () => { const r = await onJoin(pay.sale(), pay.payNow); if (!r.error) pay.clear(); };
   return (
     <div className="border border-border rounded-spa p-3 space-y-3">
       <ClassPersonField person={person} branchId={cls.branch_id} id="course-add" title="Add to the full course" allowWalkIn={false} />
@@ -49,7 +50,7 @@ export const CourseJoin = ({ cls, person, busy, onJoin }) => {
       <Field label="Course price" id="course-price" hint="Suggested for the classes left. You can change it.">
         <MoneyInput id="course-price" value={pay.priceText} onChange={pay.setPrice} />
       </Field>
-      {person.touched && !person.problem && pay.total > 0 && <PackPayFields pay={pay} id="course" busy={busy} onPay={join} />}
+      {person.touched && !person.problem && pay.total > 0 && <Checkbox checked={pay.now} onChange={(e) => pay.setNow(e.target.checked)} label="Take payment now" />}
       <AddButton label="Add to class" person={person} problem={pay.problem} busy={busy} onClick={join} />
     </div>
   );
