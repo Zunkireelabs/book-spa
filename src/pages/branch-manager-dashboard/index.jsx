@@ -54,8 +54,6 @@ import { MEMBERSHIP_ENABLED, CUSTOMER_REFERRALS_ENABLED, VOUCHER_ENABLED, OUTREA
 import { wordBranch, wordBranchCap } from '../../utils/industryTerms';
 import { isRestricted } from '../../services/dataMasking';
 
-// Views that render org-wide data and therefore hide the branch switcher —
-// see the comment at its render site for why each one qualifies.
 // Each view's component, out of its area's file (viewPages.js).
 const OperationalCalendar = calendarFile();
 const BookingsViewPanel = bookingsFile();
@@ -71,6 +69,8 @@ const [CheckBookingPanel, CollectPaymentPanel, EnrollMemberPanel, NewVoucherPane
 // A view whose file is still on its way shows the spinner inside its layout, never a blank page (ZNLY-566).
 const pending = (el) => <Suspense fallback={<BranchPending />}>{el}</Suspense>;
 
+// Views that render org-wide data and therefore hide the branch switcher —
+// see the comment at its render site for why each one qualifies.
 const ORG_WIDE_VIEWS = new Set(['customers', 'transfer-report']);
 
 const BranchManagerDashboard = () => {
