@@ -3,7 +3,7 @@ import { useNavigate, useLocation, useParams } from 'react-router-dom';
 import AppShell from '../../components/ui/AppShell';
 import InboxBookingPanel from '../inbox/InboxBookingPanel';
 // This page is one booking: its panel's files come with the page, not after the booking has been read (ZNLY-566).
-import '../../components/ui/BookingActionModal';
+import BookingActionModal from '../../components/ui/BookingActionModal';
 import { useAuth } from '../../contexts/AuthContext';
 
 // URL-addressable booking (/:orgSlug/bookings/:bookingId). Renders the same right-side
@@ -26,7 +26,7 @@ const BookingDetailsAssignmentModal = () => {
   return (
     <AppShell variant="flush" sidebar={{ userRole }} header={{ realtimeStatus: 'connected' }}>
       <div className="bg-background min-h-full">
-        <InboxBookingPanel bookingId={bookingId} onClose={close} />
+        <InboxBookingPanel Modal={BookingActionModal} bookingId={bookingId} onClose={close} />
       </div>
     </AppShell>
   );
