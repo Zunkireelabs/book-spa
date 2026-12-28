@@ -32,19 +32,8 @@ const staffFetch = createRetryingFetch({
   onError: captureApiError,
 });
 
-// Customer auth is now email-OTP (a 6-digit code typed inline, verified via
-// supabaseCustomer.auth.verifyOtp) rather than email-link redirects, so no
-// client actually needs to consume tokens out of a URL anymore. This was a
-// real bug when it did apply, though: all three clients used to default to
-// detectSessionInUrl: true, so each independently raced to parse the same
-// #access_token=... fragment from a confirmation-link redirect — whichever
-// client won grabbed the session, which was wrong whenever it wasn't
-// supabaseCustomer (e.g. the staff AuthContext would end up "signed in" as
-// the customer and 406 trying to look up a non-existent `users` row, while
-// CustomerAuthContext never saw the session at all). Staff uses PIN login
-// and platform uses password login — neither ever needs URL-token parsing —
-// so it stays disabled here as defense-in-depth even though nothing should
-// land on these routes with tokens in the URL now.
+// No client consumes tokens out of a URL: staff use PIN login and platform uses password login, so
+// detectSessionInUrl stays off as defense-in-depth.
 export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
   auth: { detectSessionInUrl: false },
   // ZNLY-616: replay a request whose token expired while the phone slept, with a fresh one (lib/withFreshSession).
@@ -53,19 +42,10 @@ export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
   global: { fetch: dedupeFetch(rum.trackFetch(withRestrictedReads(staffFetch)), { extraKey: () => String(isReadingViaSafeViews()), onWrite: emitWrite }) },
 });
 
-// Separate client for customer-facing auth (own storage key) so a customer
-// logging in on /:orgSlug/book doesn't clobber a staff session in the same
-// browser, and vice versa.
-export const supabaseCustomer = createClient(supabaseUrl, supabaseAnonKey, {
-  auth: { storageKey: 'zenly-customer-auth' },
-  global: { fetch: retryingFetch },
-});
-
 // Isolated client for the platform super-admin area (own storage key) so a
 // platform login never triggers the staff AuthContext listener (which would
-// look up a non-existent org profile and bounce to /login). Mirrors
-// supabaseCustomer's isolation. Never used for email-link flows, so it's
-// excluded from the URL-token race for the same reason as `supabase` above.
+// look up a non-existent org profile and bounce to /login). No URL-token
+// parsing, same as `supabase` above.
 export const supabasePlatform = createClient(supabaseUrl, supabaseAnonKey, {
   auth: { storageKey: 'zenly-platform-auth', detectSessionInUrl: false },
   global: { fetch: retryingFetch },
@@ -76,7 +56,7 @@ export const supabasePlatform = createClient(supabaseUrl, supabaseAnonKey, {
 // an auth.users row can only be created by the service-role key — which must
 // never reach the browser — or by signUp. signUp it is.
 //
-// The isolation matters more here than for the two clients above: signUp
+// The isolation matters more here than for the client above: signUp
 // RETURNS A SESSION for the account it just created. On the shared `supabase`
 // client that would silently replace the admin's own session mid-task, logging
 // them out and in as the staff member they were creating. Its own storageKey

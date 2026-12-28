@@ -28,28 +28,12 @@ What was still true there has been carried in below; the rest is obsolete.
 
 ## 1. Client journeys
 
-### J-C1. Book online (CP2: must keep working)
-Owner decision 2026-11-16: client booking moves to the **zennly.io marketplace** (Anish). Until it connects, the app's
-booking page stays live for existing tenants' clients, **unchanged and not redesigned**, and must not break on 19 Nov.
+Since ZNLY-768 bookX has no customer pages: booking online, group booking and the client account are on the
+**zennly.io marketplace**, and are documented there.
 
-1. Opens `/:orgSlug` → B1 picks a {location} when there is more than one. *Rule:* only active branches with working hours are shown (`branch_working_hours`).
-2. B2 browses services. *Rules:* price shown by price type: fixed price; "Free"; tiered shows a range from `service_price_range()`; `calendar_only` and `no_default` are not shown to clients **[stage, DB: `public_get_bookable_services`]**. Per-branch service scope (ZNLY-186) limits services to that branch **[main, DB mig 313]**.
-3. B3 picks a {staff} or "any". *Rule:* only bookable staff; when the tenant hides staff selection no names or photos leak **[DB: `public_get_bookable_therapists`, PII fix mig 306]**. ⚠ **ZNLY-204 (P0)**: our mig 361 adds a 3-argument overload next to stage's 4-argument one (4th has a default), so the app's normal call becomes ambiguous and the {staff} step fails for **every** tenant until reconciled.
-4. B4 picks a slot. *Rules:* past slots are not offered (availability readers take `now`, ours mig 361; a staff booking *in the past* is allowed at insert, so walk-ins can be recorded afterwards); within branch hours and the online window; respects room capacity incl. manual blocks at **full** capacity (stage mig 299), online booking capacity (mig 138/301), roster and leave, closed dates, gender-preference reserve (stage mig 307), and no midnight crossing (mig 179) **[DB: `public_check_branch_bookings_range` + triggers]**. ⚠ **ZNLY-204**: our 354/361 may drop the stage rules.
-5. B5 enters details. *Rules:* phone required and normalised to E.164 **[DB: `trg_bookings_require_phone`, `bookings_normalize_phone`]**; customer de-duplicated by phone within the org **[DB: mig 036/133 guard]**; email optional.
-6. Confirms → booking created as **Pending** with a booking number **[DB: `trg_booking_number`, race fix mig 025]**, a price snapshot (`trg_booking_snapshots`), online-capacity check (`trg_online_capacity_check`) and room / {staff} conflict checks (`trg_room_capacity_check`, `trg_therapist_guards_check`). The double-submit guard uses `client_request_id` **[API + RPC 223]**; the column has no creating migration (ZNLY-200).
-7. B6 sees the reference. Staff get an in-app notification (`trg_notify_new_online_booking`) and an Inbox item; outreach may email the client if rules are on.
-
-**Pass for both tenants:** Nuad Thai's existing services and prices are unchanged (`price_type` defaults to `fixed`, no backfill); Sami's sees "Team member" / "Appointment" everywhere, never "Therapist" / "Spa".
-
-### J-C2. Group booking (CP2) [main ⚠: missing from our branch]
-1. From B2 the client chooses to book for several people, picks services per person and confirms once.
-2. *Rules:* one shared slot per group (`booking_group_id`, mig 030); availability must fit every person; the {staff} roster is read without leaking PII when staff selection is off (mig 305/306).
-3. **Must be carried into the integration** (sitemap G-1) and checked end to end.
-
-### J-C3. Client account
-1. Signs up / logs in (`/signup`, `/customer-login`). *Rule:* email change needs an OTP (`EmailChangeOtpStep`), and `guard_customer_account_email` protects it **[DB]**.
-2. `/account`: upcoming / past bookings, membership balance, packages (sessions left), vouchers, referrals (prod flag off). *Rules:* a client reads only their own rows **[DB: RLS mig 064/065/175/181–183]**; profile self-edit only on allowed fields (mig 176).
+### J-C1. Open an old link (CP2)
+A client follows an old booking or account address (link, QR code, search result) and lands on zennly.io, never on
+"page not found". Targets: `docs/SITEMAP.md` section 3.
 
 ---
 
@@ -200,7 +184,7 @@ the UI **and** in the database row.
 | CP | Check |
 |---|---|
 | CP1 | Admin, manager, staff and viewer sign in by password; staff by PIN; the lock screen unlocks with PIN; a user without a PIN is not locked out; no Nuad Thai account lost access after the migrations |
-| CP2 | (Booking page unchanged; must keep working until the marketplace connects.) Client books one service (fixed price) and one tiered service (shows the range; charged the delivering {staff}'s tier); group booking for 2 people; past slots and closed dates not offered; a full room or online capacity refuses the slot; staff selection off → no names leak; the booking appears in the Inbox |
+| CP2 | Each old client address (book, manage, customer-login, signup, account, the two legacy ones, bare `/:orgSlug`) leaves for the right zennly.io address; `/login` and `/:orgSlug/login` stay in the app |
 | CP3 | Walk-in, check booking, confirm → start → complete; cancel a paid booking records the refund; no-show frees the room; reschedule and reassign keep conflicts out and re-price tiered; waitlist entry converts to a booking |
 | CP4 | Sell a membership, a voucher and a package at the desk (balances right, payment mode recorded); cash, card and split payment; due left to a named person; double click or two devices → collected once (G-12); staff discount ≤ 50% direct, above that refused or requested; member discount; voucher, wallet, package and membership redemption with balances right afterwards; product at checkout lowers stock; payment correction needs admin plus a reason; VAT invoice (billing on) totals match, VAT extracted, products included (G-13) |
 | CP5 | Dashboard numbers equal the sum of the rows they summarise; Money owed lists every part-paid booking once; day close locks the day |

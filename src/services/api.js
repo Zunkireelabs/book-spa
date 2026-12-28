@@ -9,7 +9,7 @@ import { cardModeNames, bucketForMode, getOrgPaymentMethods } from './paymentMet
 import { toTransferInput } from '../utils/transferText';
 import { workedAtNote } from './visitorAttendance';
 import { computeReferralCommission, payrollMonthBounds, tallyBookingEarnings, computeCommissionParts, computeNetPay, splitServiceRevenueByBranch, visitorPayrollHelpLine } from './payrollCalc';
-import { supabase, supabaseCustomer, supabaseProvision } from '../lib/supabase';
+import { supabase, supabaseProvision } from '../lib/supabase';
 import { OVERALL_BRANCH_ID, isOverallBranch } from '../lib/branchIds';
 import { groupBillUnits, billExists } from '../utils/buildBill';
 import { BILL_TEMPLATE_KEYS, DEFAULT_BILL_MESSAGE, badBillPlaceholders } from '../utils/billMessage';
@@ -148,7 +148,6 @@ import { staffWord, staffWordPlural, wordBranch, wordBranches } from '../utils/i
 const cap = (w) => w.charAt(0).toUpperCase() + w.slice(1);
 import { buildTherapistsOverview, addDaysStr, weekDatesOf } from './therapistsOverview';
 import { isClosedDate } from '../utils/todayStatusLine';
-import { comboLineItems } from '../utils/comboLines';
 
 // Read-only enrichment queries share these (see services/queryHelpers.js): id lists go out in chunks, optional
 // lookups fail open after a timeout, and PostgREST caps a response at 1000 rows so paged reads use this page size.
@@ -496,13 +495,6 @@ function scopeServicesByLinks(services, links, branchId) {
   const allowedHere = new Set(mine.filter((l) => l.branch_id === branchId).map((l) => l.service_id));
   return services.filter((s) => !restrictedServiceIds.has(s.id) || allowedHere.has(s.id));
 }
-async function filterServicesByBranchScope(services, branchId) {
-  if (!services?.length || !branchId) return services;
-  let links = null;
-  try { links = await branchLinksQuery(); } catch { return services; }
-  return scopeServicesByLinks(services, links, branchId);
-}
-
 export async function fetchServices(branchId) {
   try {
     const { profile, error: authError } = await getAuthenticatedUser();
@@ -567,60 +559,6 @@ export async function fetchRooms(branchId) {
     console.error('[API] fetchRooms error:', error.message);
     return { data: null, error };
   }
-}
-
-// Real, room-capacity-aware availability for the customer booking flow — fetches active rooms
-// (with capacity) plus every non-cancelled booking in the branch across a date range in one call,
-// so the client can compute per-service, duration-aware slot availability without a fetch per date.
-export async function fetchBranchAvailabilityWindow(branchId, startDate, endDate, { serviceId, durationMinutes } = {}) {
-  const [{ data: rooms, error: roomsError }, bookings] =
-    await Promise.all([
-      fetchRooms(branchId),
-      // ZNLY-765: chunked, so PostgREST's 1,000-row cap can't silently drop rows
-      readRangeChunked((from, to) => supabase.rpc('public_check_branch_bookings_range', {
-        p_branch_id: branchId,
-        p_start_date: from,
-        p_end_date: to,
-        // staff availability (migration-354): with both, the tenant's "no_staff" start times come back too
-        ...(serviceId && durationMinutes ? { p_service_id: serviceId, p_duration_minutes: durationMinutes } : {}),
-      }), startDate, endDate),
-    ]);
-
-  if (roomsError) throw roomsError;
-
-  // 'no_staff' rows are not busy intervals: each is one 15-minute-grid START time that must not be offered
-  // (match on equality, never overlap -- see the COMMENT on the function). Keep them out of `bookings`.
-  const noStaffStarts = new Set();
-  const busy = [];
-  for (const row of bookings || []) {
-    if (row.source === 'no_staff') noStaffStarts.add(`${row.booking_date}|${String(row.start_time).slice(0, 5)}`);
-    else busy.push(row);
-  }
-  return { rooms: rooms || [], bookings: busy, noStaffStarts };
-}
-
-// Per-therapist sibling to fetchBranchAvailabilityWindow — same shape, but backed
-// by public_check_therapist_bookings_range (migration-253), which returns
-// therapist-keyed busy rows (including NULL-therapist "unassigned" rows) instead of
-// room/gender rows. Used by the provider-profile booking drawer's per-therapist
-// slot filtering. orgSlug is required (migration-253 added it as the RPC's tenant
-// predicate) — without it any caller holding any branch UUID could pull another
-// org's per-therapist occupancy, including attendance ('absence'/'checkout').
-export async function fetchTherapistAvailabilityWindow(orgSlug, branchId, startDate, endDate) {
-  const data = await readRangeChunked((from, to) => supabase.rpc('public_check_therapist_bookings_range', {
-    p_org_slug: orgSlug,
-    p_branch_id: branchId,
-    p_start_date: from,
-    p_end_date: to,
-  }), startDate, endDate);
-  return { bookings: data };
-}
-
-// ZNLY-757: the start times of one day where "Any professional" can really be served (the same search the booking create runs). Throws on a transport error.
-export async function fetchOpenAnyTimes(orgSlug, branchId, date, rows) {
-  const { data, error } = await supabase.rpc('public_get_open_any_times', { p_org_slug: orgSlug, p_branch_id: branchId, p_date: date, p_rows: rows });
-  if (error) throw error;
-  return data?.success ? data.times || [] : null; // null = the server could not answer for these rows: the caller keeps its own estimate
 }
 
 // The rule's own per-therapist, per-day shifts for the calendar's visible range (therapist_shifts_for_range). Best-effort:
@@ -1194,24 +1132,6 @@ export async function fetchAvailabilityDay({ branchId, date }) {
     console.error('[API] fetchAvailabilityDay error:', error.message);
     return { data: null, error };
   }
-}
-
-// Male/female headcount among therapists eligible for serviceId at branchId
-// (migration-307, RPC public_get_service_eligible_gender_headcount) — the
-// gender-preference availability path's service-scoped sibling to the old
-// branch-wide `.from('therapists')` count. Unlike fetchServiceTherapists,
-// this is anon-callable (no RLS on service_therapists for anon) and returns
-// only counts, never therapist identities. orgSlug is required for the same
-// reason as fetchTherapistAvailabilityWindow — tenant-scoping the RPC.
-export async function fetchServiceEligibleGenderHeadcount(orgSlug, branchId, serviceId) {
-  const { data, error } = await supabase.rpc('public_get_service_eligible_gender_headcount', {
-    p_org_slug: orgSlug,
-    p_branch_id: branchId,
-    p_service_id: serviceId,
-  });
-  if (error) throw error;
-  const row = data?.[0] || { male_count: 0, female_count: 0 };
-  return { male: row.male_count || 0, female: row.female_count || 0 };
 }
 
 export async function fetchTherapists(branchId, { date } = {}) {
@@ -6776,61 +6696,6 @@ export async function getUtilizationIntelligence({ branchId, date, from, to }) {
   }
 }
 
-// Anon-safe variant for the public /manage self-service portal — no session exists,
-// so this goes through public_search_booking (SECURITY DEFINER, phone/booking-number
-// match only) instead of a raw table SELECT gated by anon RLS.
-export async function searchBookingPublic(branchId, query) {
-  try {
-    const resolvedBranchId = resolveBranchId(branchId);
-    const searchTerm = (query || '').trim();
-    if (!searchTerm) {
-      return { data: [], error: null };
-    }
-
-    const { data, error } = await supabase.rpc('public_search_booking', {
-      p_branch_id: resolvedBranchId,
-      p_query: searchTerm,
-    });
-    if (error) throw error;
-
-    if (!data || data.length === 0) {
-      return { data: [], error: null };
-    }
-
-    const serviceIds = [...new Set(data.map(b => b.service_id).filter(Boolean))];
-    const therapistIds = [...new Set(data.map(b => b.therapist_id).filter(Boolean))];
-    const roomIds = [...new Set(data.map(b => b.room_id).filter(Boolean))];
-
-    const [{ data: services }, { data: therapists }, { data: rooms }] = await Promise.all([
-      serviceIds.length
-        ? supabase.from('services').select('id, name, duration_minutes').in('id', serviceIds)
-        : Promise.resolve({ data: [] }),
-      therapistIds.length
-        ? supabase.from('therapists').select('id, name, gender').in('id', therapistIds)
-        : Promise.resolve({ data: [] }),
-      roomIds.length
-        ? supabase.from('rooms').select('id, name').in('id', roomIds)
-        : Promise.resolve({ data: [] }),
-    ]);
-
-    const serviceMap = new Map((services || []).map(s => [s.id, s]));
-    const therapistMap = new Map((therapists || []).map(t => [t.id, t]));
-    const roomMap = new Map((rooms || []).map(r => [r.id, r]));
-
-    const enriched = data.map(b => ({
-      ...b,
-      service: serviceMap.get(b.service_id) || null,
-      therapist: therapistMap.get(b.therapist_id) || null,
-      room: roomMap.get(b.room_id) || null,
-    }));
-
-    return { data: enriched, error: null };
-  } catch (error) {
-    console.error('[API] searchBookingPublic error:', error.message);
-    return { data: null, error };
-  }
-}
-
 export async function searchBookings(branchId, query) {
   try {
     const resolvedBranchId = resolveBranchId(branchId);
@@ -6901,32 +6766,6 @@ export async function searchCustomers(branchId, query, limit = 5) {
     return { data: data || [], error: null };
   } catch (error) {
     console.error('[API] searchCustomers error:', error.message);
-    return { data: null, error };
-  }
-}
-
-export async function getCustomerBookingHistory(customerAccountId) {
-  try {
-    if (!customerAccountId) {
-      return { data: [], error: null };
-    }
-
-    const { data, error } = await supabaseCustomer
-      .from('bookings')
-      .select(`
-        *,
-        service:services(id, name, duration_minutes),
-        therapist:therapists(id, name, gender),
-        room:rooms(id, name),
-        branch:branches(id, name)
-      `)
-      .eq('customer_account_id', customerAccountId)
-      .order('date', { ascending: false });
-
-    if (error) throw error;
-    return { data: data || [], error: null };
-  } catch (error) {
-    console.error('[API] getCustomerBookingHistory error:', error.message);
     return { data: null, error };
   }
 }
@@ -7735,7 +7574,7 @@ export async function createBooking({
   // customer_id stays NULL and the row is flagged so counts, reminders and campaigns can leave it out. Never combined with knownCustomerId.
   isWalkIn = false,
   walkInLabel = null,
-  // ZNLY-570 / ZNLY-590: a combo's lines (comboLineItems rows), online and staff alike. They ride on the INSERT as bookings.combo_items_request and the
+  // ZNLY-570 / ZNLY-590: a combo's lines, staff bookings. They ride on the INSERT as bookings.combo_items_request and the
   // DB writes and prices them in the same statement (migrations 481, 487), so a refused line refuses the whole booking: never a booking without its lines.
   comboItems = null,
 }) {
@@ -8513,172 +8352,6 @@ export async function createBookingGroup({ services, date, startTime, therapistI
   return { data: { bookings: created, bookingGroupId }, error: null };
 }
 
-// Group booking (multiple PEOPLE at one shared time, Fresha-style) — distinct from
-// createBookingGroup above, which sequences one person through several back-to-back
-// services. Here every row shares the same date/startTime; the rollback mechanics are
-// copied from createBookingGroup's since both serve the same anonymous-customer RLS
-// shape (no anon SELECT/UPDATE on bookings, so compensation goes through the same
-// narrow public_cancel_booking_group RPC).
-export async function submitGroupBooking({ branchId, orgSlug, date, startTime, genderPreference, specialRequests, leadContact, people, customerAccountId = null, createBookingFn = createBooking }) {
-  // Referral resolution mirrors BookingConfirmation.jsx's handleConfirmBooking exactly
-  // (lead-only — guests have no account of their own to credit a referral against).
-  let referringCustomerId = null;
-  let referralSourceDetail = null;
-  const referralSource = leadContact.referralSource || null;
-
-  if (referralSource === 'client') {
-    const namePart = leadContact.referralClientName?.trim() || '';
-    const dialCode = leadContact.referralCountryCode || '+977';
-    const referralE164 = toE164(leadContact.referralPhone, dialCode);
-    const phonePart = referralE164 ? `(${referralE164})` : '';
-    referralSourceDetail = [namePart, phonePart].filter(Boolean).join(' ') || null;
-
-    if (referralE164 && referralE164 !== leadContact.phone) {
-      const { data: referrer } = await lookupReferrerByPhone(orgSlug, leadContact.referralPhone, dialCode);
-      referringCustomerId = referrer?.id || null;
-    }
-  } else if (referralSource === 'social_media') {
-    referralSourceDetail = leadContact.referralSocialPlatform || null;
-  } else if (referralSource === 'staff') {
-    referralSourceDetail = leadContact.referralStaffName?.trim() || null;
-  }
-
-  // ZNLY-188: a guest who leaves firstName/lastName/email/phone/gender all blank
-  // inherits the lead's full contact info (name AND email/phone/gender — previously
-  // only name had this fallback, while email/phone were unconditionally the lead's
-  // regardless of what a guest typed). A guest who fills in ANY of their own info is
-  // validated by GroupConfirmStep's isGuestContactValid before this ever runs, so
-  // firstName/phone are guaranteed present here when guestFilled is true. Giving a
-  // guest their own phone/email lets createBooking's customer-matching create a
-  // separate customers row for them instead of repeatedly overwriting the lead's.
-  const rowArgs = (person) => {
-    const guestFilled = !person.isLead && Boolean(
-      person.firstName?.trim() || person.lastName?.trim() || person.email?.trim() ||
-      person.phone?.trim() || person.gender
-    );
-    const guestName = guestFilled ? `${person.firstName || ''} ${person.lastName || ''}`.trim() : null;
-    return {
-      branchId,
-      orgSlug,
-      date,
-      startTime,
-      genderPreference,
-      specialRequests,
-      serviceId: person.service.id,
-      therapistId: person.therapistId,
-      customerName: person.isLead ? leadContact.name : (guestName || leadContact.name),
-      customerEmail: person.isLead ? leadContact.email : (guestFilled ? (person.email || null) : leadContact.email),
-      customerPhone: person.isLead
-        ? leadContact.phone
-        : (guestFilled ? toE164(person.phone, person.phoneCountryCode || '+977') : leadContact.phone),
-      customerGender: person.isLead ? leadContact.gender : (guestFilled ? (person.gender || null) : leadContact.gender),
-      ...(person.isLead ? { customerAccountId, referringCustomerId, referralSource, referralSourceDetail } : {}),
-    };
-  };
-
-  // ZNLY-182 / ZNLY-582: a person who picked a combo books one line per bundled service. The lines ride on that person's INSERT
-  // (createBooking comboItems -> migration 481), exactly like the solo path (BookingConfirmation.jsx), so a refused line refuses that
-  // person's booking and the group's own rollback below releases the rest. Never a booking left without its lines. Computed for every
-  // person before anything is written.
-  const comboItemsFor = async (person) => {
-    if (!person.service?.is_combo) return { items: null, error: null };
-    const { data: components, error } = await fetchServiceComboComponents(person.service.id);
-    if (error) return { items: null, error };
-    return {
-      items: comboLineItems({
-        date,
-        startTime,
-        components: (components || []).map((c) => ({
-          serviceId: c.serviceId,
-          componentId: c.componentId,
-          durationMinutes: c.service?.durationMinutes,
-          therapistId: person.therapistId || null, // the person chosen for the booking does every step (back to back)
-        })),
-      }),
-      error: null,
-    };
-  };
-  const comboByPerson = await Promise.all(people.map(comboItemsFor));
-  const comboLoadError = comboByPerson.find((r) => r.error)?.error;
-  if (comboLoadError) return { data: null, error: plainError(comboLoadError, 'Could not load the combo. Please try again.') };
-
-  // Single person: no group, no compensation path — behave exactly like a plain booking.
-  if (people.length === 1) {
-    const { data, error } = await createBookingFn({ ...rowArgs(people[0]), comboItems: comboByPerson[0].items });
-    return { data: data ? { bookings: [data] } : null, error };
-  }
-
-  const bookingGroupId = (typeof crypto !== 'undefined' && crypto.randomUUID)
-    ? crypto.randomUUID()
-    : `grp-${Date.now()}-${Math.random().toString(16).slice(2)}`;
-
-  const created = [];
-  for (const [i, person] of people.entries()) {
-    // eslint-disable-next-line no-await-in-loop
-    const { data, error } = await createBookingFn({ ...rowArgs(person), bookingGroupId, comboItems: comboByPerson[i].items });
-
-    if (error) {
-      if (created.length > 0) {
-        // The rollback RPC is the only thing standing between "one person's
-        // booking failed" and "a partial group sits reserved with nobody
-        // told" -- retry a transient failure (network blip, momentary DB
-        // contention) a few times before giving up, rather than failing on
-        // the first hiccup.
-        let rollbackOk = false;
-        let lastCancelError = null;
-        for (let attempt = 0; attempt < 3 && !rollbackOk; attempt += 1) {
-          if (attempt > 0) {
-            // eslint-disable-next-line no-await-in-loop
-            await new Promise((resolve) => setTimeout(resolve, 400 * attempt));
-          }
-          try {
-            // eslint-disable-next-line no-await-in-loop
-            const { error: rollbackError } = await supabase
-              .rpc('public_cancel_booking_group', { p_booking_group_id: bookingGroupId });
-            if (rollbackError) throw rollbackError;
-            rollbackOk = true;
-          } catch (cancelError) {
-            lastCancelError = cancelError;
-          }
-        }
-
-        if (!rollbackOk) {
-          console.error('[API] submitGroupBooking rollback FAILED for group', bookingGroupId, lastCancelError);
-          // Best-effort: let branch staff know a group is stuck instead of
-          // relying solely on the customer to call in. Never let this
-          // throw/block the error already being returned to the customer.
-          try {
-            await supabase.rpc('public_report_booking_group_failure', {
-              p_branch_id: resolveBranchId(branchId),
-              p_booking_group_id: bookingGroupId,
-              p_people_count: created.length,
-            });
-          } catch (reportError) {
-            console.error('[API] submitGroupBooking failed to report stuck group', bookingGroupId, reportError);
-          }
-          return {
-            data: null,
-            error: {
-              code: 'BOOKING_GROUP_PARTIAL',
-              message: `${person.label || person.name || 'A person in your group'} could not be booked, and we could not automatically release the others. Please contact the ${wordBranch()} to confirm what is reserved.`,
-            },
-          };
-        }
-      }
-      return {
-        data: null,
-        error: {
-          ...error,
-          message: `${error.message || 'could not be booked.'}${created.length > 0 ? ' The rest of your group was released — please pick another time.' : ''}`,
-        },
-      };
-    }
-    created.push(data);
-  }
-
-  return { data: { bookings: created }, error: null };
-}
-
 // (booking-details-assignment-modal, calendar's Rebook-reuse-as-reschedule
 // branch), which intentionally creates a fresh booking row and cancels the
 // original rather than mutating it in place. One DB transaction via
@@ -8826,75 +8499,6 @@ export async function visitSetStaff({ visitKey, lines, notes, overrideReason = n
     return { data: { ok: true, dry_run: false, routed: 'single', rows: [], totals: {} }, error: null };
   }
   return res;
-}
-
-// Public/customer-facing referral lookup — exact phone match, scoped to the org by
-// slug, returns a masked display name (e.g. "Sita K."). Used by the public booking
-// flow's "Referred by a friend?" field before calling createBooking().
-export async function lookupReferrerByPhone(orgSlug, phone, countryCode = '+977') {
-  try {
-    const normalizedPhone = toE164(phone, countryCode);
-    if (!orgSlug || !normalizedPhone) return { data: null, error: null };
-
-    const { data, error } = await supabase
-      .rpc('public_lookup_referrer_by_phone', { p_org_slug: orgSlug, p_phone: normalizedPhone })
-      .maybeSingle();
-
-    if (error) throw error;
-    return { data: data || null, error: null };
-  } catch (error) {
-    console.error('[API] lookupReferrerByPhone error:', error.message);
-    return { data: null, error };
-  }
-}
-
-// Public/customer-facing "is this phone already a customer?" check (migration-073) —
-// purely informational, boolean only, no id/name returned. Used so the public booking
-// form can show a live "looks like you're already a customer" notice while the person
-// types their phone, since a referral for an existing customer gets silently skipped
-// by createBooking()'s isNewCustomer check further down the flow. Does NOT change that
-// eligibility logic — this is a separate, read-only signal.
-export async function checkExistingCustomerByPhone(orgSlug, phone, countryCode = '+977') {
-  try {
-    const normalizedPhone = toE164(phone, countryCode);
-    if (!orgSlug || !normalizedPhone || normalizedPhone.length < 11) return { data: false, error: null };
-
-    const { data, error } = await supabase
-      .rpc('public_check_customer_exists', { p_org_slug: orgSlug, p_phone: normalizedPhone });
-
-    if (error) throw error;
-    return { data: !!data, error: null };
-  } catch (error) {
-    console.error('[API] checkExistingCustomerByPhone error:', error.message);
-    return { data: false, error };
-  }
-}
-
-// Surfaces the actual matching customer (not just a boolean) so the public flow can offer
-// "use your saved details?" — gated server-side to only match when the visitor-provided name
-// also matches, to avoid a PII-enumeration surface on this anon-accessible RPC.
-export async function findCustomerMatch(orgSlug, name, phone, email, countryCode = '+977') {
-  try {
-    const normalizedPhone = phone ? toE164(phone, countryCode) : null;
-    const trimmedName = (name || '').trim();
-    const trimmedEmail = (email || '').trim();
-    if (!orgSlug || !trimmedName || (!normalizedPhone && !trimmedEmail)) {
-      return { data: null, error: null };
-    }
-
-    const { data, error } = await supabase.rpc('public_find_customer_match', {
-      p_org_slug: orgSlug,
-      p_name: trimmedName,
-      p_phone: normalizedPhone,
-      p_email: trimmedEmail || null,
-    });
-
-    if (error) throw error;
-    return { data: data?.[0] || null, error: null };
-  } catch (error) {
-    console.error('[API] findCustomerMatch error:', error.message);
-    return { data: null, error };
-  }
 }
 
 // Manager/admin explicitly picks Wallet or Voucher for a pending Client referral
@@ -10509,32 +10113,6 @@ export async function fetchClosedDateRanges(branchId) {
     return { data: closedDateRangesFromRows(data), error: null };
   } catch (error) {
     console.error('[API] fetchClosedDateRanges error:', error.message);
-    return { data: null, error };
-  }
-}
-
-// Customer-facing closed days (ZNLY-224). Anon can't read manual_blocks, so this goes through the public RPC
-// (mig 390), which returns bare dates already expanded for recurrence. Consecutive dates merge into one
-// { startDate, endDate } range, the same shape fetchClosedDateRanges returns for staff.
-export async function fetchPublicClosedDateRanges(branchId, { days = 400 } = {}) {
-  try {
-    const resolvedBranchId = resolveBranchId(branchId);
-    const start = nepalToday();
-    const end = addDays(start, days);
-    const { data, error } = await supabase.rpc('public_get_closed_dates', {
-      p_branch_id: resolvedBranchId, p_start: start, p_end: end,
-    });
-    if (error) throw error;
-    const dates = (data || []).map((r) => r.closed_date).sort();
-    const ranges = [];
-    for (const d of dates) {
-      const last = ranges[ranges.length - 1];
-      if (last && daysBetweenInclusive(last.endDate, d) === 2) { last.endDate = d; last.days += 1; }
-      else ranges.push({ blockId: null, startDate: d, endDate: d, days: 1, description: null });
-    }
-    return { data: ranges, error: null };
-  } catch (error) {
-    console.error('[API] fetchPublicClosedDateRanges error:', error.message);
     return { data: null, error };
   }
 }
@@ -14426,21 +14004,6 @@ export async function fetchBranchesByOrgId(orgId) {
 }
 
 /**
- * Active branches of one org for the public booking pages (anon-safe): the public_branches RPC
- * (migration 490), by org slug, booking-page columns only. Optional branchId = just that branch.
- */
-export async function fetchPublicBranches(orgSlug, branchId = null) {
-  try {
-    const { data, error } = await supabase.rpc('public_branches', { p_org_slug: orgSlug, p_branch_id: branchId });
-    if (error) throw error;
-    return { data, error: null };
-  } catch (error) {
-    console.error('[API] fetchPublicBranches error:', error.message);
-    return { data: null, error };
-  }
-}
-
-/**
  * Per-branch cap on concurrent anonymous online bookings
  * (branches.online_booking_capacity, migration-138; enforced by the
  * check_branch_online_capacity() trigger). null = no cap.
@@ -14623,27 +14186,6 @@ export async function updateBranchDetails({ branchId, name, address, phone, maps
   }
 }
 
-/**
- * A branch's recurring weekly opening hours (branch_working_hours, migration-308).
- * Mirrors fetchTherapistWorkingHours' shape (one row per weekday, defaulting to a day
- * off when unset) but for the branch itself rather than a therapist, and with no breaks
- * concept — branch_working_hours has no sibling breaks table.
- */
-// Raw hours for the customer slot grid (ZNLY-222): the weekly rows exactly as stored (a weekday with no row is NOT a day off here;
-// slotRangeForDate falls back to branches.open_time/close_time) plus that fallback pair (from the branch object passed in). The weekly rows are anon-readable (RLS "Public can read ...").
-export async function fetchBranchSlotHours(branch) {
-  try {
-    const id = resolveBranchId(branch.id);
-    // open/close come from the branch the page already holds (public_branches, migration 490): no second read of the branches table.
-    const weekly = await supabase.from('branch_working_hours').select('day_of_week, start_time, end_time, is_day_off').eq('branch_id', id);
-    if (weekly.error) throw weekly.error;
-    return { data: { weekly: weekly.data || [], openTime: branch.open_time || null, closeTime: branch.close_time || null }, error: null };
-  } catch (error) {
-    console.error('[API] fetchBranchSlotHours error:', error.message);
-    return { data: null, error };
-  }
-}
-
 export async function fetchBranchOpeningHours(branchId) {
   try {
     if (!branchId) return { data: null, error: { code: 'BRANCH_REQUIRED', message: 'Branch ID is required.' } };
@@ -14740,116 +14282,6 @@ export async function fetchServicesByOrgId(orgId, branchId) {
     return { data, error: null };
   } catch (error) {
     console.error('[API] fetchServicesByOrgId error:', error.message);
-    return { data: null, error };
-  }
-}
-
-/**
- * Fetch services for the public customer booking flow (/:orgSlug/book),
- * offer-price and campaign-aware. Distinct from fetchServicesByOrgId above
- * (kept unchanged — still used by staff-authenticated screens like
- * VoucherDetailModal) because the booking flow is fully anonymous, and
- * campaign discounts require a SECURITY DEFINER RPC
- * (public_get_bookable_services, migration-205) to see past the
- * campaigns table's org-scoped RLS with no session present.
- */
-export async function fetchBookableServicesByOrgSlug(orgSlug, branchId) {
-  try {
-    const { data, error } = await supabase.rpc('public_get_bookable_services', {
-      p_org_slug: orgSlug,
-    });
-
-    if (error) throw error;
-
-    // Migration 491: the exact % of each combo that has an offer (its price above is already after the offer). Best effort: without it a tiered combo
-    // can't be totalled exactly once the staff member is known, but nothing else breaks, so a failure is logged, not thrown.
-    const offerByCombo = {};
-    if ((data || []).some((s) => s.is_combo)) {
-      const { data: offers, error: offersError } = await supabase.rpc('public_get_combo_offers', { p_org_slug: orgSlug });
-      if (offersError) console.warn('[API] public_get_combo_offers:', offersError.message);
-      (offers || []).forEach((o) => { offerByCombo[o.combo_id] = { offer_percent: o.offer_percent == null ? null : Number(o.offer_percent), offer_flat: o.offer_flat == null ? null : Number(o.offer_flat) }; });
-    }
-
-    let filtered = (data || []).map((s) => ({
-      id: s.id,
-      name: s.name,
-      duration_minutes: s.duration_minutes,
-      price_npr: s.price_npr,
-      description: s.description,
-      image_url: s.image_url,
-      category: s.category_name,
-      category_id: s.category_id,
-      category_display_order: s.category_display_order,
-      effective_price_npr: s.effective_price_npr,
-      is_on_offer: s.is_on_offer,
-      original_price_npr: s.original_price_npr,
-      active_campaign_name: s.active_campaign_name,
-      is_combo: s.is_combo,
-      price_type: s.price_type,
-      min_price: s.min_price,
-      max_price: s.max_price,
-      ...(s.is_combo && offerByCombo[s.id] ? offerByCombo[s.id] : {}),
-    }));
-
-    if (branchId) {
-      const { data: branches } = await fetchPublicBranches(orgSlug, branchId);
-      const excluded = branches?.[0]?.excluded_service_categories;
-      if (excluded?.length > 0) {
-        filtered = filtered.filter((s) => !excluded.includes(s.category));
-      }
-      filtered = await filterServicesByBranchScope(filtered, branchId);
-    }
-
-    return { data: filtered, error: null };
-  } catch (error) {
-    console.error('[API] fetchBookableServicesByOrgSlug error:', error.message);
-    return { data: null, error };
-  }
-}
-
-/**
- * Fetch bookable staff for the provider-profile "Select professional" step
- * (public_get_bookable_therapists, migration-252) — org-scoped (the raw anon RLS
- * policy on `therapists` is not) and allow-list-aware when p_service_id is passed.
- *
- * forGroupBooking (migration-305) bypasses the tenant's show_staff_selection=true
- * requirement server-side: that flag only governs whether a SOLO customer is offered
- * a staff-picker on the profile page, unrelated to group booking's need for the same
- * roster to compute per-person availability. Defaults to false so every existing
- * (solo-flow) caller is unaffected.
- */
-export async function fetchBookableTherapists(orgSlug, branchId, serviceIds, forGroupBooking = false) {
-  try {
-    // Accepts one id or an array — a multi-service visit is covered by a single
-    // professional, so the roster must be narrowed to staff eligible for every
-    // selected service (enforced server-side in public_get_bookable_therapists).
-    const ids = Array.isArray(serviceIds)
-      ? serviceIds.filter(Boolean)
-      : (serviceIds ? [serviceIds] : []);
-
-    const { data, error } = await supabase.rpc('public_get_bookable_therapists', {
-      p_org_slug: orgSlug,
-      p_branch_id: branchId,
-      p_service_ids: ids.length > 0 ? ids : null,
-      p_for_group_booking: forGroupBooking,
-    });
-
-    if (error) throw error;
-
-    return {
-      data: (data || []).map((t) => ({
-        id: t.id,
-        name: t.name,
-        position: t.position,
-        photoUrl: t.photo_url,
-        rating: t.rating,
-        experienceYears: t.experience_years,
-        bio: t.bio,
-      })),
-      error: null,
-    };
-  } catch (error) {
-    console.error('[API] fetchBookableTherapists error:', error.message);
     return { data: null, error };
   }
 }
@@ -16364,81 +15796,6 @@ export async function fetchMembershipForCustomer(customerId) {
   }
 }
 
-// Customer-session counterparts of fetchMembershipForCustomer /
-// fetchMembershipTransactions — same query shape, but run against
-// supabaseCustomer so RLS resolves via customer_accounts, not the staff
-// users table (a customer session has no row there).
-export async function getCustomerMembership(customerId) {
-  try {
-    if (!customerId) return { data: null, error: null };
-    const { data, error } = await supabaseCustomer
-      .from('memberships')
-      .select(`
-        id, org_id, customer_id, tier_id, membership_number,
-        total_deposited, balance,
-        activation_date, expiry_date, birthday_perk_used_at,
-        notes, created_by, created_at,
-        customer:customers ( id, full_name, phone, email, gender, date_of_birth ),
-        tier:membership_tiers ( id, name, code_prefix, advance_amount, validity_days, discount_rules )
-      `)
-      .eq('customer_id', customerId)
-      .order('created_at', { ascending: false })
-      .limit(1)
-      .maybeSingle();
-    if (error) throw error;
-    return { data: data ? transformMembership(data) : null, error: null };
-  } catch (error) {
-    console.error('[API] getCustomerMembership error:', error.message);
-    return { data: null, error };
-  }
-}
-
-// Every membership row this customer has ever had (current + past/expired) —
-// getCustomerMembership only returns the single latest row, which is right
-// for the wallet card but hides an older plan they bought and let expire
-// before enrolling in the current one. Used for the "Past memberships"
-// history list on the /account membership detail popup.
-export async function getCustomerMembershipHistory(customerId) {
-  try {
-    if (!customerId) return { data: [], error: null };
-    const { data, error } = await supabaseCustomer
-      .from('memberships')
-      .select(`
-        id, membership_number, total_deposited, balance,
-        activation_date, expiry_date, created_at,
-        tier:membership_tiers ( id, name )
-      `)
-      .eq('customer_id', customerId)
-      .order('created_at', { ascending: false });
-    if (error) throw error;
-    return { data: data || [], error: null };
-  } catch (error) {
-    console.error('[API] getCustomerMembershipHistory error:', error.message);
-    return { data: null, error };
-  }
-}
-
-export async function getCustomerMembershipTransactions(membershipId) {
-  try {
-    if (!membershipId) return { data: [], error: null };
-    const { data, error } = await supabaseCustomer
-      .from('membership_transactions')
-      .select(`
-        id, kind, amount, payment_mode, booking_id, payment_id,
-        performed_by, notes, created_at,
-        branch:branches ( id, name ),
-        booking:bookings ( id, service_name_snapshot, date )
-      `)
-      .eq('membership_id', membershipId)
-      .order('created_at', { ascending: false });
-    if (error) throw error;
-    return { data: data || [], error: null };
-  } catch (error) {
-    console.error('[API] getCustomerMembershipTransactions error:', error.message);
-    return { data: null, error };
-  }
-}
-
 // Split-payment RPC params. `tenders` (`{amount, paymentMode}[]`) must cover `total`; one tender (or none) sends only the legacy
 // single-mode parameter, 2+ also send `p_tenders`. The server re-validates the sum, wallet modes and mode length.
 function splitPayParams(modeKey, tenders, fallbackMode, total) {
@@ -16885,160 +16242,6 @@ export async function createVoucherType({ orgId, name, codePrefix, standardPrice
         error: { code: 'DUPLICATE_NAME', message: `A voucher type named "${name.trim()}" already exists.` },
       };
     }
-    return { data: null, error };
-  }
-}
-
-// Customer-session counterparts — run against supabaseCustomer so RLS
-// resolves via customer_accounts, not the staff users/get_user_role() path
-// (same pattern as getCustomerMembership / getCustomerMembershipTransactions).
-export async function getCustomerVouchers(customerId) {
-  try {
-    if (!customerId) return { data: [], error: null };
-
-    const { data: vouchers, error } = await supabaseCustomer
-      .from('vouchers')
-      .select(`
-        id, voucher_code, issued_date, expiry_date, actual_price,
-        discount_percent, total_amount_issued, remarks,
-        voucher_type:voucher_types ( id, name, is_wallet ),
-        branch:branches ( id, name )
-      `)
-      .eq('customer_id', customerId)
-      .order('issued_date', { ascending: false });
-    if (error) throw error;
-    if (!vouchers || vouchers.length === 0) return { data: [], error: null };
-
-    const { data: balances, error: balanceError } = await supabaseCustomer
-      .from('voucher_balances')
-      .select('voucher_id, total_claimed, remaining_balance, status, last_claim_date')
-      .in('voucher_id', vouchers.map((v) => v.id));
-    if (balanceError) throw balanceError;
-
-    const balanceByVoucher = new Map((balances || []).map((b) => [b.voucher_id, b]));
-    const merged = vouchers.map((v) => ({ ...v, ...(balanceByVoucher.get(v.id) || {}) }));
-    return { data: merged, error: null };
-  } catch (error) {
-    console.error('[API] getCustomerVouchers error:', error.message);
-    return { data: null, error };
-  }
-}
-
-// Per-voucher redemption history for the /account voucher detail popup —
-// same RLS shape as getCustomerVouchers (customer reads own voucher claims
-// via the vouchers.customer_id chain), just the raw claim rows instead of
-// the aggregated voucher_balances view.
-export async function getCustomerVoucherClaims(voucherIds) {
-  try {
-    if (!voucherIds || voucherIds.length === 0) return { data: [], error: null };
-
-    const { data, error } = await supabaseCustomer
-      .from('voucher_claims')
-      .select(`
-        id, voucher_id, redeemed_date, service_claimed, amount_claimed, notes,
-        branch:branches!branch_claimed_id ( id, name )
-      `)
-      .in('voucher_id', voucherIds)
-      .order('redeemed_date', { ascending: false });
-    if (error) throw error;
-    return { data: data || [], error: null };
-  } catch (error) {
-    console.error('[API] getCustomerVoucherClaims error:', error.message);
-    return { data: null, error };
-  }
-}
-
-// Customer-session counterpart of getActivePackagesForCustomer, but unscoped
-// to a single service — this is the full "my packages" list for /account,
-// not a booking-flow redemption picker. package_balances is a view, so it
-// can't be embedded via FK the way voucher_type is above — query then merge,
-// same two-step shape as getCustomerVouchers.
-export async function getCustomerPackages(customerId) {
-  try {
-    if (!customerId) return { data: [], error: null };
-
-    const { data: packages, error } = await supabaseCustomer
-      .from('packages')
-      .select(`
-        id, package_code, issued_date, expiry_date, paid_amount, sessions_total, remarks,
-        service_id, package_type:package_type_id ( id, name ), service:service_id ( id, name ),
-        branch:branches ( id, name )
-      `)
-      .eq('customer_id', customerId)
-      .order('issued_date', { ascending: false });
-    if (error) throw error;
-    if (!packages || packages.length === 0) return { data: [], error: null };
-
-    const { data: balances, error: balanceError } = await supabaseCustomer
-      .from('package_balances')
-      .select('package_id, sessions_used, sessions_remaining, status, last_redeemed_date')
-      .in('package_id', packages.map((p) => p.id));
-    if (balanceError) throw balanceError;
-
-    const balanceByPackage = new Map((balances || []).map((b) => [b.package_id, b]));
-    const merged = packages.map((p) => ({ ...p, ...(balanceByPackage.get(p.id) || {}) }));
-    return { data: merged, error: null };
-  } catch (error) {
-    console.error('[API] getCustomerPackages error:', error.message);
-    return { data: null, error };
-  }
-}
-
-// Per-package redemption history for the /account package detail popup —
-// same RLS shape as getCustomerVoucherClaims (customer reads own
-// package_redemptions via the packages.customer_id chain, granted in
-// migration-175), just raw redemption rows instead of the aggregated
-// package_balances view.
-export async function getCustomerPackageRedemptions(packageIds) {
-  try {
-    if (!packageIds || packageIds.length === 0) return { data: [], error: null };
-
-    const { data, error } = await supabaseCustomer
-      .from('package_redemptions')
-      .select(`
-        id, package_id, redeemed_date, notes,
-        branch:branches ( id, name )
-      `)
-      .in('package_id', packageIds)
-      .order('redeemed_date', { ascending: false });
-    if (error) throw error;
-    return { data: data || [], error: null };
-  } catch (error) {
-    console.error('[API] getCustomerPackageRedemptions error:', error.message);
-    return { data: null, error };
-  }
-}
-
-export async function getCustomerReferralStats(customerId) {
-  try {
-    if (!customerId) return { data: null, error: null };
-
-    const { data, error } = await supabaseCustomer
-      .from('customer_referrals')
-      .select(`
-        id, reward_status, reward_amount, reward_type, reward_label, created_at, credited_at,
-        booking:bookings!customer_referrals_booking_id_fkey ( id, service_name_snapshot, date )
-      `)
-      .eq('referring_customer_id', customerId)
-      .order('created_at', { ascending: false });
-    if (error) throw error;
-
-    const rows = data || [];
-    const totalCredited = rows
-      .filter((r) => r.reward_status === 'credited')
-      .reduce((sum, r) => sum + Number(r.reward_amount || 0), 0);
-
-    return {
-      data: {
-        referrals: rows,
-        totalReferred: rows.length,
-        totalCredited,
-        pendingCount: rows.filter((r) => r.reward_status === 'pending').length,
-      },
-      error: null,
-    };
-  } catch (error) {
-    console.error('[API] getCustomerReferralStats error:', error.message);
     return { data: null, error };
   }
 }

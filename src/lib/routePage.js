@@ -8,7 +8,6 @@ export function routePage(pathname, signedIn) {
   const [org, section, id] = pathname.split('/').filter(Boolean);
   if (!org) return signedIn ? 'dashboard' : null; // "/" is the installed app's start_url
   if (NO_HEAD_START.includes(org)) return null;
-  if (!section || section === 'book') return 'book';
   if (section === 'login' || section === 'bill') return section;
   if (!signedIn) return null;
   if (section === 'customers') return id ? (pathname.endsWith('/messages') ? null : 'customer') : null;
