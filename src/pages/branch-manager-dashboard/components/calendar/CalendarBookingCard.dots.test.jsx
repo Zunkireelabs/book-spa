@@ -17,6 +17,7 @@ it('never doubles the separator', () => {
       const { container, unmount } = render(<CalendarBookingCard booking={{ ...base, ...extra, isWalkIn }} style={{ height: 120 }} outsideHours="outside hours" onClick={vi.fn()} />);
       expect(container.textContent).toContain('outside hours');
       expect(container.textContent).not.toMatch(/·\s*·/);
+      for (const line of container.querySelectorAll('div.font-body')) expect(line.textContent).not.toMatch(/^\s*·/);
       unmount();
     }
   }
