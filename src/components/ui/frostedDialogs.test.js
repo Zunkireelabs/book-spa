@@ -41,7 +41,6 @@ describe('the shared primitives use the one frosted look', () => {
 
 const DIALOGS = [
   'src/pages/customer-detail/components/CustomerEditModal.jsx',
-  'src/components/ui/CustomerProfileEditModal.jsx',
   'src/components/ui/PaymentModeCorrectionModal.jsx',
   'src/pages/customer-detail/components/CustomerMergeModal.jsx',
   'src/pages/customer-detail/components/CustomerMessagesModal.jsx',

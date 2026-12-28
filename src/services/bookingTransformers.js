@@ -42,9 +42,7 @@ export function formatNPR(amount) {
 // no single price until a specific therapist is known, so unresolved tiered
 // is a range ("NPR 1,200 - 8,600"), not a number. Callers that need an actual
 // amount to sum into a total must resolve the therapist-specific price first
-// (fetchServicePriceForTherapist / service_price_for_therapist) — see
-// src/hooks/useCustomerServicePricing.js, which wraps exactly that resolution
-// for the cart/confirmation screens that show a total.
+// (fetchServicePriceForTherapist / service_price_for_therapist).
 export function customerFacingServicePriceLabel(service) {
   if (!service || service.price_type === 'calendar_only') return null;
   if (service.price_type === 'free') return 'Free';
