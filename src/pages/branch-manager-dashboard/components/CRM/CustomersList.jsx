@@ -494,7 +494,7 @@ const CustomersList = ({ branchId, readOnly: overallReadOnly = false, onShowDupl
                 <div className="">
                   <span className={atRisk ? 'text-[#B45309]' : ''}>{relativeDayLabel(c.lastVisit.date, today)}</span>
                   {atRisk && <span className=" font-normal"> · {monthsSince(c.lastVisit.date, today)} months</span>}
-                </div>
+                </div>{' '}
                 <div className="text-caption-1-regular text-text-tertiary truncate max-w-[220px]">{c.lastVisit.service}</div>
               </>
             ) : <span className=" text-text-tertiary">No visits yet</span>}
