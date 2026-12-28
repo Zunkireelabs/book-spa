@@ -125,9 +125,9 @@ describe('birthday of a new customer', () => {
   });
 });
 
-describe('group booking: Together / One by one, several services per guest', () => {
+describe('group booking: Same for all / Per guest, several services per guest', () => {
   const grp = (people) => ({ ...form, mode: 'group', people });
-  it('Together: every guest shares the start time and one booking_group_id', async () => {
+  it('Same for all: every guest shares the start time and one booking_group_id', async () => {
     createBooking.mockClear();
     const r = await submitQuickCreate({ formData: grp([{ serviceId: 's', customerName: 'A' }, { serviceId: 's', customerName: 'B' }]), branchId: 'br', guard });
     const calls = createBooking.mock.calls.map((c) => c[0]);
@@ -135,7 +135,7 @@ describe('group booking: Together / One by one, several services per guest', () 
     expect(new Set(calls.map((c) => c.bookingGroupId)).size).toBe(1);
     expect(r.toast.msg).toMatch(/^2 bookings/);
   });
-  it('One by one: each guest keeps their own service', async () => {
+  it('Per guest: each guest keeps their own service', async () => {
     createBooking.mockClear();
     await submitQuickCreate({ formData: grp([{ serviceId: 's1', customerName: 'A' }, { serviceId: 's2', customerName: 'B' }]), branchId: 'br', guard });
     expect(createBooking.mock.calls.map((c) => c[0].serviceId)).toEqual(['s1', 's2']);
@@ -151,7 +151,7 @@ describe('group booking: Together / One by one, several services per guest', () 
     expect(new Set(calls.map((c) => c.bookingGroupId)).size).toBe(1);
     expect(r.toast.msg).toMatch(/^4 bookings/);
   });
-  it('One by one: each service keeps its own start and staff, and its changed price is saved with the reason', async () => {
+  it('Per guest: each service keeps its own start and staff, and its changed price is saved with the reason', async () => {
     createBooking.mockClear();
     await submitQuickCreate({ formData: grp([{ serviceId: 's', customerName: 'A', startTime: '10:15', priceEdit: { price: 700, reason: 'Agreed price' }, extras: [{ serviceId: 'x', startTime: '11:15', therapistIds: ['t2'] }] }]), branchId: 'br', guard });
     expect(createBooking.mock.calls.map((c) => [c[0].startTime, c[0].therapistIds ?? null])).toEqual([['10:15', null], ['11:15', ['t2']]]);

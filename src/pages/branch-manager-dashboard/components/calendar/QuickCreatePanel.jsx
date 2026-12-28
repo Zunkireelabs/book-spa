@@ -526,7 +526,7 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
     setGroupType('separate'); setSeparateCount(n); setCountText(String(n));
     setPeople((prev) => prev.filter((_, i) => i !== idx));
   };
-  // A person's Service 1. Changing it while Together splits the group into One by one; the others keep the shared service.
+  // A person's Service 1. Changing it while "Same for all" splits the group into "Per guest"; the others keep the shared service.
   const setFirstService = (idx, patch) => {
     if (serviceMode === 'same' && patch.serviceId !== groupServiceId) {
       setServiceMode('different');
@@ -540,7 +540,7 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
   // ── Group: staff per guest (ZNLY-303) ─────────────────────────────────────────────────────────────────────────────────────
   const [fillUndo, setFillUndo] = useState(null); // { picks } of the last "Fill free staff", for Undo
   const groupEligibility = useServiceEligibility(bookingMode === 'group');
-  const guestCards = multiServiceBookings && (serviceMode === 'different' || !!groupServiceId);   // each person gets the Individual service cards; Together pre-fills Service 1
+  const guestCards = multiServiceBookings && (serviceMode === 'different' || !!groupServiceId);   // each person gets the Individual service cards; "Same for all" pre-fills Service 1
   const guestServiceId = (p) => (serviceMode === 'same' ? groupServiceId : p.serviceId);
   const guestSlots = useMemo(() => {
     if (bookingMode !== 'group' || !bookingTime) return [];
@@ -1136,7 +1136,7 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
     const last = activeRows.length ? activeRows[activeRows.length - 1] : { serviceId, therapistId: selectedTherapistIds[0] || '' };
     setExtraRows((rs) => [...rs, { ...newRow(), serviceId: last.serviceId, therapistId: last.therapistId || '', autoStaff: !!last.therapistId }]);
   };
-  // Review: continue as a group of 2 with this customer as the booking contact; the service(s) carry over (Together), extra services stay on the contact.
+  // Review: continue as a group of 2 with this customer as the booking contact; the service(s) carry over (Same for all), extra services stay on the contact.
   const addGuestFromReview = () => {
     const walkIn = customerKind === 'walkin';
     const contact = { name: walkIn ? '' : customerName, phone: walkIn ? '' : customerPhone, countryCode: customerCountryCode || '+977', email: walkIn ? '' : customerEmail, gender: walkIn ? '' : customerGender,
@@ -1704,7 +1704,7 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between gap-3">
                   <span className="text-body-medium font-body-medium text-text-primary">Group type</span>
-                  <div className="w-[220px] max-w-[60%]"><Segmented options={[['couple', 'Couple'], ['separate', 'Separate']]} value={groupType} onChange={setGroupType} /></div>
+                  <div className="w-[220px] max-w-[70%]"><Segmented options={[['couple', 'Couple'], ['separate', 'Separate']]} value={groupType} onChange={setGroupType} /></div>
                 </div>
                 <p className="text-caption-1-medium text-text-secondary">{groupType === 'couple' ? 'Two guests sharing one room.' : 'Guests are booked separately; each can have their own staff and room.'}</p>
               </div>
@@ -1719,7 +1719,7 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between gap-3">
                   <span className="text-body-medium font-body-medium text-text-primary">Services</span>
-                  <div className="w-[220px] max-w-[60%]"><Segmented options={[['same', 'Together'], ['different', 'One by one']]} value={serviceMode} onChange={setServiceMode} /></div>
+                  <div className="w-[220px] max-w-[70%]"><Segmented options={[['same', 'Same for all'], ['different', 'Per guest']]} value={serviceMode} onChange={setServiceMode} /></div>
                 </div>
                 <p className="text-caption-1-medium text-text-secondary">{serviceMode === 'same' ? 'Everyone gets the same service.' : 'Each guest picks their own service.'}</p>
               </div>
