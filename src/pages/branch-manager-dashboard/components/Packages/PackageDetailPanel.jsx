@@ -238,7 +238,7 @@ const PackageDetailPanel = ({ packageId, today: todayProp, readOnly = false, can
                   ['Price', npr(price)],
                   pkg.discountAmount > 0 ? [`Discount${pkg.discountType === 'percentage' && pkg.discountValue ? ` (${pkg.discountValue}%)` : ''}`, `−${npr(pkg.discountAmount)}`] : null,
                   [`Paid${tendersLine(pkg.tenders) ? ` · ${tendersLine(pkg.tenders)}` : (pkg.paymentMethod ? ` · ${pkg.paymentMethod}` : '')}`, npr(pkg.paidAmount)],
-                  pkg.dueAmount > 0 ? [`${isFitness ? 'Left to pay' : 'Due'}${pkg.dueHolderName ? ` · ${pkg.dueHolderName}` : ''}`, npr(pkg.dueAmount), 'due'] : null,
+                  pkg.dueAmount > 0 ? [`${isFitness ? 'Left to pay' : 'Due'}${pkg.dueHolderName ? ` · ${pkg.dueHolderName}` : ''}`, npr(pkg.dueAmount), 'due'] : pkg.dueCleared > 0 ? ['Cleared, not paid', npr(pkg.dueCleared)] : null,
                   perSession != null ? [say('Value per session'), npr(perSession), 'total'] : null,
                 ].filter(Boolean).map(([k, v, tone], i) => (
                   <div key={k} className={`flex items-center gap-2.5 px-3.5 py-2.5 ${i > 0 ? 'border-t border-[#F1F1EF]' : ''} ${tone === 'total' ? 'bg-[#FAFAF9] rounded-b-lg' : ''}`}>
@@ -251,6 +251,7 @@ const PackageDetailPanel = ({ packageId, today: todayProp, readOnly = false, can
                 <div className="mt-2.5 space-y-2.5">
                   <div className="flex flex-wrap items-center gap-2">
                     {pkg.dueAmount > 0 && <span className="text-[13px] font-medium text-[#B45309] tabular-nums mr-auto">{npr(pkg.dueAmount)} to pay</span>}
+                    {!(pkg.dueAmount > 0) && pkg.dueCleared > 0 && <span className="text-[13px] font-medium text-text-secondary tabular-nums mr-auto">{npr(pkg.dueCleared)} cleared</span>}
                     {pkg.dueAmount > 0 && !readOnly && <MiniButton primary onClick={() => setView('pay')}>Take payment</MiniButton>}
                     <MiniButton aria-expanded={showPayments} onClick={() => setShowPayments((v) => !v)}>Payments</MiniButton>
                   </div>

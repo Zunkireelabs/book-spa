@@ -42,12 +42,12 @@ export const BILL_CSS = `
 `;
 
 const initials = (n) => String(n || '?').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
-const STATUS = { paid: ['Paid', ''], due: ['', 'due'], refunded: ['', 'refunded'] };
+const STATUS = { paid: ['Paid', ''], due: ['', 'due'], refunded: ['', 'refunded'], cleared: ['', 'refunded'] };
 
 export const Bill = ({ bill, layout = 'a4' }) => {
   const { org, branch, customer } = bill;
   const thermal = layout === 'thermal';
-  const chipText = bill.status.kind === 'due' ? `${formatNPR(bill.status.amount)} still to pay` : bill.status.kind === 'refunded' ? `Refunded ${formatNPR(bill.status.amount)}` : 'Paid';
+  const chipText = bill.status.kind === 'due' ? `${formatNPR(bill.status.amount)} still to pay` : bill.status.kind === 'refunded' ? `Refunded ${formatNPR(bill.status.amount)}` : bill.status.kind === 'cleared' ? `${formatNPR(bill.status.amount)} cleared` : 'Paid';
   const place = [branch.name, branch.address].filter(Boolean).join(' · ');
   return (
     <div className={`zbill ${thermal ? 'zbill--thermal' : ''}`} data-bill>
@@ -96,6 +96,7 @@ export const Bill = ({ bill, layout = 'a4' }) => {
         <div className="row grand"><span>Total</span><span>{formatNPR(bill.total)}</span></div>
         {bill.paid.map((p, i) => <div className="row" key={i}><span>Paid · {p.label}</span><span>{formatNPR(p.amount)}</span></div>)}
         {bill.refunded > 0 && <div className="row"><span>Refunded</span><span>− {formatNPR(bill.refunded)}</span></div>}
+        {bill.cleared > 0 && <div className="row"><span>Cleared, not paid</span><span>{formatNPR(bill.cleared)}</span></div>}
         {bill.stillToPay > 0 && <div className="row due"><span>Still to pay</span><span>{formatNPR(bill.stillToPay)}</span></div>}
       </div>
       {bill.tip > 0 && <p className="tip">Tip {formatNPR(bill.tip)} was given to staff and is not part of this bill.</p>}

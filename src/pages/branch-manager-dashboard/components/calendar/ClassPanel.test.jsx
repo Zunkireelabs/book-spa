@@ -365,8 +365,49 @@ describe('a full course', () => {
     expect(screen.getByText(/Any refund follows your studio's own policy/)).toBeTruthy();
     api.leaveCourse.mockResolvedValue(ok({ success: true, changed: true, freed: 4 }));
     fireEvent.click(btn('Take off course'));
-    await waitFor(() => expect(api.leaveCourse).toHaveBeenCalledWith('pk-a'));
+    await waitFor(() => expect(api.leaveCourse).toHaveBeenCalledWith('pk-a', false));
     await waitFor(() => expect(on.notify).toHaveBeenCalledWith('Guest a is off the course. 4 spots are free.'));
+  });
+  it('leaving with money owed: the tick box clears it, and is not ticked by itself', async () => {
+    const owes = { people: [place('a', { course_due: 1500 })], booked: 1 };
+    const on = await open(inCourse(owes));
+    fireEvent.click(btn('Take Guest a off the course'));
+    const box = () => screen.getByRole('checkbox', { name: 'Clear the NPR 1,500 they still owe' });
+    expect(box().checked).toBe(false);
+    expect(screen.getByText(/No payment is recorded/)).toBeTruthy();
+    fireEvent.click(box());
+    expect(box().checked).toBe(true);
+    // asking again starts without the tick
+    fireEvent.click(btn('Keep'));
+    fireEvent.click(btn('Take Guest a off the course'));
+    expect(box().checked).toBe(false);
+    fireEvent.click(box());
+    api.leaveCourse.mockResolvedValue(ok({ success: true, changed: true, freed: 4, cleared: 1500 }));
+    fireEvent.click(btn('Take off course'));
+    await waitFor(() => expect(api.leaveCourse).toHaveBeenCalledWith('pk-a', true));
+    await waitFor(() => expect(on.notify).toHaveBeenCalledWith('Guest a is off the course. 4 spots are free. NPR 1,500 cleared.'));
+  });
+  it('leaving with money owed and no tick keeps it owed', async () => {
+    const on = await open(inCourse({ people: [place('a', { course_due: 1500 })], booked: 1 }));
+    fireEvent.click(btn('Take Guest a off the course'));
+    api.leaveCourse.mockResolvedValue(ok({ success: true, changed: true, freed: 4, cleared: 0 }));
+    fireEvent.click(btn('Take off course'));
+    await waitFor(() => expect(api.leaveCourse).toHaveBeenCalledWith('pk-a', false));
+    await waitFor(() => expect(on.notify).toHaveBeenCalledWith('Guest a is off the course. 4 spots are free.'));
+  });
+  it('no tick box when nothing is owed or prices are hidden', async () => {
+    for (const course_due of [0, null]) {
+      await open(inCourse({ people: [place('a', { course_due })], booked: 1 }));
+      fireEvent.click(btn('Take Guest a off the course'));
+      expect(screen.queryByRole('checkbox', { name: /still owe/ })).toBeNull();
+      cleanup();
+    }
+  });
+  it('what was cleared shows instead of "to pay", without Take payment', async () => {
+    await open(inCourse({ people: [place('a', { status: 'Cancelled', course_left: true, course_due: 0, course_cleared: 1500 })] }));
+    expect(screen.getByText(/class used · NPR 1,500 cleared/)).toBeTruthy();
+    expect(screen.queryByText(/to pay/)).toBeNull();
+    noBtn(/^Take payment/);
   });
   it('cancelling one date never gives the class back', async () => {
     const on = await open(inCourse({ people: [place('a')], booked: 1 }));
@@ -436,13 +477,14 @@ describe('a full course', () => {
     await screen.findByText('No class with a free spot in these two weeks.');
   });
   it('Leave course stays on a missed class that was made up, until they left', async () => {
-    const made = { status: 'No Show', made_up_on: '2030-01-09', pack: null, course_pack: false };
+    const made = { status: 'No Show', made_up_on: '2030-01-09', pack: null, course_pack: false, course_due: 1500 };
     await open(inCourse({ people: [place('a', made), place('b', { ...made, course_left: true })] }));
-    noBtn('Take Guest b off the course'); noBtn(/^Payments/);
+    noBtn('Take Guest b off the course'); noBtn(/^Payments/); noBtn(/^Take payment/);
     api.leaveCourse.mockResolvedValue(ok({ success: true, changed: true, freed: 1 }));
     fireEvent.click(btn('Take Guest a off the course'));
+    expect(screen.getByRole('checkbox', { name: /Clear the NPR 1,500/ })).toBeTruthy();
     fireEvent.click(btn('Take off course'));
-    await waitFor(() => expect(api.leaveCourse).toHaveBeenCalledWith('pk-a'));
+    await waitFor(() => expect(api.leaveCourse).toHaveBeenCalledWith('pk-a', false));
   });
   it('cancelling or stopping promises no refund for a course; an ordinary class keeps its text', async () => {
     const act = (item) => { fireEvent.click(btn('Class actions')); fireEvent.click(screen.getByText(item)); };

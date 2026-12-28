@@ -33,6 +33,7 @@ const ConfirmDialog = ({
   tone = 'danger', // 'danger' | 'warning': header icon colour (warning = a permitted override, not a destructive action)
   secondaryLabel = null, // optional middle button, e.g. 'Discard'
   onSecondary = null,
+  children = null, // extra choice under the message, e.g. a checkbox
 }) => {
   const [reason, setReason] = useState('');
   const trimmedReason = reason.trim();
@@ -82,6 +83,7 @@ const ConfirmDialog = ({
           <p className="font-body font-body-normal text-sm text-text-secondary">
             {message}
           </p>
+          {children}
           {reasonOptional ? (
             <div>
               <label htmlFor="confirm-reason-optional" className="block font-body font-body-medium text-sm text-text-primary mb-1.5">

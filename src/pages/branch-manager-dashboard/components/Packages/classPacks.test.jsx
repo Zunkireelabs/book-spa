@@ -21,6 +21,7 @@ vi.mock('../../../../components/ui/Bill/BillActions', () => ({ BillDocBody: ({ s
 import NewPackagePanel from './NewPackagePanel';
 import PackageTypePanel from './PackageTypePanel';
 import PackagesPage from './PackagesPage';
+import { Bill } from '../../../../components/ui/Bill/Bill';
 import { getVisibleTabs, getAreaForView } from '../Area/areaTabsRegistry';
 import { PackPayments, TakePackPayment, packBill } from './packPayments';
 
@@ -171,13 +172,31 @@ describe('payments of a pack', () => {
   });
 });
 
+describe('a pack with what was owed cleared', () => {
+  const off = { ...pkg, dueAmount: 0, dueCleared: 3500 };
+  const payments = [{ id: 'a', mode: 'Cash', amount: 3500, at: '2026-12-01T05:00:00Z', by: 'Mina' }];
+  it('payments and receipt say so and ask for nothing', async () => {
+    api.fetchPackPayments.mockResolvedValue({ data: payments, error: null });
+    render(<PackPayments pkg={off} />);
+    const box = await screen.findByRole('region', { name: 'Payments from Sita Rai' });
+    expect(box.textContent).toMatch(/NPR 3,500 cleared, not paid/);
+    expect(box.textContent).not.toMatch(/Left to pay|Nothing left/);
+    const bill = packBill(off, payments, { name: 'ZZ Studio' });
+    expect(bill).toMatchObject({ total: 7000, paidTotal: 3500, stillToPay: 0, status: { kind: 'cleared', amount: 3500 } });
+    const { container } = render(<Bill bill={bill} />);
+    expect(container.querySelector('.chip').textContent).toBe('NPR 3,500 cleared');
+    expect(container.textContent).toMatch(/Cleared, not paid/);
+    expect(container.textContent).not.toMatch(/[Ss]till to pay/);
+  });
+});
+
 describe('the page', () => {
   const sold = { ...pkg, id: 'priv', packageTypeId: 't1', packageTypeName: 'Five private', serviceIds: null, serviceId: 'p1', serviceName: 'Private Pilates', sessionsTotal: 5, sessionsRemaining: 5, sessionsUsed: 0, status: 'unused',
     expiryDate: '2099-01-01', branchId: 'b1', customerId: 'c1', issuedByName: 'Mina', paymentMethod: 'Cash' };
   const open = async (view = 'packages', packages = [sold], extra = '') => {
     wide = true;
     api.fetchPackages.mockResolvedValue({ data: packages, error: null });
-    api.fetchPackage.mockResolvedValue({ data: sold, error: null });
+    api.fetchPackage.mockResolvedValue({ data: packages[0] || sold, error: null });
     api.fetchPackageTypes.mockResolvedValue({ data: [{ id: 't1', name: 'Five private', service_id: 'p1', service: { id: 'p1', name: 'Private Pilates' }, default_sessions: 5, standard_price: 9000, validity_days: 30, is_active: true }], error: null });
     render(<MemoryRouter initialEntries={[`/zz/dashboard?view=${view}${extra}`]}><Routes><Route path="/:orgSlug/dashboard" element={<PackagesPage view={view} branchId="b1" />} /></Routes></MemoryRouter>);
     await screen.findAllByText(packages.length ? 'Five private' : /No pack/);
@@ -193,6 +212,13 @@ describe('the page', () => {
     expect(document.querySelector('[data-sessions-left]').textContent).toBe('5of 5 sessions left');
     fireEvent.click(within(document.querySelector('[data-package-id="priv"]')).getByRole('button', { name: 'Take payment' }));
     expect(document.getElementById('pack-paid').value).toBe('3500');
+  });
+  it('a course with what was owed cleared: nothing to pay in the list or the panel', async () => {
+    await open('packages', [{ ...sold, dueAmount: 0, dueCleared: 1500 }], '&open=priv');
+    expect(await screen.findByText('NPR 1,500 cleared')).toBeTruthy();
+    expect(screen.getByText('Cleared, not paid')).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/to pay|to collect|Left to pay/);
+    expect(screen.queryByRole('button', { name: 'Take payment' })).toBeNull();
   });
   it('fitness words on both tabs and when empty', async () => {
     await open();

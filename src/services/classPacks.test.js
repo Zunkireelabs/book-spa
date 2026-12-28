@@ -6,9 +6,10 @@ const rpcs = [];
 const chain = (table) => {
   let list = rows[table] || [];
   const q = {};
-  for (const m of ['select', 'not', 'or', 'order', 'limit']) q[m] = () => q;
+  for (const m of ['select', 'not', 'or', 'order', 'limit', 'gte', 'lte']) q[m] = () => q;
   q.eq = (c, v) => { list = list.filter((r) => r[c] === v); return q; };
   q.in = (c, v) => { list = list.filter((r) => v.includes(r[c])); return q; };
+  q.single = async () => ({ data: list[0] || null, error: null }); q.maybeSingle = q.single;
   q.then = (res, rej) => Promise.resolve({ data: list, error: null }).then(res, rej);
   return q;
 };
@@ -17,7 +18,7 @@ vi.mock('lib/supabase', () => ({
     rpc: async (name, args) => { rpcs.push([name, args]); return { data: null, error: null }; } },
   supabaseCustomer: {}, supabasePlatform: {},
 }));
-const { getActivePackagesForCustomer, fetchPackageTypes, fetchPackPayments, fetchPackDue, bookClassSpot, joinCourse } = await import('./api');
+const { getActivePackagesForCustomer, fetchPackageTypes, fetchPackPayments, fetchPackDue, fetchPackages, fetchPackage, bookClassSpot, joinCourse, leaveCourse } = await import('./api');
 beforeEach(() => { rows = {}; rpcs.length = 0; });
 
 describe('class packs', () => {
@@ -50,6 +51,17 @@ describe('class packs', () => {
   it('what is owed on packs is price minus paid, never below 0; private packs count too', async () => {
     rows.packages = [{ customer_id: 'c1', service_ids: ['s2'], final_amount: '7000', paid_amount: '3000' }, { customer_id: 'c1', service_id: 's1', service_ids: null, final_amount: '2500', paid_amount: '2000' }, { customer_id: 'c1', final_amount: null, paid_amount: '900' }, { customer_id: 'c2', final_amount: '9000', paid_amount: '0' }];
     expect((await fetchPackDue('c1')).data).toBe(4500);
+  });
+  it('what was cleared is not owed anywhere; without it nothing changes', async () => {
+    const sale = { customer_id: 'c1', final_amount: '6000', paid_amount: '4500' };
+    rows.packages = [{ ...sale, id: 'a', due_cleared: '1500.00' }, { ...sale, id: 'b', due_cleared: '0' }, { ...sale, id: 'c' }, { id: 'd', customer_id: 'c1', final_amount: null, paid_amount: '900' }];
+    expect((await fetchPackDue('c1')).data).toBe(3000);
+    expect((await fetchPackages('c1')).data.map((p) => [p.id, p.dueAmount, p.dueCleared])).toEqual([['a', 0, 1500], ['b', 1500, 0], ['c', 1500, 0], ['d', 0, 0]]);
+    expect((await fetchPackage('a')).data).toMatchObject({ finalAmount: 6000, paidAmount: 4500, dueAmount: 0, dueCleared: 1500 });
+  });
+  it('leaving a course clears only when asked', async () => {
+    await leaveCourse('pk'); await leaveCourse('pk', true);
+    expect(rpcs).toEqual([['course_leave', { p_package: 'pk', p_clear_due: false }], ['course_leave', { p_package: 'pk', p_clear_due: true }]]);
   });
   it('a booking sends its pack', async () => {
     await bookClassSpot({ sessionId: 'c', who: { customerId: 'c1' }, requestId: 'r', packageId: 'pk' });

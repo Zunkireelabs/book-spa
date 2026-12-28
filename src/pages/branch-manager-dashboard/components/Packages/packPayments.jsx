@@ -76,7 +76,9 @@ export const packBill = (pkg, payments, orgInfo) => {
       base: pkg.baseAmount ?? pkg.finalAmount, discount: pkg.discountAmount, final: pkg.finalAmount, payments, refunds: [], customerName: pkg.guestName, customerPhone: pkg.customerPhone,
     }],
   }, orgInfo));
-  return { ...bill, dateWord: 'Sold' };
+  // what was cleared is not owed, and was not paid either
+  const cleared = pkg.dueCleared > 0 ? { cleared: pkg.dueCleared, stillToPay: 0, status: { kind: 'cleared', amount: pkg.dueCleared } } : null;
+  return { ...bill, dateWord: 'Sold', ...cleared };
 };
 
 // "Payments" of a pack: each payment with who took it, what is left, and the receipt.
@@ -95,7 +97,7 @@ export const PackPayments = ({ pkg }) => {
   const bill = packBill(pkg, payments, orgInfo);
   const print = async (layout) => { if (!(await printBill(bill, layout))) setError('The print window was blocked. Allow pop-ups for this site and try again.'); };
   return (
-    <PaymentLines label={`Payments from ${pkg.guestName}`} left={pkg.dueAmount} holder={pkg.dueHolderName}
+    <PaymentLines label={`Payments from ${pkg.guestName}`} left={pkg.dueAmount} done={pkg.dueCleared > 0 ? `${npr(pkg.dueCleared)} cleared, not paid` : undefined} holder={pkg.dueHolderName}
       lines={payments.map((x) => ({ ...x, title: humanizePaymentMethod(x.mode), who: 'taken' }))}>
       <span className="inline-flex flex-wrap items-center gap-2">
         <button type="button" onClick={() => setViewing(true)} className="inline-flex items-center gap-1 h-8 max-md:h-11 px-2.5 rounded-spa border border-border text-xs font-medium text-text-primary hover:bg-background"><Icon name="Eye" size={13} />View receipt</button>

@@ -17720,6 +17720,9 @@ export async function issuePackage({
   }
 }
 
+// What is still owed on a package. due_cleared: written off when someone left a full course (migration-551); a package without a final price owes nothing.
+const packOwed = (p) => Math.max(0, Math.round((Number(p.final_amount || 0) - Number(p.paid_amount || 0) - Number(p.due_cleared || 0)) * 100) / 100);
+
 // Packages joined with their live balance (from the package_balances view,
 // computed from package_redemptions — not stored). Sorted alphabetically by
 // guest name, same as fetchVouchers.
@@ -17733,7 +17736,7 @@ export async function fetchPackages(customerId) {
       .select(`
         id, package_code, issued_date, expiry_date, guest_name, guest_info,
         paid_amount, sessions_total, remarks, created_at, service_ids, course_id,
-        base_amount, discount_type, discount_value, discount_amount, final_amount, due_holder_name, payment_method,
+        base_amount, discount_type, discount_value, discount_amount, final_amount, due_cleared, due_holder_name, payment_method,
         branch:branches ( id, name ),
         package_type:package_types ( id, name ),
         service:services ( id, name, duration_minutes ),
@@ -17791,9 +17794,8 @@ export async function fetchPackages(customerId) {
         finalAmount: p.final_amount != null ? Number(p.final_amount) : null,
         dueHolderName: p.due_holder_name || null,
         paymentMethod: p.payment_method || null,
-        dueAmount: p.final_amount != null
-          ? Math.max(0, Math.round((Number(p.final_amount) - Number(p.paid_amount || 0)) * 100) / 100)
-          : 0,
+        dueAmount: packOwed(p),
+        dueCleared: Number(p.due_cleared || 0),
         sessionsUsed: balance.sessions_used || 0,
         sessionsRemaining: balance.sessions_remaining != null ? balance.sessions_remaining : p.sessions_total,
         status: balance.status || 'unused',
@@ -17827,7 +17829,7 @@ export async function fetchPackage(packageId) {
         .select(`
           id, package_code, issued_date, expiry_date, guest_name, guest_info,
           paid_amount, sessions_total, remarks, created_at, service_ids, course_id,
-          base_amount, discount_type, discount_value, discount_amount, final_amount, due_holder_name, payment_method,
+          base_amount, discount_type, discount_value, discount_amount, final_amount, due_cleared, due_holder_name, payment_method,
           branch:branches ( id, name, address, phone ),
           package_type:package_types ( id, name ),
           service:services ( id, name, duration_minutes ),
@@ -17885,9 +17887,8 @@ export async function fetchPackage(packageId) {
         dueHolderName: p.due_holder_name || null,
         paymentMethod: p.payment_method || null,
         tenders: (tendersRes.data || []).map((t) => ({ paymentMode: t.payment_mode, amount: Number(t.amount) })),
-        dueAmount: p.final_amount != null
-          ? Math.max(0, Math.round((Number(p.final_amount) - Number(p.paid_amount || 0)) * 100) / 100)
-          : 0,
+        dueAmount: packOwed(p),
+        dueCleared: Number(p.due_cleared || 0),
         sessionsUsed: balance.sessions_used || 0,
         sessionsRemaining: balance.sessions_remaining != null ? balance.sessions_remaining : p.sessions_total,
         status: balance.status || 'unused',
@@ -21937,8 +21938,8 @@ export const joinCourse = ({ courseId, sessionId, who, requestId, price, paid, t
   return classRpc('course_enrol', { p_course: courseId, ...person, p_price: price, p_paid: paid, p_tenders: tenders, p_due_holder_name: dueHolder, p_session: session },
     "Couldn't add them to the course. Please try again.");
 };
-// Frees their later classes. No money moves.
-export const leaveCourse = (packageId) => classRpc('course_leave', { p_package: packageId }, "Couldn't take them off the course. Please try again.");
+// Frees their later classes. No money moves; `clearDue` writes off what they still owe (migration-551). → { freed, cleared }
+export const leaveCourse = (packageId, clearDue = false) => classRpc('course_leave', { p_package: packageId, p_clear_due: clearDue }, "Couldn't take them off the course. Please try again.");
 // Makes up a cancelled date. Without `date` the course runs one class longer. → { success, date, people } or { success: false, clashes }
 export const addCourseDate = ({ sessionId, date = null, start = null, therapistId = null, roomId = null }) =>
   classRpc('course_add_date', { p_cancelled_session: sessionId, p_date: date, p_start: start, p_therapist: therapistId, p_room: roomId });
@@ -21963,9 +21964,9 @@ export async function fetchPackPayments(pkg) {
 
 // What a customer still owes on packs they bought.
 export async function fetchPackDue(customerId) {
-  const { data, error } = await supabase.from('packages').select('final_amount, paid_amount').eq('customer_id', customerId);
+  const { data, error } = await supabase.from('packages').select('final_amount, paid_amount, due_cleared').eq('customer_id', customerId);
   if (error) return { data: 0, error };
-  return { data: (data || []).reduce((sum, p) => sum + Math.max(0, Number(p.final_amount || 0) - Number(p.paid_amount || 0)), 0), error: null };
+  return { data: (data || []).reduce((sum, p) => sum + packOwed(p), 0), error: null };
 }
 
 // Classes of a day that still hold people and are not closed, with the bookings in them: they stop the day from closing.
