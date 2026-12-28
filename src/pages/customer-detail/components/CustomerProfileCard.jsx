@@ -24,7 +24,7 @@ export const CustomerProfileCard = ({ loading, data, readOnly, onEdit }) => {
   useEffect(() => {
     if (!c?.id) return undefined;
     let alive = true;
-    fetchCustomerPhotos(c.id).then((r) => { if (alive) setPhotoUrl((r.data || [])[0]?.photo_url || null); });
+    fetchCustomerPhotos(c.id, { limit: 1 }).then((r) => { if (alive) setPhotoUrl((r.data || [])[0]?.thumb_url || null); });
     return () => { alive = false; };
   }, [c?.id, data]); // data is replaced on every reload, so a photo added in the edit modal shows at once
 
