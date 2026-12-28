@@ -1,0 +1,20 @@
+// One file for this area's views (ZNLY-566): see viewPages.js.
+export { default as SettingsLayout } from 'pages/branch-manager-dashboard/components/Settings/SettingsLayout';
+export { default as RoomManagementPanel } from 'pages/branch-manager-dashboard/components/MasterData/RoomManagementPanel';
+export { default as ServiceManagementPanel } from 'pages/branch-manager-dashboard/components/MasterData/ServiceManagementPanel';
+export { default as CategoryManagementPanel } from 'pages/branch-manager-dashboard/components/MasterData/CategoryManagementPanel';
+export { default as PaymentMethodsPanel } from 'pages/branch-manager-dashboard/components/MasterData/PaymentMethodsPanel';
+export { default as BookingSettingsPanel } from 'pages/branch-manager-dashboard/components/MasterData/BookingSettingsPanel';
+export { default as CalendarSettingsPanel } from 'pages/branch-manager-dashboard/components/MasterData/CalendarSettingsPanel';
+export { default as ClosedDatesPanel } from 'pages/branch-manager-dashboard/components/MasterData/ClosedDatesPanel';
+export { default as AttendanceSettingsPanel } from 'pages/branch-manager-dashboard/components/MasterData/AttendanceSettingsPanel';
+export { default as ProviderProfilePanel } from 'pages/branch-manager-dashboard/components/MasterData/ProviderProfilePanel';
+export { default as OnlineBookingCapacityPanel } from 'pages/branch-manager-dashboard/components/MasterData/OnlineBookingCapacityPanel';
+export { default as AdvanceBookingWindowPanel } from 'pages/branch-manager-dashboard/components/MasterData/AdvanceBookingWindowPanel';
+export { default as LocationsPanel } from 'pages/branch-manager-dashboard/components/MasterData/LocationsPanel';
+export { default as BillingSettingsPanel } from 'pages/branch-manager-dashboard/components/MasterData/BillingSettingsPanel';
+export { default as PriceTiersPanel } from 'pages/branch-manager-dashboard/components/MasterData/PriceTiersPanel';
+export { default as NotificationSettingsContent } from 'pages/inbox/NotificationSettingsPanel';
+export { default as AuditPanel } from 'pages/branch-manager-dashboard/components/Governance/AuditPanel';
+export { default as RolesAccessPanel } from 'pages/branch-manager-dashboard/components/Settings/RolesAccessPanel';
+export { default as RewardCatalogPanel } from 'pages/branch-manager-dashboard/components/Referrals/RewardCatalogPanel';

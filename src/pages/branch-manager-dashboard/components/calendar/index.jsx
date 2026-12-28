@@ -9,7 +9,7 @@ import UnlinkedLoginNotice from 'components/ui/UnlinkedLoginNotice';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { DndContext, pointerWithin } from '@dnd-kit/core';
 import Icon from '../../../../components/AppIcon';
-import BookingActionModal from '../../../../components/ui/BookingActionModal';
+import BookingActionModal from '../../../../components/ui/DeferredBookingActionModal';
 import EmptySlotChoiceMenu from './EmptySlotChoiceMenu';
 import AddBlockModal from './AddBlockModal';
 import EditBlockModal from './EditBlockModal';

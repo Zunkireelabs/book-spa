@@ -4,7 +4,7 @@ import { nepalToday } from '../../utils/nepalTime';
 import { nepalNow } from '../../utils/customerDirectory';
 import { needsDayLockRecheck } from '../../utils/dayLockRecheck';
 import { needsDiscountReload } from '../../utils/discountRecheck';
-import React, { Suspense, lazy, useState, useEffect, useCallback, useRef } from 'react';
+import React, { Suspense, useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate, useSearchParams, Navigate } from 'react-router-dom';
 import Icon from '../../components/AppIcon';
 import Button from '../../components/ui/Button';
@@ -26,26 +26,6 @@ import TherapistUtilizationChart from './components/TherapistUtilizationChart';
 import BookingPipelineChart from './components/BookingPipelineChart';
 import RealtimeBookingFeed from './components/RealtimeBookingFeed';
 import RevenueAnalyticsChart from './components/RevenueAnalyticsChart';
-import OperationalCalendar from './components/calendar';
-import RoomManagementPanel from './components/MasterData/RoomManagementPanel';
-import TherapistsPage from './components/MasterData/TherapistsPage';
-import ServiceManagementPanel from './components/MasterData/ServiceManagementPanel';
-import CategoryManagementPanel from './components/MasterData/CategoryManagementPanel';
-import PaymentMethodsPanel from './components/MasterData/PaymentMethodsPanel';
-import BookingSettingsPanel from './components/MasterData/BookingSettingsPanel';
-import CalendarSettingsPanel from './components/MasterData/CalendarSettingsPanel';
-import ClosedDatesPanel from './components/MasterData/ClosedDatesPanel';
-import AttendanceSettingsPanel from './components/MasterData/AttendanceSettingsPanel';
-import ProviderProfilePanel from './components/MasterData/ProviderProfilePanel';
-import OnlineBookingCapacityPanel from './components/MasterData/OnlineBookingCapacityPanel';
-import AdvanceBookingWindowPanel from './components/MasterData/AdvanceBookingWindowPanel';
-import LocationsPanel from './components/MasterData/LocationsPanel';
-import BillingSettingsPanel from './components/MasterData/BillingSettingsPanel';
-import PriceTiersPanel from './components/MasterData/PriceTiersPanel';
-import NotificationSettingsContent from '../inbox/NotificationSettingsPanel';
-import AuditPanel from './components/Governance/AuditPanel';
-import CustomersPanel from './components/CRM/CustomersPanel';
-import BookingsViewPanel from './components/BookingsViewPanel';
 import RevenueCards from './components/RevenueCards';
 import TipsSummaryCard from './components/TipsSummaryCard';
 import TodayInsightsPanel from './components/TodayInsightsPanel';
@@ -53,52 +33,41 @@ import PeriodFilter from './components/PeriodFilter';
 import { getTodayISO } from '../../utils/periodPresets';
 import UtilizationPanel from './components/UtilizationPanel';
 import RiskIndicatorsPanel from './components/RiskIndicatorsPanel';
-import AttendancePanel from './components/Operations/AttendancePanel';
-import TherapistPerformancePanel from './components/Performance/TherapistPerformancePanel';
 import TopPerformersCard from './components/Performance/TopPerformersCard';
 import StatusLegend from '../../components/ui/StatusLegend';
 import PendingDiscountsPanel from './components/PendingDiscountsPanel';
-import DiscountsPanel from './components/DiscountsPanel';
-import AttendanceReportPanel from './components/AttendanceReportPanel';
 import BranchPending from './components/Area/BranchPending';
 import AreaTabs from './components/Area/AreaTabs';
 import { getAreaForView, resolveAreaView, AREA_VIEW_ALIASES } from './components/Area/areaTabsRegistry';
-import SettingsLayout from './components/Settings/SettingsLayout';
 import { isSettingsView } from './components/Settings/settingsRegistry';
-import ReportsLayout from './components/Reports/ReportsLayout';
 import { isReportView } from './components/Reports/reportRegistry';
 import ReportsPinGate from './components/Reports/ReportsPinGate';
-import RolesAccessPanel from './components/Settings/RolesAccessPanel';
+import {
+  calendarFile, bookingsFile, customersFile, homeFile, settingsFile, reportsFile, salesFile, teamFile, outreachFile, deskFile,
+  AttendanceCalendarPage,
+} from './viewPages';
+import { prefetchFiles } from '../../lib/prefetchFiles';
+import { rum } from '../../lib/rum';
 import { canOpenView, areaOfView } from 'navigation/viewAccess';
 import { useToast } from './components/Area/listKit';
-import AttendanceCalendarPage from 'pages/attendance-calendar';
-import TransferReportPanel from './components/TransferReportPanel';
-import ReferralsReportPanel from './components/Referrals/ReferralsReportPanel';
-import CustomerReferralsReportPanel from './components/Referrals/CustomerReferralsReportPanel';
-import ReferralWalletPanel from './components/Referrals/ReferralWalletPanel';
-import RewardCatalogPanel from './components/Referrals/RewardCatalogPanel';
-import ServiceRevenueReportPanel from './components/ServiceRevenueReportPanel';
-import CategoryRevenueReportPanel from './components/CategoryRevenueReportPanel';
-import PayrollPanel from './components/Payroll/PayrollPanel';
-import MembershipsPage from './components/Memberships/MembershipsPage';
 import { MEMBERSHIP_ENABLED, CUSTOMER_REFERRALS_ENABLED, VOUCHER_ENABLED, OUTREACH_ENABLED, PRODUCTS_ENABLED, CAMPAIGNS_ENABLED } from '../../lib/featureFlags';
-import ProductsPage from './components/Products/ProductsPage';
-import CampaignsPanel from './components/Campaigns/CampaignsPanel';
-import VouchersPage from './components/Vouchers/VouchersPage';
-const SalesPage = lazy(() => import('./components/Sales/SalesPage')); // ZNLY-476: Sales & Finance, its own chunk
-import PackagesPage from './components/Packages/PackagesPage';
-import RulesEditorPanel from './components/Outreach/RulesEditorPanel';
-import TemplateEditorPanel from './components/Outreach/TemplateEditorPanel';
-import ReviewQueuePanel from './components/Outreach/ReviewQueuePanel';
-import MessageLogPanel from './components/Outreach/MessageLogPanel';
-import ProviderSettingsPanel from './components/Outreach/ProviderSettingsPanel';
-import CheckBookingPanel from '../branch-staff-dashboard/components/CheckBookingPanel';
-import CollectPaymentPanel from '../branch-staff-dashboard/components/CollectPaymentPanel';
-import EnrollMemberPanel from './components/Memberships/EnrollMemberPanel';
-import NewVoucherPanel from './components/Vouchers/NewVoucherPanel';
-import DashboardHome from '../dashboard-home';
 import { wordBranch, wordBranchCap } from '../../utils/industryTerms';
 import { isRestricted } from '../../services/dataMasking';
+
+// Each view's component, out of its area's file (viewPages.js).
+const OperationalCalendar = calendarFile();
+const BookingsViewPanel = bookingsFile();
+const CustomersPanel = customersFile();
+const DashboardHome = homeFile();
+const [SettingsLayout, RoomManagementPanel, ServiceManagementPanel, CategoryManagementPanel, PaymentMethodsPanel, BookingSettingsPanel, CalendarSettingsPanel, ClosedDatesPanel, AttendanceSettingsPanel, ProviderProfilePanel, OnlineBookingCapacityPanel, AdvanceBookingWindowPanel, LocationsPanel, BillingSettingsPanel, PriceTiersPanel, NotificationSettingsContent, AuditPanel, RolesAccessPanel, RewardCatalogPanel] = ['SettingsLayout', 'RoomManagementPanel', 'ServiceManagementPanel', 'CategoryManagementPanel', 'PaymentMethodsPanel', 'BookingSettingsPanel', 'CalendarSettingsPanel', 'ClosedDatesPanel', 'AttendanceSettingsPanel', 'ProviderProfilePanel', 'OnlineBookingCapacityPanel', 'AdvanceBookingWindowPanel', 'LocationsPanel', 'BillingSettingsPanel', 'PriceTiersPanel', 'NotificationSettingsContent', 'AuditPanel', 'RolesAccessPanel', 'RewardCatalogPanel'].map(settingsFile);
+const [ReportsLayout, TherapistPerformancePanel, DiscountsPanel, AttendanceReportPanel, TransferReportPanel, ReferralsReportPanel, CustomerReferralsReportPanel, ReferralWalletPanel, ServiceRevenueReportPanel, CategoryRevenueReportPanel] = ['ReportsLayout', 'TherapistPerformancePanel', 'DiscountsPanel', 'AttendanceReportPanel', 'TransferReportPanel', 'ReferralsReportPanel', 'CustomerReferralsReportPanel', 'ReferralWalletPanel', 'ServiceRevenueReportPanel', 'CategoryRevenueReportPanel'].map(reportsFile);
+const [SalesPage, PackagesPage, MembershipsPage, VouchersPage, ProductsPage] = ['SalesPage', 'PackagesPage', 'MembershipsPage', 'VouchersPage', 'ProductsPage'].map(salesFile);
+const [TherapistsPage, AttendancePanel, PayrollPanel] = ['TherapistsPage', 'AttendancePanel', 'PayrollPanel'].map(teamFile);
+const [CampaignsPanel, RulesEditorPanel, TemplateEditorPanel, ReviewQueuePanel, MessageLogPanel, ProviderSettingsPanel] = ['CampaignsPanel', 'RulesEditorPanel', 'TemplateEditorPanel', 'ReviewQueuePanel', 'MessageLogPanel', 'ProviderSettingsPanel'].map(outreachFile);
+const [CheckBookingPanel, CollectPaymentPanel, EnrollMemberPanel, NewVoucherPanel] = ['CheckBookingPanel', 'CollectPaymentPanel', 'EnrollMemberPanel', 'NewVoucherPanel'].map(deskFile);
+
+// A view whose file is still on its way shows the spinner inside its layout, never a blank page (ZNLY-566).
+const pending = (el) => <Suspense fallback={<BranchPending />}>{el}</Suspense>;
 
 // Views that render org-wide data and therefore hide the branch switcher —
 // see the comment at its render site for why each one qualifies.
@@ -120,6 +89,11 @@ const BranchManagerDashboard = () => {
   const todayDateStr = getTodayISO();
   const setPeriod = setPeriodState;
   const viewMode = searchParams.get('view') || 'dashboard';
+  // The most used views, once the opened screen has settled, so switching to them waits for nothing (ZNLY-566). The files
+  // come by <link> first; only when all have arrived are they run, so that import() cannot fail. Running them early
+  // matters: a view not yet run draws a spinner, which React then holds for 300 ms.
+  useEffect(() => rum.whenSettled(() => [['calendar', calendarFile], ['bookings', bookingsFile], ['dashboard', homeFile], ['customers', customersFile]]
+    .forEach(([key, file]) => prefetchFiles(key).then((ok) => ok && file.preload()))), []);
   const [dayLocked, setDayLocked] = useState(false); // any of today's bookings closed → the "This day is closed" banner
   const [loading, setLoading] = useState(true);
   const [newBookingNotification, setNewBookingNotification] = useState(null);
@@ -447,7 +421,7 @@ const BranchManagerDashboard = () => {
       case 'outreach-settings': return outreachAdmin ? <ProviderSettingsPanel /> : null;
       case 'sales-daily':
       case 'sales-all':
-      case 'payments-all': return salesViewer ? <Suspense fallback={null}><SalesPage view={view} branchId={branchId} readOnly={salesReadOnly} /></Suspense> : null;
+      case 'payments-all': return salesViewer ? <SalesPage view={view} branchId={branchId} readOnly={salesReadOnly} /> : null;
       case 'vouchers':
       case 'voucher-types':
       case 'voucher-activity': return VOUCHER_ENABLED && salesViewer ? <VouchersPage view={view} branchId={branchId} readOnly={salesReadOnly} /> : null;
@@ -539,13 +513,13 @@ const BranchManagerDashboard = () => {
         }
       >
           {accessToast}
-          {viewMode === 'dashboard' && renderDashboardView()}
-          {viewMode === 'calendar' && renderCalendarView()}
-          {!blockedView && !accessPending && isReportsView && <ReportsPinGate><ReportsLayout view={viewMode} renderReport={renderReportView} /></ReportsPinGate>}
-          {!blockedView && !accessPending && isSettingsViewActive && <SettingsLayout view={viewMode} renderSetting={renderSettingView} />}
-          {!blockedView && !accessPending && areaForView && <AreaTabs area={areaForView} view={viewMode}>{renderAreaView(viewMode)}</AreaTabs>}
-          {viewMode === 'customers' && (branchLoading ? <BranchPending /> : <CustomersPanel branchId={branchId} readOnly={isOverall} />)}
-          {CAMPAIGNS_ENABLED && viewMode === 'campaigns' && ['manager','admin'].includes(profile?.role) && <CampaignsPanel />}
+          {viewMode === 'dashboard' && pending(renderDashboardView())}
+          {viewMode === 'calendar' && pending(renderCalendarView())}
+          {!blockedView && !accessPending && isReportsView && <ReportsPinGate>{pending(<ReportsLayout view={viewMode} renderReport={(v) => pending(renderReportView(v))} />)}</ReportsPinGate>}
+          {!blockedView && !accessPending && isSettingsViewActive && pending(<SettingsLayout view={viewMode} renderSetting={(v) => pending(renderSettingView(v))} />)}
+          {!blockedView && !accessPending && areaForView && <AreaTabs area={areaForView} view={viewMode}>{pending(renderAreaView(viewMode))}</AreaTabs>}
+          {viewMode === 'customers' && pending(branchLoading ? <BranchPending /> : <CustomersPanel branchId={branchId} readOnly={isOverall} />)}
+          {CAMPAIGNS_ENABLED && viewMode === 'campaigns' && ['manager','admin'].includes(profile?.role) && pending(<CampaignsPanel />)}
       </AppShell>
     </>
   );

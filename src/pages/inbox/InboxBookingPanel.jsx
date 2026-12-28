@@ -1,6 +1,6 @@
 import Toast from 'components/ui/Toast';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import BookingActionModal from '../../components/ui/BookingActionModal';
+import BookingActionModal from '../../components/ui/DeferredBookingActionModal';
 import SidePanel from '../../components/ui/SidePanel';
 import { useAuth } from '../../contexts/AuthContext';
 import { useAvailabilityGuard } from '../../contexts/AvailabilityOverrideContext';
@@ -18,7 +18,7 @@ import { recordTips } from '../../services/recordTips';
 
 // The Bookings page's side panel, opened from an Inbox row (ZNLY-135 V35b). Same BookingActionModal, same API calls;
 // it loads just what the panel needs (this booking's branch lists) instead of the whole list.
-const InboxBookingPanel = ({ bookingId, onClose, onChanged }) => {
+const InboxBookingPanel = ({ Modal = BookingActionModal, bookingId, onClose, onChanged }) => {
   const { profile } = useAuth();
   const { guard } = useAvailabilityGuard();
   const industry = useIndustry();
@@ -124,7 +124,7 @@ const InboxBookingPanel = ({ bookingId, onClose, onChanged }) => {
   }
   return (
     <>
-      <BookingActionModal
+      <Modal
         variant="panel"
         isOpen={!!bookingId}
         previewBooking={null}
