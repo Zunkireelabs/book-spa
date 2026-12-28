@@ -3,6 +3,7 @@ import { NumberField as BuiNumberField } from 'components/base/number-field/numb
 import { nepalToday } from '../../utils/nepalTime';
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import Icon from '../AppIcon';
+import BottomSheet, { useMediaQuery } from './BottomSheet';
 import SidePanel, { PANEL_WIDTH_BOOKING } from './SidePanel';
 import SideMenu, { MENU_DIVIDER } from './SideMenu';
 import CustomSelect from './CustomSelect';
@@ -215,15 +216,23 @@ export const DateField = ({ value, onChange, label, required, disabled, hint, mi
   const [open, setOpen] = useState(false);
   const popIntoView = usePopoverIntoView(open);
   const ref = useRef(null);
+  const phone = useMediaQuery('(max-width: 767.98px)');
   useEffect(() => {
-    if (!open) return undefined;
+    if (!open || phone) return undefined; // the phone sheet is portalled and closes itself
     const onDown = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
     const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); setOpen(false); } };
     document.addEventListener('mousedown', onDown);
     document.addEventListener('keydown', onKey);
     return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey); };
-  }, [open]);
+  }, [open, phone]);
+  const close = useCallback(() => setOpen(false), []);
   const todayYmd = nepalToday(); // the spa's day, not the device's
+  const calendar = (
+    <MiniMonthCalendar
+      selectedDate={value || min || todayYmd}
+      onDateSelect={(d) => { if ((!min || d >= min) && (!max || d <= max)) { onChange(d); setOpen(false); } }}
+    />
+  );
   return (
     <Field label={label} required={required} hint={hint} error={error} id={id}>
       <div className="relative" ref={ref}>
@@ -241,13 +250,13 @@ export const DateField = ({ value, onChange, label, required, disabled, hint, mi
           <Icon name="Calendar" size={14} className="shrink-0 text-text-tertiary" />
           <span className="truncate">{value ? formatShortDate(value) : 'Pick a date'}</span>
         </Button>
-        {open && (
-          <div ref={popIntoView} className="absolute left-0 top-full mt-1 bg-surface border border-border rounded-xl shadow-spa-elevated z-dropdown p-3">
-            <MiniMonthCalendar
-              selectedDate={value || min || todayYmd}
-              onDateSelect={(d) => { if ((!min || d >= min) && (!max || d <= max)) { onChange(d); setOpen(false); } }}
-            />
-          </div>
+        {open && phone && (
+          <BottomSheet isOpen popover onClose={close} title={label || 'Pick a date'}>
+            <div className="flex justify-center px-3 py-2">{calendar}</div>
+          </BottomSheet>
+        )}
+        {open && !phone && (
+          <div ref={popIntoView} className="absolute left-0 top-full mt-1 bg-surface border border-border rounded-xl shadow-spa-elevated z-dropdown p-3">{calendar}</div>
         )}
       </div>
     </Field>

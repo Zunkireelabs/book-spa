@@ -25,4 +25,14 @@ describe('calendar start time', () => {
     expect(updateOrgProfileSetting).toHaveBeenCalledTimes(1);
     expect(updateOrgProfileSetting.mock.calls[0]).toEqual(['calendar_start_time', expect.stringMatching(/^09:0\d$/)]);
   });
+
+  it('Enter in the field saves, without leaving it', async () => {
+    updateOrgProfileSetting.mockClear();
+    render(<CalendarSettingsPanel />);
+    const minute = screen.getAllByRole('spinbutton', { name: /minute/i })[0];
+    await act(async () => { minute.focus(); });
+    fireEvent.keyDown(minute, { key: 'ArrowUp' });
+    await act(async () => { fireEvent.keyDown(minute, { key: 'Enter' }); });
+    expect(updateOrgProfileSetting).toHaveBeenCalledTimes(1);
+  });
 });

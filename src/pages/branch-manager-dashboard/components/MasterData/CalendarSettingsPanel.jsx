@@ -23,7 +23,7 @@ const TimeSetting = ({ value, disabled, onCommit }) => {
     setDraft(null);
   };
   return (
-    <div onBlur={commit} onKeyDown={(e) => { if (e.key === 'Enter') e.target.blur(); }}>
+    <div onBlur={commit} onKeyDownCapture={(e) => { if (e.key === 'Enter') e.target.blur(); }}>
       <TimeGateContext.Provider value={report}>
         <TimeBoxInput className="w-36" value={draft ?? value} disabled={disabled} onChange={setDraft} />
       </TimeGateContext.Provider>
