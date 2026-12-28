@@ -11134,7 +11134,7 @@ export async function uploadOrgBrandingImage(kind, file) {
 
     const fileExt = file.name.split('.').pop();
     const fileName = `${kind}-${Date.now()}-${Math.random().toString(36).substring(2, 9)}.${fileExt}`;
-    const filePath = `branding/${profile.org_id}/${fileName}`;
+    const filePath = `${profile.org_id}/branding/${fileName}`;
 
     const { error: uploadError } = await supabase.storage
       .from('service-images')
@@ -11176,7 +11176,7 @@ export async function uploadBranchPhoto(branchId, file) {
 
     const fileExt = file.name.split('.').pop();
     const fileName = `branch-${resolveBranchId(branchId)}-${Date.now()}-${Math.random().toString(36).substring(2, 9)}.${fileExt}`;
-    const filePath = `branding/${profile.org_id}/${fileName}`;
+    const filePath = `${profile.org_id}/branding/${fileName}`;
 
     const { error: uploadError } = await supabase.storage
       .from('service-images')
