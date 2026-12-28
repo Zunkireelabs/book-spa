@@ -190,8 +190,7 @@ const AddBlockModal = ({
         <InlineError message={error} />
         <InlineWarning message={bookingWarning} icon="CalendarClock" />
 
-        {activeTab === 'details' && (
-          <>
+        <div className="space-y-4" hidden={activeTab !== 'details'}>
             <Segmented
               options={[['therapist', teamMemberWord()], ['location', 'Whole location']]}
               value={assigneeType}
@@ -256,8 +255,7 @@ const AddBlockModal = ({
               />
               Prevent online bookings during this time
             </label>
-          </>
-        )}
+        </div>
 
         {activeTab === 'recurrence' && (
           <>

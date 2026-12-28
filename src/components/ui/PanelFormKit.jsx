@@ -9,6 +9,7 @@ import CustomSelect from './CustomSelect';
 import usePopoverIntoView from '../../hooks/usePopoverIntoView';
 import MiniMonthCalendar from '../../pages/branch-manager-dashboard/components/calendar/MiniMonthCalendar';
 import TimeBoxInput from './TimeBoxInput';
+import { TimeGateContext, useTimeGate } from '../../hooks/useTimeGate';
 import Tooltip from 'components/ui/Tooltip';
 import ModalShell from './ModalShell';
 import { CONTROL, CONTROL_ERROR } from './control';
@@ -254,8 +255,8 @@ export const DateField = ({ value, onChange, label, required, disabled, hint, mi
 };
 
 // Time of day on the BoardUI TimeField ("HH:MM" in and out). fromTime/toTime bound it; `step` and `formatTime` no longer apply.
-export const TimeField = ({ value, onChange, label, required, disabled, hint, fromTime = '06:00', toTime = '23:50' }) => (
-  <TimeBoxInput className="w-full" label={label} required={required} hint={hint} disabled={disabled} value={value} onChange={onChange} minTime={fromTime} maxTime={toTime} />
+export const TimeField = ({ value, onChange, label, required, disabled, hint, optional, fromTime = '06:00', toTime = '23:50' }) => (
+  <TimeBoxInput className="w-full" label={label} required={required} hint={hint} disabled={disabled} optional={optional} value={value} onChange={onChange} minTime={fromTime} maxTime={toTime} />
 );
 
 const ghostBtn = 'h-9 max-md:h-11 px-2.5 text-body-medium font-body font-body-medium border border-border rounded-xl hover:bg-background spa-transition-fast whitespace-nowrap disabled:opacity-50';
@@ -271,6 +272,11 @@ export const PanelShell = ({
   headerExtra, onBack, width, children,
 }) => {
   const [confirm, setConfirm] = useState(null); // { action? }
+  const [timeGap, reportTime] = useTimeGate(); // a half-typed or empty time keeps the primary button off
+  const gap = timeGap && !primary?.timeless; // timeless: an action that saves no typed time
+  const off = !!primary?.disabled || gap;
+  const note = primary?.loading ? '' : primary?.disabled && reason ? reason : gap ? 'Pick a time' : primary?.disabled ? 'Complete the required fields' : '';
+  const body = <TimeGateContext.Provider value={reportTime}>{children}</TimeGateContext.Provider>;
   const requestClose = useCallback(() => {
     if (busy) return;
     if (dirty) setConfirm({}); else onClose?.();
@@ -296,10 +302,10 @@ export const PanelShell = ({
   ) : (
     <div key="actions" className="flex items-center gap-2">
       {footerLeft}
-      <p className="flex-1 min-w-0 text-caption-1-medium text-text-secondary" aria-live="polite">{primary?.loading ? '' : primary?.disabled ? (reason || 'Complete the required fields') : ''}</p>
+      <p className="flex-1 min-w-0 text-caption-1-medium text-text-secondary" aria-live="polite">{note}</p>
       <Button variant="secondary" onClick={requestClose} disabled={busy}>{cancelLabel}</Button>
       {primary && (
-        <Button onClick={primary.onClick} disabled={primary.disabled} loading={primary.loading}>{primary.label}</Button>
+        <Button onClick={primary.onClick} disabled={off} loading={primary.loading}>{primary.label}</Button>
       )}
     </div>
   );
@@ -307,7 +313,7 @@ export const PanelShell = ({
   if (variant === 'panel') {
     return (
       <SidePanel isOpen title={title} onClose={requestClose} onBack={onBack ? requestBack : undefined} footer={footerNode} headerExtra={headerExtra} width={width || PANEL_WIDTH_BOOKING}>
-        {children}
+        {body}
       </SidePanel>
     );
   }
@@ -317,7 +323,7 @@ export const PanelShell = ({
           <h3 className="font-heading font-heading-semibold text-headline-medium text-text-primary truncate">{title}</h3>
           <Button variant="ghost" iconOnly iconName="X" aria-label="Close" onClick={requestClose} />
         </div>
-        <div className="flex-1 min-h-0 overflow-y-auto">{children}</div>
+        <div className="flex-1 min-h-0 overflow-y-auto">{body}</div>
         {footerNode && <div className="border-t border-border p-4 shrink-0">{footerNode}</div>}
     </ModalShell>
   );

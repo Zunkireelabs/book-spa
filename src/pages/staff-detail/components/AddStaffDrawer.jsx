@@ -12,6 +12,7 @@ import { createTherapist, fetchTherapistsForManagement, uploadStaffPhoto, upsert
 import { EMPTY_FORM, DEFAULT_WORKING_HOURS, toProfileFields } from '../profileModel';
 import ProfileSection from '../sections/ProfileSection';
 import HoursSection from '../sections/HoursSection';
+import { TimeGateContext, useTimeGate } from '../../../hooks/useTimeGate';
 
 // The new-staff form in a side panel: the same sections as the profile page. Services are picked there, after saving.
 const Form = ({ close, onCreated }) => {
@@ -32,6 +33,7 @@ const Form = ({ close, onCreated }) => {
   const [picked, setPicked] = useState(null);
   const [error, setError] = useState(null);
   const [saving, setSaving] = useState(false);
+  const [timeGap, reportTime] = useTimeGate();
 
   // Same branch rule as the profile page: a manager or a one-branch tenant has no choice; on Overall an admin must pick.
   const single = (branches || []).length <= 1;
@@ -89,16 +91,16 @@ const Form = ({ close, onCreated }) => {
             editable: profile?.role !== 'manager' && !single, onChange: setPicked }} />
         <div>
           <p className="text-body-medium text-text-primary">Working hours</p>
-          <HoursSection editing isCreate compact rows={hours} savedRows={DEFAULT_WORKING_HOURS} onChange={setHours} readOnly={false} locked={!effectiveBranchId} />
+          <TimeGateContext.Provider value={reportTime}><HoursSection editing isCreate compact rows={hours} savedRows={DEFAULT_WORKING_HOURS} onChange={setHours} readOnly={false} locked={!effectiveBranchId} /></TimeGateContext.Provider>
         </div>
       </DrawerBody>
       {/* One row on phone too: the stacked default took a sixth of the screen. */}
       <DrawerFooter className="flex flex-row flex-wrap items-center justify-end gap-2">
         {/* The error sits by the buttons: the form is long and the top is usually scrolled away. */}
-        {error && <div className="w-full"><InlineError message={error} /></div>}
+        {(timeGap || error) && <div className="w-full"><InlineError message={timeGap ? 'Pick a time' : error} /></div>}
         <Button variant="secondary" onClick={close} disabled={saving}>Cancel</Button>
-        <Button variant="secondary" onClick={() => save(true)} disabled={saving || !form.name.trim()}><span className="sm:hidden">Set up more</span><span className="max-sm:hidden">Create and set up more</span></Button>
-        <Button loading={saving} onClick={() => save(false)} disabled={saving || !form.name.trim()}>Create {word}</Button>
+        <Button variant="secondary" onClick={() => save(true)} disabled={saving || !form.name.trim() || timeGap}><span className="sm:hidden">Set up more</span><span className="max-sm:hidden">Create and set up more</span></Button>
+        <Button loading={saving} onClick={() => save(false)} disabled={saving || !form.name.trim() || timeGap}>Create {word}</Button>
       </DrawerFooter>
     </>
   );

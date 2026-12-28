@@ -4,6 +4,7 @@ import { LinkButton } from 'components/base/buttons/link-button';
 import React, { useEffect } from 'react';
 import { useAvailabilityPrecheck } from '../../../../hooks/useAvailabilityPrecheck';
 import { TimeField } from '../../../../components/ui/DateTimeRow';
+import { TimeGateContext, useTimeGate } from '../../../../hooks/useTimeGate';
 import Icon from '../../../../components/AppIcon';
 import ServicePickRow from '../../../../components/ui/ServicePickRow';
 import StaffPickRow from '../../../../components/ui/StaffPickRow';
@@ -39,6 +40,7 @@ const ExtraRow = ({
   const [priceSheet, setPriceSheet] = React.useState(false);   // a saved service's price is changed in the shared price popup (EditLineSheet), the same one the booking panel and checkout use
   const [priceSaved, setPriceSaved] = React.useState(false);
   const [priceDraft, setPriceDraft] = React.useState(false);
+  const [timeGap, reportTime] = useTimeGate();
   const [roomPicked, setRoomPicked] = React.useState(false);   // the card stays open on its Room row until a room (or "Any available") is picked, then folds
   const [changeSig, setChangeSig] = React.useState(0);   // the ⋮ menu's Change service: opens this card's service picker
   const needsStaff = !svc || svc.requires_therapist !== false;
@@ -145,6 +147,7 @@ const ExtraRow = ({
     );
   }
   return (
+    <TimeGateContext.Provider value={reportTime}>
     <div data-qc-field={isFirst ? 'service' : `service-x${i - 1}`} data-row-problem={shown ? 'true' : undefined} className={flat && solo ? 'space-y-3' : `rounded-2xl border ${locked ? 'bg-gray-100 opacity-90' : 'bg-surface shadow-spa-resting'} p-4 space-y-3 ${!shown || staffShows ? 'border-border' /* the staff row below carries a staff clash: one signal, not a red card too */ : overridable ? 'border-amber-300 ring-2 ring-amber-200' : 'border-error ring-2 ring-error/20'}`}>
       {locked && solo && <p className="flex items-center gap-1 text-caption-1-medium text-text-secondary" data-row-locked><Icon name="Lock" size={12} /> {locked}</p>}
       {(!solo || offset > 0) && (
@@ -222,10 +225,12 @@ const ExtraRow = ({
       {snap && (
         <div className="flex justify-end gap-2" data-row-edit-actions>
           <Button variant="secondary" size="sm" onClick={() => { patch(r.key, snap); setSnap(null); setOpen(false); }}>Cancel</Button>
-          <Button size="sm" onClick={() => { setSnap(null); setOpen(false); }}>Save changes</Button>
+          {timeGap && <p role="alert" className="mr-auto self-center text-caption-1-medium text-error">Pick a time</p>}
+          <Button size="sm" disabled={timeGap} onClick={() => { setSnap(null); setOpen(false); }}>Save changes</Button>
         </div>
       )}
     </div>
+    </TimeGateContext.Provider>
   );
 };
 

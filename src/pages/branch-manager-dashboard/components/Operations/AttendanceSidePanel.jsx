@@ -10,6 +10,7 @@ import { defaultHalfDayOff, validateHalfDay } from '../../../../services/availab
 import { diffPatch, needsReason, payEffect, isHalfDayStatus, LEAVE_STATUSES } from '../../../../services/attendanceView';
 import { Avatar } from '../Area/listKit';
 import { wordBranch } from '../../../../utils/industryTerms';
+import { TimeGateContext, useTimeGate } from '../../../../hooks/useTimeGate';
 
 const MODES = [['present', 'Present'], ['half', 'Half day'], ['leave', 'Leave'], ['off', 'Off'], ['absent', 'Absent']];
 const LEAVE_TYPES = [{ value: 'Annual Leave', label: 'Annual leave' }, { value: 'Sick Leave', label: 'Sick leave' }];
@@ -102,6 +103,7 @@ const AttendanceSidePanel = ({ open, onClose, person, date, today, shift, initia
   const [reasonShown, setReasonShown] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [timeGap, reportTime] = useTimeGate();
   const [ctx, setCtx] = useState(null);
   const [history, setHistory] = useState(null);
   const reasonRef = useRef(null);
@@ -228,11 +230,11 @@ const AttendanceSidePanel = ({ open, onClose, person, date, today, shift, initia
       <TextInput ref={pReasonRef} value={pReason} onChange={(e) => { setPReason(e.target.value); setPError(''); }} placeholder="e.g. Forgot to check out" error={!!pError && /reason/i.test(pError)} />
     </Field>
   );
-  const punchErr = pError && !/reason/i.test(pError) ? <InlineError message={pError} /> : null;
+  const punchErr = timeGap ? <InlineError message="Pick a time" /> : pError && !/reason/i.test(pError) ? <InlineError message={pError} /> : null;
   const timeFields = (
     <div className="grid grid-cols-2 gap-2">
       <TimeField formatTime={fmt} value={pIn} onChange={(v) => { setPIn(v); setPError(''); }} step={5} fromTime="00:00" toTime={maxTime} />
-      <TimeField formatTime={fmt} value={pOut} onChange={(v) => { setPOut(v); setPError(''); }} step={5} fromTime="00:00" toTime={maxTime} />
+      <TimeField optional formatTime={fmt} value={pOut} onChange={(v) => { setPOut(v); setPError(''); }} step={5} fromTime="00:00" toTime={maxTime} />
     </div>
   );
 
@@ -254,6 +256,7 @@ const AttendanceSidePanel = ({ open, onClose, person, date, today, shift, initia
   const sub = `${formatShortDate(date)} · ${shift ? `shift ${fmtRange(shift.start, shift.end)}` : 'no shift this day'}`;
 
   return (
+    <TimeGateContext.Provider value={reportTime}>
     <SidePanel
       isOpen={open}
       onClose={onClose}
@@ -272,7 +275,7 @@ const AttendanceSidePanel = ({ open, onClose, person, date, today, shift, initia
       footer={(
         <div className="flex items-center justify-end gap-2">
           <Button variant="secondary" onClick={onClose}>Cancel</Button>
-          <Button variant="primary" onClick={submit} disabled={saving || !canEdit || !dirty || boxOpen}>{saving ? 'Saving…' : 'Save'}</Button>
+          <Button variant="primary" onClick={submit} disabled={saving || !canEdit || !dirty || boxOpen || timeGap}>{saving ? 'Saving…' : 'Save'}</Button>
         </div>
       )}
     >
@@ -288,7 +291,7 @@ const AttendanceSidePanel = ({ open, onClose, person, date, today, shift, initia
               <Field label="Off from"><TimeField formatTime={fmt} value={offStart} onChange={(v) => { setOffStart(v); setHalfPart('custom'); }} disabled={!canEdit} step={10} fromTime="00:00" toTime="23:50" /></Field>
               <Field label="Off until"><TimeField formatTime={fmt} value={offEnd} onChange={(v) => { setOffEnd(v); setHalfPart('custom'); }} disabled={!canEdit} step={10} fromTime="00:00" toTime="23:50" /></Field>
             </div>
-            <InlineError message={halfErr} />
+            <InlineError message={timeGap && !boxOpen ? 'Pick a time' : halfErr} />
           </>
         )}
 
@@ -310,7 +313,7 @@ const AttendanceSidePanel = ({ open, onClose, person, date, today, shift, initia
                   {punchReason(true)}
                   {punchErr}
                   <div className="flex items-center gap-2 text-caption-1-regular">
-                    <Button variant="primary" size="xs" disabled={punchBusy || !pIn} onClick={() => savePunchEdit(q)}>Save punch</Button>
+                    <Button variant="primary" size="xs" disabled={punchBusy || !pIn || timeGap} onClick={() => savePunchEdit(q)}>Save punch</Button>
                     <Button variant="ghost" size="xs" onClick={cancelPunch}>Cancel</Button>
                     {pOut && <Button variant="ghost" size="xs" className="ml-auto" onClick={() => setPOut('')}>Clear check-out</Button>}
                   </div>
@@ -339,7 +342,7 @@ const AttendanceSidePanel = ({ open, onClose, person, date, today, shift, initia
                   {punchReason(date < today)}
                   {punchErr}
                   <div className="flex items-center gap-2 text-caption-1-regular">
-                    <Button variant="primary" size="xs" disabled={punchBusy || !pIn} onClick={addPunch}>Add punch</Button>
+                    <Button variant="primary" size="xs" disabled={punchBusy || !pIn || timeGap} onClick={addPunch}>Add punch</Button>
                     <Button variant="ghost" size="xs" onClick={cancelPunch}>Cancel</Button>
                   </div>
                 </li>
@@ -384,6 +387,7 @@ const AttendanceSidePanel = ({ open, onClose, person, date, today, shift, initia
         <p className="text-caption-2-regular text-text-tertiary">Attendance history can't be edited or deleted.</p>
       </div>
     </SidePanel>
+    </TimeGateContext.Provider>
   );
 };
 

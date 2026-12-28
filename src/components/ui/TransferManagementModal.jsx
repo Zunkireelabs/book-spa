@@ -4,6 +4,7 @@ import Icon from '../AppIcon';
 import {
   PanelShell, FormBody, Field, TextInput, NumberInput, SelectField, Segmented, TabBar, DateField, TimeField, InlineError, InfoRows,
 } from './PanelFormKit';
+import { TimeGateContext, useTimeGate } from '../../hooks/useTimeGate';
 import { computeRevertDate as computeRevertDateUtil, DURATION_UNIT_OPTIONS as UNIT_OPTIONS, formatRevert, toYmd, toHm, validateExtension, transferSuccessMessage, transferCreateError } from '../../utils/transferPreview';
 import { friendlyError } from '../../utils/friendlyError';
 import { useIndustry } from '../../hooks/useIndustry';
@@ -95,6 +96,7 @@ const TransferManagementModal = ({ variant = 'modal', therapistId, therapistName
   const [editReturnTime, setEditReturnTime] = useState('');
   const [editError, setEditError] = useState(null);
   const [editing, setEditing] = useState(false);
+  const [timeGap, reportTime] = useTimeGate();
 
   useEffect(() => {
     fetchAllBranches().then(({ data }) => setOrgBranches(data || []));
@@ -499,8 +501,9 @@ const TransferManagementModal = ({ variant = 'modal', therapistId, therapistName
             <DateField label="Date" value={customReturnDate} onChange={setCustomReturnDate} disabled={reverting} />
             <TimeField label="Time" value={customReturnTime} onChange={setCustomReturnTime} disabled={reverting} />
           </div>
-          <div className="flex justify-end">
-            <Button variant="secondary" onClick={originView ? handleMarkReturnedAt : handleUpdateReturnTime} disabled={!originView && extending} loading={reverting}>{originView ? 'Mark returned early' : (customReturnDate && customReturnTime && new Date(`${customReturnDate}T${customReturnTime}`) > new Date() ? 'Set new return time' : 'Mark returned early')}</Button>
+          <div className="flex items-center justify-end gap-3">
+            {timeGap && <p role="alert" className="text-caption-1-medium text-error">Pick a time</p>}
+            <Button variant="secondary" onClick={originView ? handleMarkReturnedAt : handleUpdateReturnTime} disabled={timeGap || (!originView && extending)} loading={reverting}>{originView ? 'Mark returned early' : (customReturnDate && customReturnTime && new Date(`${customReturnDate}T${customReturnTime}`) > new Date() ? 'Set new return time' : 'Mark returned early')}</Button>
           </div>
         </div>
       )}
@@ -551,7 +554,7 @@ const TransferManagementModal = ({ variant = 'modal', therapistId, therapistName
       primary = { label: editing ? 'Saving…' : 'Save new return time', onClick: handleEditReturnTime, disabled: !editReturnDate || !editReturnTime, loading: editing };
       reason = !editReturnDate ? 'Pick a return date' : !editReturnTime ? 'Pick a return time' : '';
     } else {
-      primary = { label: cancellingActive ? 'Bringing back…' : 'Bring back now', onClick: handleCancelTransferNow, disabled: reverting, loading: cancellingActive };
+      primary = { label: cancellingActive ? 'Bringing back…' : 'Bring back now', onClick: handleCancelTransferNow, disabled: reverting, loading: cancellingActive, timeless: true };
     }
     body = (
       <>
@@ -585,7 +588,7 @@ const TransferManagementModal = ({ variant = 'modal', therapistId, therapistName
   } else if (activeTransfer) {
     title = `Manage transfer · ${therapistName}`;
     dirty = isExtendFormComplete || useCustomReturnTime || !!extendDurationUnit || !!extendDurationValue;
-    primary = { label: extending ? 'Extending…' : 'Extend', onClick: handleExtendTransfer, disabled: !isExtendFormComplete || reverting, loading: extending };
+    primary = { label: extending ? 'Extending…' : 'Extend', onClick: handleExtendTransfer, disabled: !isExtendFormComplete || reverting, loading: extending, timeless: true };
     reason = !extendDurationUnit ? 'Pick a unit' : !(Number(extendDurationValue) > 0) ? 'Enter an amount' : '';
     body = (
       <FormBody>
@@ -667,6 +670,7 @@ const TransferManagementModal = ({ variant = 'modal', therapistId, therapistName
   }
 
   return (
+    <TimeGateContext.Provider value={reportTime}>
     <PanelShell
       variant={variant}
       title={title}
@@ -681,6 +685,7 @@ const TransferManagementModal = ({ variant = 'modal', therapistId, therapistName
     >
       {body}
     </PanelShell>
+    </TimeGateContext.Provider>
   );
 };
 
