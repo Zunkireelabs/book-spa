@@ -9,8 +9,10 @@ import { useMediaQuery } from '../../components/ui/BottomSheet';
 import { MEMBERSHIP_ENABLED, VOUCHER_ENABLED } from '../../lib/featureFlags';
 
 const glyph = (name) => ({ className }) => <Icon name={name} size={18} className={className} />;
-const SearchIcon = glyph('Search');
-const CollectIcon = glyph('HandCoins');
+// Under 380px these two drop their icon, so the icon-only More is not cut off (ZNLY-566).
+const narrowHidden = (Glyph) => ({ className = '' }) => <Glyph className={`${className} max-[379px]:hidden`} />;
+const SearchIcon = narrowHidden(glyph('Search'));
+const CollectIcon = narrowHidden(glyph('HandCoins'));
 const MoreIcon = glyph('MoreHorizontal');
 
 /** The front-desk buttons, same order everywhere (Front desk, Branch view): Check booking · Collect payment · Walk-in, membership, voucher (in "More" below 1280px) · New booking. */
