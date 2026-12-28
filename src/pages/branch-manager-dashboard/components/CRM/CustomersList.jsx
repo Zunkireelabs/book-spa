@@ -57,7 +57,7 @@ const npr = (n) => `NPR ${Number(n || 0).toLocaleString('en-IN')}`;
 const csvEscape = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
 const isTyping = (t) => t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
 
-const WIDTHS = { name: '', next: 'hidden sm:table-cell max-sm:table-cell', last: 'hidden md:table-cell max-sm:table-cell', visits: 'hidden md:table-cell max-sm:table-cell', spent: 'hidden lg:table-cell max-sm:table-cell', balance: 'hidden sm:table-cell max-sm:table-cell' };
+const WIDTHS = { name: '', next: 'hidden sm:table-cell', last: 'hidden md:table-cell max-sm:table-cell', visits: 'hidden md:table-cell max-sm:table-cell', spent: 'hidden lg:table-cell max-sm:table-cell', balance: 'hidden sm:table-cell max-sm:table-cell' };
 // A plain function (not a component): react-aria needs TableColumn as a direct child of TableHeader.
 const STICKY_TH = 'sticky top-[calc(var(--cust-top)+var(--cust-block)-6px)] z-5 max-sm:relative max-sm:top-auto'; // phone: the table scrolls sideways (BoardUI), so its header is not sticky
 const sortHeader = ({ id, label, sort, dir, onSort, right, stuck }) => (
@@ -466,7 +466,7 @@ const CustomersList = ({ branchId, readOnly: overallReadOnly = false, onShowDupl
         <TableRow key={c.id} id={c.id} data-customer-id={c.id} style={{ scrollMarginTop: 'calc(var(--cust-edge) + var(--cust-block) + 42px)' }} onAction={() => patchParams({ open: c.id })}
           className={`group h-11 cursor-pointer ${c.id === openId ? 'bg-primary/10' : 'hover:bg-background-secondary-hover'}`}>
           {selectCell(c.fullName, c.id === openId ? 'shadow-[inset_3px_0_0_0_var(--color-primary)]' : '')}
-          <TableCell>
+          <TableCell className="max-sm:col-[2/4]!"> {/* phone: the name takes the hidden Next booking column's room; the line under the phone says when */}
             <div className="flex items-center gap-3">
               <div className="w-8 h-8 rounded-full bg-[#F1F1EF] text-[#4A4A4F] text-caption-2-semibold grid place-items-center shrink-0 overflow-hidden">{avatars[c.id] ? <img src={avatars[c.id]} alt="" className="size-full object-cover" /> : initials(c.fullName)}</div>
               <div className="min-w-0">
@@ -480,7 +480,7 @@ const CustomersList = ({ branchId, readOnly: overallReadOnly = false, onShowDupl
               </div>
             </div>
           </TableCell>
-          <TableCell className="hidden sm:table-cell max-sm:table-cell">
+          <TableCell className="hidden sm:table-cell">
             {next ? (
               <>
                 <div className="">{relativeDayLabel(next.date, today)}</div>
