@@ -57,9 +57,9 @@ const npr = (n) => `NPR ${Number(n || 0).toLocaleString('en-IN')}`;
 const csvEscape = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
 const isTyping = (t) => t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
 
-const WIDTHS = { name: '', next: 'hidden sm:table-cell', last: 'hidden md:table-cell max-sm:table-cell', visits: 'hidden md:table-cell max-sm:table-cell', spent: 'hidden lg:table-cell max-sm:table-cell', balance: 'hidden sm:table-cell max-sm:table-cell' };
+const WIDTHS = { name: 'max-sm:col-[2/4]!', next: 'hidden sm:table-cell', last: 'hidden md:table-cell max-sm:table-cell', visits: 'hidden md:table-cell max-sm:table-cell', spent: 'hidden lg:table-cell max-sm:table-cell', balance: 'hidden sm:table-cell max-sm:table-cell' };
 // A plain function (not a component): react-aria needs TableColumn as a direct child of TableHeader.
-const STICKY_TH = 'sticky top-[calc(var(--cust-top)+var(--cust-block)-6px)] z-5 max-sm:relative max-sm:top-auto'; // phone: the table scrolls sideways (BoardUI), so its header is not sticky
+const STICKY_TH = 'sticky top-[calc(var(--cust-top)+var(--cust-block)-6px)] z-5 max-sm:relative max-sm:top-auto max-sm:self-stretch'; // phone: the table scrolls sideways (BoardUI), so its header is not sticky; the grid header cells stretch to one even grey row
 const sortHeader = ({ id, label, sort, dir, onSort, right, stuck }) => (
   <TableColumn key={id} id={id} isRowHeader={id === 'name'} aria-sort={sort === id ? (dir === 'asc' ? 'ascending' : 'descending') : 'none'}
     className={`${STICKY_TH} ${WIDTHS[id] || ''} ${stuck ? 'shadow-[0_8px_8px_-8px_rgba(14,13,12,.14)]' : ''} ${right ? 'text-end' : ''} ${sort === id ? 'text-text-primary' : ''}`}>
@@ -494,7 +494,7 @@ const CustomersList = ({ branchId, readOnly: overallReadOnly = false, onShowDupl
                 <div className="">
                   <span className={atRisk ? 'text-[#B45309]' : ''}>{relativeDayLabel(c.lastVisit.date, today)}</span>
                   {atRisk && <span className=" font-normal"> · {monthsSince(c.lastVisit.date, today)} months</span>}
-                </div>
+                </div>{' '}
                 <div className="text-caption-1-regular text-text-tertiary truncate max-w-[220px]">{c.lastVisit.service}</div>
               </>
             ) : <span className=" text-text-tertiary">No visits yet</span>}
