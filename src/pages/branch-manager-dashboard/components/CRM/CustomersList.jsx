@@ -520,7 +520,7 @@ const CustomersList = ({ branchId, readOnly: overallReadOnly = false, onShowDupl
   const [emptyTitle, emptyHint] = anyFilter ? ['No customers match', 'Try a different search or clear a filter.'] : (segment ? EMPTY_SEGMENT[segment] : EMPTY_TAB[tab]);
 
   return (
-    <div className="pb-6 lg:[&>[role=group]]:mt-0" style={{ '--cust-top': `${stickyTop}px`, '--cust-edge': `${edge}px`, '--cust-block': `${blockH}px` }}>
+    <div className="pb-6 lg:[&>[role=group]]:mt-0 lg:[&>[role=region]+[role=group]]:mt-3" style={{ '--cust-top': `${stickyTop}px`, '--cust-edge': `${edge}px`, '--cust-block': `${blockH}px` }}>
       {header}
       {spotlight}
       {strip}
