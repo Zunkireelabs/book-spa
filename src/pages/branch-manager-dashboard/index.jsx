@@ -89,8 +89,11 @@ const BranchManagerDashboard = () => {
   const todayDateStr = getTodayISO();
   const setPeriod = setPeriodState;
   const viewMode = searchParams.get('view') || 'dashboard';
-  // The most used views' files, fetched once the opened screen has settled, so switching to them waits for nothing (ZNLY-566).
-  useEffect(() => rum.whenSettled(() => ['calendar', 'bookings', 'dashboard', 'customers'].forEach(prefetchFiles)), []);
+  // The most used views, once the opened screen has settled, so switching to them waits for nothing (ZNLY-566). The files
+  // come by <link> first; only when all have arrived are they run, so that import() cannot fail. Running them early
+  // matters: a view not yet run draws a spinner, which React then holds for 300 ms.
+  useEffect(() => rum.whenSettled(() => [['calendar', calendarFile], ['bookings', bookingsFile], ['dashboard', homeFile], ['customers', customersFile]]
+    .forEach(([key, file]) => prefetchFiles(key).then((ok) => ok && file.preload()))), []);
   const [dayLocked, setDayLocked] = useState(false); // any of today's bookings closed → the "This day is closed" banner
   const [loading, setLoading] = useState(true);
   const [newBookingNotification, setNewBookingNotification] = useState(null);
