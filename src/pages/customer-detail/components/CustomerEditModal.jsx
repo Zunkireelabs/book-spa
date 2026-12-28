@@ -60,7 +60,7 @@ const CustomerEditModal = ({ customer, onClose, onSaved }) => {
   const [photoBusy, setPhotoBusy] = useState(false);
   const [photoError, setPhotoError] = useState(null);
   const photoInput = useRef(null);
-  useEffect(() => { fetchCustomerPhotos(customer.id).then((r) => setPhotoUrl((r.data || [])[0]?.photo_url || null)); }, [customer.id]);
+  useEffect(() => { fetchCustomerPhotos(customer.id, { limit: 1 }).then((r) => setPhotoUrl((r.data || [])[0]?.thumb_url || null)); }, [customer.id]);
   const handlePhoto = async (e) => {
     const file = e.target.files?.[0];
     e.target.value = '';
@@ -69,7 +69,7 @@ const CustomerEditModal = ({ customer, onClose, onSaved }) => {
     const r = await uploadCustomerPhoto(customer.id, customer.branchId, file);
     setPhotoBusy(false);
     if (r.error) { setPhotoError(r.error.message || 'Failed to upload photo.'); return; }
-    setPhotoUrl(r.data.photo_url);
+    setPhotoUrl(r.data.thumb_url);
     onSaved?.(); // refresh the page behind so the header picture updates even if this is cancelled
   };
   const initialPhone = parsePhone(customer.phone);

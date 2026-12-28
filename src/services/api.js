@@ -11412,8 +11412,9 @@ export async function fetchCustomerAvatarUrls(customerIds) {
     if (error) throw error;
     const newest = new Map();
     (data || []).forEach((r) => { if (!newest.has(r.customer_id)) newest.set(r.customer_id, r); });
-    const signed = await withSignedCustomerFileUrls([...newest.values()], 'photo_url');
-    return { data: Object.fromEntries(signed.filter((r) => r.photo_url).map((r) => [r.customer_id, r.photo_url])), error: null };
+    // These are 32 px pictures: the small copy (the full photo when there is none).
+    const signed = await withSignedPhotoUrls([...newest.values()]);
+    return { data: Object.fromEntries(signed.filter((r) => r.thumb_url).map((r) => [r.customer_id, r.thumb_url])), error: null };
   } catch (error) {
     console.error('[API] fetchCustomerAvatarUrls error:', error.message);
     return { data: {}, error };
