@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { COUNTRIES, DIAL_CODES, DIAL_OWNER, countryByDial, countryFor, searchCountries } from './countries';
-import { splitE164, formatPhoneDisplay } from './phone';
+import { splitE164 } from './phone';
 import { parsePhone } from '../components/ui/CountryCodeSelect';
 
 describe('country list', () => {
@@ -38,7 +38,6 @@ describe('parsing: longest prefix wins', () => {
     expect(splitE164('+447911123456')).toEqual({ dial: '+44', national: '7911123456' });
     expect(splitE164('+79123456789')).toEqual({ dial: '+7', national: '9123456789' });
     expect(parsePhone('9841234567')).toEqual({ dial: '+977', national: '9841234567' });
-    expect(formatPhoneDisplay('9841234567')).toBe('+977 9841234567');
   });
   it('a newly added country parses', () => {
     expect(splitE164('+23057123456')).toEqual({ dial: '+230', national: '57123456' });

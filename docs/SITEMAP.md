@@ -47,9 +47,8 @@ Feature flags today:
 
 | Surface | Base URL | Who | Shell |
 |---|---|---|---|
-| A. Public entry | `/`, `/login`, `/customer-booking-flow`, `/booking-management-portal` | Anyone | None |
-| B. Client booking site | `/:orgSlug`, `/:orgSlug/book` | Client | Tenant-branded (`TenantWrapper`) |
-| C. Client account | `/:orgSlug/customer-login`, `/signup`, `/account` | Client | Tenant-branded |
+| A. Public entry | `/`, `/login`, `/:orgSlug/bill/:token` | Anyone | None |
+| B. Old client addresses | `/:orgSlug`, `/:orgSlug/book`, `/manage`, `/customer-login`, `/signup`, `/account`, `/customer-booking-flow`, `/booking-management-portal` | Client | None: redirect to zennly.io |
 | D. Staff app | `/:orgSlug/dashboard?view=…` plus a few full routes | staff / manager / admin / admin_viewer | `AppShell` + sidebar from `navRegistry` |
 | E. Platform admin | `/platform/*` [flag PLATFORM_ADMIN] | Zunkiree | Own shell |
 
@@ -61,37 +60,24 @@ Feature flags today:
 |---|---|---|
 | `/` | External redirect to zunkireelabs.com product page | |
 | `/login` | **Org finder** (`OrgFinder`): type a business name, go to `/:orgSlug/login` | CP (every staff login starts here or at the org URL) |
-| `/customer-booking-flow`, `/booking-management-portal` | **Client org finder** (`CustomerOrgFinder`): "which business?" picker, then `/:orgSlug/book` | Legacy URLs from before multi-tenancy |
+| `/:orgSlug/bill/:token` | Customer's bill (`PublicBill`) | One bill by its token, no login |
 | `/branch-staff-dashboard`, `/branch-manager-dashboard`, `/booking-details-assignment-modal`, `/booking-details/:id` | Legacy redirects to the signed-in user's org | |
 | `*` | Not found | |
 
-## 3. B. Client booking site (CP: keep working)
+## 3. B. Old client addresses (ZNLY-768)
 
-Owner decision 2026-11-16: client booking moves to the **zennly.io marketplace** (Anish, in progress). The app's booking
-pages stay live and unchanged until it connects; they are not redesigned for 19 Nov.
+Client booking, sign-in and accounts live on the **zennly.io marketplace**. bookX has no customer pages; the old
+addresses stay only so that links, QR codes and search results still land there.
 
+| Old route | Goes to |
+|---|---|
+| `/:orgSlug`, `/:orgSlug/book`, `/:orgSlug/manage` | `https://zennly.io/go/:orgSlug` |
+| `/:orgSlug/customer-login`, `/signup`, `/account` | `https://zennly.io/account` |
+| `/customer-booking-flow`, `/booking-management-portal` | `https://zennly.io` |
 
-Entry: `/:orgSlug` and `/:orgSlug/book` both render `CustomerBookingFlowV2`, which hosts `ProviderProfileFlow`.
+## 4. C. (removed)
 
-| Step | Screen / component | What the client does |
-|---|---|---|
-| B1 | **Branch gate** (`BranchGate` / `BranchSelection`) | Picks a {location} when the tenant has more than one. Uses `branch_working_hours` |
-| B2 | **Provider profile** (`ProfileHero`, `OverviewSection`, `ServicesSection`, `TeamSection`, `AmenitiesSection`, `PoliciesSection`) | Browses services and the team. Service prices follow price type: fixed / free / tiered range "NPR 1,200 – 8,600"; `calendar_only` and `no_default` are hidden from clients [stage] |
-| B3 | **Professional step** (`ProfessionalStep`) | Picks a {staff} or "any" |
-| B4 | **Date & time step** (`DateTimeStep`) | Picks a slot. Availability = branch hours, roster, existing bookings, room capacity, online-capacity limits, closed dates, 10am–6pm online window [main] |
-| B5 | **Confirm step** (`ConfirmStep`, `CustomerForm`, `BookingConfirmation`) | Enters name / phone (E.164) / email, reviews, confirms |
-| B6 | **Success** (`BookingSuccess`) | Sees the booking reference |
-| B7 | **Group booking** (`GroupBookingView`: group confirm, summary card) **[main ⚠]** | Books several people in one go. Live on main and stage; **not on our UI branch** |
-| — | `DiscardDialog`, `MobileBookingBar`, `SummaryCard` | Leave-without-saving guard; mobile summary |
-| — | `/:orgSlug/manage` | Redirects to `/book` (self-service booking search was removed; staff use "Check booking") |
-
-## 4. C. Client account
-
-| Route | Screen | Contents |
-|---|---|---|
-| `/:orgSlug/customer-login` | Client login | Email OTP / password (`CustomerAuthContext`) |
-| `/:orgSlug/signup` | Client sign-up | |
-| `/:orgSlug/account` | **Client account** | Upcoming / Past bookings; Membership section and wallet card [flag MEMBERSHIP]; Packages section; Vouchers section [flag VOUCHERS]; Referral stats and reward card [flag CUSTOMER_REFERRALS]; profile self-edit (migration 176) |
+The client account pages moved to the marketplace. The number is kept so later section numbers do not change.
 
 ## 5. D. Staff app
 
@@ -212,7 +198,7 @@ it is right for both: labels, features on or off, and no spa-only wording.
 | # | Flow | Screens |
 |---|---|---|
 | CP1 | Staff sign-in | `/login` org finder, `/:orgSlug/login` (password and PIN), [stage] lock screen |
-| CP2 | Client books online: **must keep working, no redesign** (moving to the zennly.io marketplace later) | B1–B6, and B7 group booking [main ⚠] |
+| CP2 | Old client links (ZNLY-768) | Each old address leaves for the right zennly.io address |
 | CP3 | Front desk books, checks and edits a booking | Calendar, Bookings → New / Check, booking detail, [stage] waitlist |
 | CP4 | Checkout and money | Booking detail checkout: payment methods, split, discount within role limits, member discount, voucher / wallet / package, products; refunds; [stage] VAT invoice when billing is on |
 | CP5 | Owner's day | Dashboard (Business / Branch / Front desk), Money owed, Day close |
@@ -233,6 +219,6 @@ it is right for both: labels, features on or off, and no spa-only wording.
 
 - Every route, role and tab above comes from reading registries and route files; none was clicked through.
 - I didn't check whether each [stage] or [main ⚠] item merges cleanly. The 31-file conflict list is in ZNLY-198.
-- The client account sections, group booking and the lock screen were read at component-name level only.
+- The lock screen was read at component-name level only.
 - The old `branch-staff-dashboard` page is still imported in a few places (Routes, AuthContext, the dashboard). Whether any user still reaches it was not traced.
 - The `pin-login` Edge Function isn't in the repo, so I didn't read it.

@@ -44,10 +44,6 @@ export const PRODUCTS_ENABLED = import.meta.env.VITE_ENABLE_PRODUCTS === 'true';
 // been promoted to production.
 export const CAMPAIGNS_ENABLED = import.meta.env.VITE_ENABLE_CAMPAIGNS === 'true';
 
-// Group booking (one checkout, up to 6 people, one shared time slot) — gated while
-// it's being verified on staging; the entry-choice screen only renders when this is on.
-export const GROUP_BOOKING_ENABLED = import.meta.env.VITE_ENABLE_GROUP_BOOKING === 'true';
-
 // Customer messages inside the Assistant tab (inbox of chats from the spa's sites). UI only on sample data for now:
 // no conversation tables yet. Gate the sidebar row and the /messages route behind this.
 export const CUSTOMER_MESSAGES_ENABLED = import.meta.env.VITE_ENABLE_CUSTOMER_MESSAGES === 'true';

@@ -6,8 +6,8 @@ describe('routePage', () => {
     for (const path of ['/', '/spa/dashboard', '/spa/bookings/1', '/spa/staff/new', '/spa/customers/1']) expect(routePage(path, false)).toBeNull();
     expect(routePage('/login', false)).toBe('orgFinder');
     expect(routePage('/spa/login', false)).toBe('login');
-    expect(routePage('/spa', false)).toBe('book');
-    expect(routePage('/spa/book', false)).toBe('book');
+    expect(routePage('/spa', false)).toBeNull();
+    expect(routePage('/spa/book', false)).toBeNull();
     expect(routePage('/spa/bill/abc', false)).toBe('bill');
   });
   it('maps a signed-in URL to its page', () => {

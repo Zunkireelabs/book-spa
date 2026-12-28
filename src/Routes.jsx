@@ -22,10 +22,9 @@ import { PLATFORM_ADMIN_ENABLED } from 'lib/featureFlags';
 
 // Route components are lazy-loaded so a visitor only downloads the page they
 // asked for. Before this, all 20 pages were static imports, so Vite emitted a
-// single 4.19 MB chunk (986 kB gzipped) and a customer opening /:orgSlug/book
+// single 4.19 MB chunk (986 kB gzipped) and every visitor
 // paid for the manager dashboard, payroll panel, charts and the XLSX exporter
 // before anything rendered. See docs/planning/perf-audit-2026-11-12.html.
-const CustomerBookingFlowV2 = preloadableLazy(() => import("pages/customer-booking-flow-v2"));
 const StaffLoginAuthentication = preloadableLazy(() => import("pages/login"));
 const BranchStaffDashboard = preloadableLazy(() => import("pages/branch-staff-dashboard"));
 const PublicBill = preloadableLazy(() => import("pages/public-bill"));
@@ -41,10 +40,6 @@ const CustomerSentMessagesPage = lazy(() => import("pages/customer-sent-messages
 let openedView = null;
 const BranchManagerDashboard = preloadableLazy(() => Promise.all([import("pages/branch-manager-dashboard"), openedView]).then(([page]) => page));
 const OrgFinder = preloadableLazy(() => import("pages/org-finder"));
-const CustomerOrgFinder = lazy(() => import("pages/customer-org-finder"));
-const CustomerLoginAuthentication = lazy(() => import("pages/customer-login"));
-const CustomerSignup = lazy(() => import("pages/customer-signup"));
-const CustomerAccount = lazy(() => import("pages/customer-account"));
 const InboxPage = preloadableLazy(() => import("pages/inbox"));
 const MessagesPage = preloadableLazy(() => import("pages/messages"));
 const AssistantPage = preloadableLazy(() => import("pages/assistant"));
@@ -58,7 +53,7 @@ const PlatformNotices = lazy(() => import("pages/platform/PlatformNotices"));
 // before the page is first drawn (ZNLY-566).
 const DASHBOARD_KIND = 'zn_dashboard_kind'; // which dashboard this browser last showed
 const PAGES = {
-  orgFinder: OrgFinder, login: StaffLoginAuthentication, book: CustomerBookingFlowV2, bill: PublicBill,
+  orgFinder: OrgFinder, login: StaffLoginAuthentication, bill: PublicBill,
   booking: BookingDetailsAssignmentModal, staff: StaffDetailPage, service: ServiceDetailPage, customer: CustomerDetailPage,
   inbox: InboxPage, messages: MessagesPage, assistant: AssistantPage, attendance: AttendanceCalendarPage,
 };
@@ -69,6 +64,15 @@ try {
   if (name === 'dashboard' && kind !== 'staff') openedView = preloadView(new URLSearchParams(window.location.search).get('view') || 'dashboard');
   page?.preload();
 } catch { /* storage blocked: the page loads when it is drawn, as before */ }
+
+// Customer-facing pages live on the marketplace (ZNLY-768); old links leave the app.
+const MarketplaceRedirect = ({ to }) => {
+  const { orgSlug } = useParams();
+  const url = typeof to === 'function' ? to(encodeURIComponent(orgSlug)) : to;
+  useEffect(() => { window.location.replace(url); }, [url]);
+  return <LoadingScreen />;
+};
+const orgPage = (slug) => `https://zennly.io/go/${slug}`;
 
 // Wrapper component that provides tenant context
 const TenantWrapper = ({ children }) => (
@@ -117,7 +121,7 @@ const UnifiedDashboard = () => {
   );
 };
 
-const AppRoutes = () => {
+export const AppRoutes = () => {
   const location = useLocation();
   return (
       <ErrorBoundary key={location.pathname}>
@@ -279,42 +283,22 @@ const AppRoutes = () => {
         {/* Legacy booking details with ID - redirect to org-scoped URL */}
         <Route path="/booking-details/:bookingId" element={<LegacyBookingRedirect />} />
 
-        {/* ==================== CUSTOMER-FACING ROUTES ==================== */}
+        {/* ==================== RETIRED CUSTOMER-FACING ROUTES ==================== */}
 
-        {/* Customer booking flow — v2 (side-by-side service + booking panel) is now the
-            live default; v1 (pages/customer-booking-flow) stays in the repo, unrouted, in
-            case of a fast rollback. */}
-        <Route path="/:orgSlug/book" element={<TenantWrapper><CustomerBookingFlowV2 /></TenantWrapper>} />
-        <Route path="/:orgSlug/manage" element={<ManageRedirect />} />
-
-        {/* Customer login / signup / account */}
-        <Route path="/:orgSlug/customer-login" element={<TenantWrapper><div className="zn-buttons contents"><CustomerLoginAuthentication /></div></TenantWrapper>} />
-        <Route path="/:orgSlug/signup" element={<TenantWrapper><div className="zn-buttons contents"><CustomerSignup /></div></TenantWrapper>} />
-        <Route path="/:orgSlug/account" element={<TenantWrapper><div className="zn-buttons contents"><CustomerAccount /></div></TenantWrapper>} />
-
-        {/* Legacy customer routes — predate multi-tenancy, no single default org to
-            assume anymore (multiple orgs are live in production). Send to a
-            customer-facing org picker instead of a hardcoded tenant. */}
-        <Route path="/customer-booking-flow" element={<CustomerOrgFinder />} />
-        <Route path="/booking-management-portal" element={<CustomerOrgFinder />} />
-
-        {/* ==================== CATCH-ALL ==================== */}
-
-        {/* Org slug without explicit path - treat as customer booking (existing behavior) */}
-        <Route path="/:orgSlug" element={<TenantWrapper><CustomerBookingFlowV2 /></TenantWrapper>} />
+        <Route path="/:orgSlug/book" element={<MarketplaceRedirect to={orgPage} />} />
+        <Route path="/:orgSlug/manage" element={<MarketplaceRedirect to={orgPage} />} />
+        <Route path="/:orgSlug/customer-login" element={<MarketplaceRedirect to="https://zennly.io/account" />} />
+        <Route path="/:orgSlug/signup" element={<MarketplaceRedirect to="https://zennly.io/account" />} />
+        <Route path="/:orgSlug/account" element={<MarketplaceRedirect to="https://zennly.io/account" />} />
+        <Route path="/customer-booking-flow" element={<MarketplaceRedirect to="https://zennly.io" />} />
+        <Route path="/booking-management-portal" element={<MarketplaceRedirect to="https://zennly.io" />} />
+        <Route path="/:orgSlug" element={<MarketplaceRedirect to={orgPage} />} />
 
         <Route path="*" element={<NotFound />} />
       </RouterRoutes>
       </Suspense>
       </ErrorBoundary>
   );
-};
-
-// Booking self-service search moved to staff-only "Check Booking" — send anyone
-// still hitting the old public /:orgSlug/manage URL back to the booking flow.
-const ManageRedirect = () => {
-  const { orgSlug } = useParams();
-  return <Navigate to={`/${orgSlug}/book`} replace />;
 };
 
 // Legacy booking redirect - redirects old /booking-details/:bookingId to org-scoped URL

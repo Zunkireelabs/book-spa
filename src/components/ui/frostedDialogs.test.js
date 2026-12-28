@@ -41,7 +41,6 @@ describe('the shared primitives use the one frosted look', () => {
 
 const DIALOGS = [
   'src/pages/customer-detail/components/CustomerEditModal.jsx',
-  'src/components/ui/CustomerProfileEditModal.jsx',
   'src/components/ui/PaymentModeCorrectionModal.jsx',
   'src/pages/customer-detail/components/CustomerMergeModal.jsx',
   'src/pages/customer-detail/components/CustomerMessagesModal.jsx',
@@ -53,8 +52,6 @@ const DIALOGS = [
   'src/pages/branch-manager-dashboard/components/calendar/BlockScopeDialog.jsx',
   'src/pages/branch-manager-dashboard/components/MasterData/ClosedDatesPanel.jsx',
   'src/pages/branch-manager-dashboard/components/MasterData/TherapistManagementPanel.jsx',
-  'src/pages/booking-management-portal/components/RescheduleModal.jsx',
-  'src/pages/booking-management-portal/components/CancellationModal.jsx',
 ];
 
 describe('centred dialogs use the shared ModalShell', () => {
