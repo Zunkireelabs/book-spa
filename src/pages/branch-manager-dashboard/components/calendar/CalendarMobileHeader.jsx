@@ -94,8 +94,9 @@ const CalendarMobileHeader = ({
   const closeAll = () => { setSub(null); setSheet(null); };
   const tool = (fn) => () => { closeAll(); fn?.(); };
 
+  // Under 380px: tighter, and no arrow, so a date with a year does not run into Today (ZNLY-566).
   return (
-    <div className="md:hidden flex items-center gap-1.5 h-[60px] px-3 bg-surface shrink-0">
+    <div className="md:hidden flex items-center gap-1.5 h-[60px] px-3 max-[379px]:gap-1 max-[379px]:px-2 bg-surface shrink-0">
       <button
         type="button"
         onClick={() => setSheet('date')}
@@ -105,10 +106,10 @@ const CalendarMobileHeader = ({
         style={{ touchAction: 'none' }} /* header never scrolls; 'none' keeps every pointermove (pan-y got a pointercancel in headless touch) */
         aria-haspopup="dialog"
         aria-label={`${formatRangeTitle(currentDate, viewMode, { withYear: false })}, choose date`}
-        className="flex-1 min-w-0 h-11 flex items-center gap-1 px-1 text-left text-[15px] font-semibold text-text-primary"
+        className="flex-1 min-w-0 h-11 flex items-center gap-1 px-1 max-[379px]:px-0 text-left text-[15px] font-semibold text-text-primary"
       >
         <PhoneTitle dateStr={currentDate} viewMode={viewMode} />
-        <Icon name="ChevronDown" size={14} className="text-text-secondary shrink-0" />
+        <Icon name="ChevronDown" size={14} className="text-text-secondary shrink-0 max-[379px]:hidden" />
       </button>
       <Button variant="secondary" onClick={goToday} className="h-11!">Today</Button>
       {onOpenWaitlist && (

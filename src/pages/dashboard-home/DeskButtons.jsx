@@ -8,9 +8,10 @@ import { Menu, MENU_ROW } from '../../components/ui/ListToolbarKit';
 import { useMediaQuery } from '../../components/ui/BottomSheet';
 import { MEMBERSHIP_ENABLED, VOUCHER_ENABLED } from '../../lib/featureFlags';
 
-const glyph = (name) => ({ className }) => <Icon name={name} size={18} className={className} />;
-const SearchIcon = glyph('Search');
-const CollectIcon = glyph('HandCoins');
+const glyph = (name, extra = '') => ({ className = '' }) => <Icon name={name} size={18} className={`${className} ${extra}`} />;
+// Under 380px these two drop their icon, so the icon-only More is not cut off (ZNLY-566).
+const SearchIcon = glyph('Search', 'max-[379px]:hidden');
+const CollectIcon = glyph('HandCoins', 'max-[379px]:hidden');
 const MoreIcon = glyph('MoreHorizontal');
 
 /** The front-desk buttons, same order everywhere (Front desk, Branch view): Check booking · Collect payment · Walk-in, membership, voucher (in "More" below 1280px) · New booking. */
