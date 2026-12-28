@@ -29,7 +29,7 @@ import { getCustomerOutstandingBalance, fetchCustomerName, fetchServiceComboComp
 import { homeServiceNameSet, servicesBookableHere } from '../../../../utils/visitorServices';
 import { CUSTOMER_REFERRALS_ENABLED } from '../../../../lib/featureFlags';
 import StaffPicker, { useServiceEligibility } from '../../../../components/ui/StaffPicker';
-import { Segmented } from '../../../../components/ui/PanelFormKit';
+import { Field, Segmented } from '../../../../components/ui/PanelFormKit';
 import { ExistingCustomerTag, EarlierBalanceNotice } from '../../../../components/ui/ExistingCustomerNotes';
 import { nepalNow } from '../../../../utils/customerDirectory';
 import { useDayAvailability } from '../../../../hooks/useDayAvailability';
@@ -67,7 +67,11 @@ const LockedClientCard = ({ client, name, sub = '' }) => {
 
 // ── Quick Create Panel ────────────────────────────────────────
 
-const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, rooms, bookings: bookingsProp = [], onClose, onSubmit, branchId, branchHours, retarget, onDraftChange, columnMode = 'therapist', allTherapists = [], guardRef, offStaff = {}, offDate = null, onRefreshCalendar, onBack }) => {
+const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, rooms, bookings: bookingsProp = [], onClose, onSubmit, branchId, branchHours, retarget, onDraftChange, columnMode = 'therapist', allTherapists = [], guardRef, offStaff = {}, offDate = null, onRefreshCalendar, onBack, onGroupClass }) => {
+  const { staffLabel, staffLabelPlural, locationLabel, isFitness } = useIndustry();
+  // A fitness studio books sessions in studios; every other business keeps "service" and "room".
+  const serviceWord = isFitness ? 'session' : 'service'; const ServiceWord = isFitness ? 'Session' : 'Service';
+  const roomWord = isFitness ? 'studio' : 'room'; const RoomWord = isFitness ? 'Studio' : 'Room';
   const clock = useClock();
   const [use24h] = useUse24h();
   const edit = slotInfo?.edit || null;   // ZNLY-402 piece 5: Edit booking = this same form, prefilled with the whole booking
@@ -346,7 +350,7 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
   const activeRows = canMulti ? extraRows : [];
   const extraServices = useMemo(() => pickerServices.filter((x) => !x.is_combo && !x.is_couple), [pickerServices]);
   const extraTimes = useMemo(() => rowTimes(activeRows, services, bookingTime, selectedService?.duration_minutes), [activeRows, services, bookingTime, selectedService]);
-  const extraIncomplete = rowsIncompleteReason(activeRows, svcOffset);
+  const extraIncomplete = rowsIncompleteReason(activeRows, svcOffset, serviceWord);
   // Live checks per extra row, reported by the rows themselves (shift / break / leave / clash: the same rule as a single booking). Nothing is created until every row passes.
   const [rowProblems, setRowProblems] = useState({});
   const onRowProblem = useCallback((key, text, overridable = false) => setRowProblems((p) => ((p[key]?.text || '') === (text || '') && !!p[key]?.overridable === !!overridable ? p : { ...p, [key]: { text: text || '', overridable: !!overridable } })), []);
@@ -355,10 +359,10 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
     const nm = (id) => (therapists || []).find((x) => x.id === id)?.name || 'This person';
     const f0 = clockToMin(bookingTime);
     const slots = [{ ids: selectedTherapistIds, startMin: f0 ?? 0, endMin: (f0 ?? 0) + (selectedService?.duration_minutes || 60) }, ...activeRows.map((r, i) => ({ ids: r.therapistId ? [r.therapistId] : [], startMin: extraTimes[i].startMin, endMin: extraTimes[i].endMin }))];
-    return ownOverlaps(slots, nm, svcOffset);
-  }, [activeRows, allowStaffOverlap, therapists, bookingTime, selectedTherapistIds, selectedService, extraTimes, svcOffset]);
+    return ownOverlaps(slots, nm, svcOffset, serviceWord);
+  }, [activeRows, allowStaffOverlap, therapists, bookingTime, selectedTherapistIds, selectedService, extraTimes, svcOffset, serviceWord]);
   const firstRowProblem = (() => {
-    for (let i = 0; i < activeRows.length; i += 1) { const p = rowProblems[activeRows[i].key]; if (p?.text && !p.overridable) return `Service ${i + 2 + svcOffset}: ${p.text}`; }
+    for (let i = 0; i < activeRows.length; i += 1) { const p = rowProblems[activeRows[i].key]; if (p?.text && !p.overridable) return `${ServiceWord} ${i + 2 + svcOffset}: ${p.text}`; }
     return '';
   })();
   // Rows whose only problem is an overridable availability verdict: a manager / admin may book anyway with a reason (asked once, before anything is created).
@@ -795,7 +799,6 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
   // ── Ghost block on the grid: report the draft (date, time, length, column) to the calendar ──
   const draftDuration = (services || []).find((t) => t.id === (bookingMode === 'group' ? groupServiceId : serviceId))?.duration_minutes || dragMinutes || 30;
   // Staff-availability pre-check (ZNLY-100): the guard's verdict for the first selected therapist, before Save.
-  const { staffLabel, staffLabelPlural, locationLabel } = useIndustry();
   const precheck = useAvailabilityPrecheck({
     branchId, date: bookingDate, startTime: bookingTime, durationMin: draftDuration,
     therapistId: bookingMode === 'individual' ? selectedTherapistIds[0] : null, enabled: !!slotInfo,
@@ -930,9 +933,12 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
   // ZNLY-402 3b: a refusal about an extra service: its fix buttons would act on the FIRST service's staff / time, so they are not offered; the row carries the reason.
   const rowRefused = errorRow != null && errorKey === formKey && !!activeError;
   // Edit: a refusal that names a service shows ONLY on that service's card (no generic card on top); any other card drops the "move the date" fixes (they would book a different day).
-  const card = edit && rowRefused ? null
+  const guideCard = edit && rowRefused ? null
     : rowRefused && activeCard ? { ...activeCard, actions: [] }
       : (() => { const c = activeCard || liveCard; return edit && c ? { ...c, actions: (c.actions || []).filter((a) => !/^set-date/.test(a.intent || '')) } : c; })();
+  // describeError already says "studio"; its button labels and the word "service" are not covered there.
+  const ownWords = (t) => (t || '').replace(/\bservice\b/g, 'session').replace(/\broom\b/g, 'studio');
+  const card = isFitness && guideCard ? { ...guideCard, lead: ownWords(guideCard.lead), how: ownWords(guideCard.how), why: ownWords(guideCard.why), actions: (guideCard.actions || []).map((a) => ({ ...a, label: ownWords(a.label) })) } : guideCard;
   // Bring the card into view the moment it appears (it sits under date/time and can start partly off-screen).
   const cardRef = useRef(null);
   const cardKey = card ? `${card.code}${card.ref || ''}` : '';
@@ -966,7 +972,7 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
     ? (/^Overlaps '(Transferred|Visiting)/.test(blockOverlapMsg) ? `${staffLabel} unavailable` : 'Overlaps a block')
     : bookingMode === 'group'
       ? (!groupValid ? groupInvalidReason : groupProblemFooter || (groupStaffIncomplete ? `1 of 2 ${staffLabelPlural.toLowerCase()} picked. Pick one more, or clear to leave it unassigned.` : ''))
-      : customerMissing(customerFields) ? customerMissing(customerFields) : !serviceId ? 'Pick a service' : extraIncomplete ? extraIncomplete : firstRowProblem ? firstRowProblem : comboPastMidnight ? 'This would run past midnight. Choose an earlier start time.' : (isCoupleBooking && companionPhone.problem) ? `Companion's phone: ${companionPhone.problem}` : couplePickIncomplete ? `1 of 2 ${staffLabelPlural.toLowerCase()} picked. Pick one more, or clear to leave it unassigned.` : '';
+      : customerMissing(customerFields) ? customerMissing(customerFields) : !serviceId ? `Pick a ${serviceWord}` : extraIncomplete ? extraIncomplete : firstRowProblem ? firstRowProblem : comboPastMidnight ? 'This would run past midnight. Choose an earlier start time.' : (isCoupleBooking && companionPhone.problem) ? `Companion's phone: ${companionPhone.problem}` : couplePickIncomplete ? `1 of 2 ${staffLabelPlural.toLowerCase()} picked. Pick one more, or clear to leave it unassigned.` : '';
   const createDisabled = submitting || (!!activeError && !(activeCard?.kind === 'system' && activeCard.canRetry)) || !!liveCard?.blocking || !!blockOverlapMsg || precheck.blocked || couplePickIncomplete || (isCoupleBooking && !!companionPhone.problem) || (bookingMode === 'group' && (!!groupProblemFooter || groupStaffIncomplete)) || (bookingMode === 'individual' && (!!extraIncomplete || !!firstRowProblem || comboPastMidnight)) || (bookingMode === 'group' ? !groupValid : (!serviceId || !!customerMissing(customerFields)));
   const confirmSlotLabel = confirm?.type === 'move'
     ? [therapists.find((d) => d.id === confirm.slot.colId)?.name || rooms.find((c) => c.id === confirm.slot.colId)?.name || confirm.slot.colName,
@@ -1003,7 +1009,7 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
   ) : (
     <div key="actions" className="flex flex-wrap sm:flex-nowrap items-center justify-end gap-x-3 gap-y-2">
       {/* Phone: the reason gets its own full-width line (max 2 lines) above the buttons; from sm it sits beside them as before. */}
-      <p className={`min-w-0 text-xs ${activeError || precheck.blocked || blockOverlapMsg ? 'text-error font-medium' : 'text-text-secondary'} basis-full line-clamp-2 sm:basis-auto sm:flex-1 sm:line-clamp-3 ${(createDisabled && disabledReason) || groupReadyNote ? '' : 'hidden sm:block'}`} role={activeError ? 'alert' : undefined} aria-live="polite">{createDisabled && firstEmptyField && /^(Pick a (service|customer)|This number)/.test(disabledReason || '') && !activeError
+      <p className={`min-w-0 text-xs ${activeError || precheck.blocked || blockOverlapMsg ? 'text-error font-medium' : 'text-text-secondary'} basis-full line-clamp-2 sm:basis-auto sm:flex-1 sm:line-clamp-3 ${(createDisabled && disabledReason) || groupReadyNote ? '' : 'hidden sm:block'}`} role={activeError ? 'alert' : undefined} aria-live="polite">{createDisabled && firstEmptyField && /^(Pick a (service|session|customer)|This number)/.test(disabledReason || '') && !activeError
         ? <button type="button" onClick={tapPickService} className="text-left text-error font-medium underline underline-offset-2">{disabledReason}</button>
         : (createDisabled ? disabledReason : groupReadyNote)}</p>
       <button
@@ -1107,6 +1113,11 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
   return (
     <SidePanel isOpen={isOpen} width={PANEL_WIDTH_BOOKING} title={slotInfo?.title || 'New booking'} onClose={requestClose} onBack={canBack ? requestBack : undefined} footer={footerNode}>
       <form id="quick-create-form" onSubmit={handleSubmit} className="px-5 py-5 space-y-4">
+        {onGroupClass && !edit && !slotInfo?.lockedClient && (
+          <Field label="Type">
+            <Segmented options={[['class', 'Group class'], ['private', 'Private session']]} value="private" onChange={(v) => { if (v === 'class') onGroupClass(); }} />
+          </Field>
+        )}
         {summaryRow}
 
         <BlockOverlapWarning message={blockOverlapMsg} />
@@ -1123,8 +1134,8 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
           onPickTherapist={(id) => setSelectedTherapistIds([id])}
         />
 
-            {/* Booking mode: Individual | Group */}
-            {!slotInfo?.lockedClient && <Segmented options={[['individual', 'Individual'], ['group', 'Group']]} value={bookingMode} onChange={setBookingMode} />}
+            {/* Booking mode: Individual | Group. Not in a fitness studio: people who train together share a class. */}
+            {!slotInfo?.lockedClient && !isFitness && <Segmented options={[['individual', 'Individual'], ['group', 'Group']]} value={bookingMode} onChange={setBookingMode} />}
 
             {bookingMode === 'individual' && (
             <>
@@ -1134,7 +1145,7 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
                 Customer <span className="text-error">*</span>
                 {customerKind === 'existing' && <span className="ml-2 align-middle"><ExistingCustomerTag /></span>}
               </label>}
-              {slotInfo?.lockedClient ? <LockedClientCard client={slotInfo.lockedClient} name={customerName} sub={addMode && slotInfo.visit ? `${slotInfo.visit.count} service${slotInfo.visit.count === 1 ? '' : 's'} booked · ${formatClockRange(slotInfo.visit.start, slotInfo.visit.end, use24h)}` : ''} /> : <CustomerPickRow invalid={flashSvc === 'customer' && !customerKind} kind={customerKind} name={customerName} phone={customerPhone ? `${customerCountryCode}${customerPhone}` : ''} sub={svcSubLine} branchId={branchId} onPick={handleCustomerPick} />}
+              {slotInfo?.lockedClient ? <LockedClientCard client={slotInfo.lockedClient} name={customerName} sub={addMode && slotInfo.visit ? `${slotInfo.visit.count} ${serviceWord}${slotInfo.visit.count === 1 ? '' : 's'} booked · ${formatClockRange(slotInfo.visit.start, slotInfo.visit.end, use24h)}` : ''} /> : <CustomerPickRow invalid={flashSvc === 'customer' && !customerKind} kind={customerKind} name={customerName} phone={customerPhone ? `${customerCountryCode}${customerPhone}` : ''} sub={svcSubLine} branchId={branchId} onPick={handleCustomerPick} />}
             </div>
 
             {customerKind === 'walkin' && !slotInfo?.lockedClient && (
@@ -1240,12 +1251,12 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
             {!useCard && (
             <div>
               <label className="block font-body font-body-medium text-[13px] text-text-primary mb-1.5">
-                Service <span className="text-error">*</span>
+                {ServiceWord} <span className="text-error">*</span>
               </label>
-              <div data-qc-field="service"><ServicePickRow required invalid={flashSvc === 'service' && !serviceId} services={pickerServices} value={serviceId} onChange={setServiceId} branchId={branchId} canViewPrices={canViewPrices} loading={servicesLoading} openSignal={openServiceSignal} onSignalConsumed={() => setOpenServiceSignal(0)} title="Service for the booking" sub={svcSubLine} ariaLabel="Service" /></div>
+              <div data-qc-field="service"><ServicePickRow serviceWord={serviceWord} required invalid={flashSvc === 'service' && !serviceId} services={pickerServices} value={serviceId} onChange={setServiceId} branchId={branchId} canViewPrices={canViewPrices} loading={servicesLoading} openSignal={openServiceSignal} onSignalConsumed={() => setOpenServiceSignal(0)} title={`${ServiceWord} for the booking`} sub={svcSubLine} ariaLabel={ServiceWord} /></div>
               {visitorTherapist && visitorServiceNames && (
                 <p className="mt-1.5 text-xs text-text-secondary" data-visitor-services-help>
-                  Showing the {pickerServices.length} service{pickerServices.length === 1 ? '' : 's'} {visitorTherapist.name} does at the home {(locationLabel || 'branch').toLowerCase()} that this one also offers.
+                  Showing the {pickerServices.length} {serviceWord}{pickerServices.length === 1 ? '' : 's'} {visitorTherapist.name} does at the home {(locationLabel || 'branch').toLowerCase()} that this one also offers.
                 </p>
               )}
             </div>
@@ -1255,10 +1266,10 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
             {rooms && rooms.length > 0 && (
               <div data-qc-field="room" className={fieldRing('room')}>
                 <label className="block font-body font-body-medium text-[13px] text-text-primary mb-1.5">
-                  Room
+                  {RoomWord}
                 </label>
-                <RoomPickRow rooms={rooms} bookings={bookings} date={bookingDate} startTime={bookingTime}
-                  durationMin={selectedService?.duration_minutes || dragMinutes || 60} value={roomId} onChange={setRoomId} openSignal={roomSignal} onSignalConsumed={() => setRoomSignal(0)} serviceName={selectedService?.name} title={`Room for ${customerKind === 'walkin' ? `Walk-in${walkInLabel.trim() ? ` · ${walkInLabel.trim()}` : ''}` : (customerName.trim() || 'the booking')}`} />
+                <RoomPickRow roomWord={roomWord} anyHint={`We pick a free ${roomWord} when you save`} rooms={rooms} bookings={bookings} date={bookingDate} startTime={bookingTime}
+                  durationMin={selectedService?.duration_minutes || dragMinutes || 60} value={roomId} onChange={setRoomId} openSignal={roomSignal} onSignalConsumed={() => setRoomSignal(0)} serviceName={selectedService?.name} title={`${RoomWord} for ${customerKind === 'walkin' ? `Walk-in${walkInLabel.trim() ? ` · ${walkInLabel.trim()}` : ''}` : (customerName.trim() || 'the booking')}`} />
               </div>
             )}
 
@@ -1313,7 +1324,7 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
 
             {/* ZNLY-402 3b: more services for the same person in one booking (org setting ON; nothing is drawn otherwise) */}
             {useCard && (
-              <ExtraServiceRows
+              <ExtraServiceRows serviceWord={serviceWord}
                 offset={svcOffset} addTo={addMode ? { total: slotInfo.visit?.total ?? null } : null} rows={activeRows} setRows={setExtraRows} times={extraTimes} services={extraServices} first={selectedService} canAdd={canMulti}
                 firstCard={{
                   locked: firstEdit?.locked || '',
@@ -1332,25 +1343,25 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
             )}
             {useCard && visitorTherapist && visitorServiceNames && (
               <p className="-mt-1 text-xs text-text-secondary" data-visitor-services-help>
-                Showing the {pickerServices.length} service{pickerServices.length === 1 ? '' : 's'} {visitorTherapist.name} does at the home {(locationLabel || 'branch').toLowerCase()} that this one also offers.
+                Showing the {pickerServices.length} {serviceWord}{pickerServices.length === 1 ? '' : 's'} {visitorTherapist.name} does at the home {(locationLabel || 'branch').toLowerCase()} that this one also offers.
               </p>
             )}
 
             {/* Couple — separate rooms & companion; only for a couple service with 2+ therapists */}
             {isCoupleBooking && (
               <div className="space-y-2 p-3 border border-border rounded-spa-lg bg-background">
-                <p className="font-body font-body-medium text-[13px] text-text-primary">Couple · separate rooms &amp; companion (optional)</p>
-                <p className="text-xs text-text-secondary">Leave a companion's room unset to keep them in the room selected above.</p>
+                <p className="font-body font-body-medium text-[13px] text-text-primary">Couple · separate {roomWord}s &amp; companion (optional)</p>
+                <p className="text-xs text-text-secondary">Leave a companion's {roomWord} unset to keep them in the {roomWord} selected above.</p>
                 <div className="space-y-1.5">
                   {selectedTherapistIds.slice(1).map((tid) => {
                     const t = (therapists || []).find((th) => th.id === tid);
                     return (
                       <div key={tid} className="flex items-center gap-2">
                         <span className="font-body font-body-medium text-[13px] text-text-primary w-24 truncate shrink-0">{t?.name || 'Companion'}</span>
-                        <div className="flex-1 min-w-0"><RoomPickRow rooms={rooms} bookings={bookings} date={bookingDate} startTime={bookingTime}
+                        <div className="flex-1 min-w-0"><RoomPickRow roomWord={roomWord} rooms={rooms} bookings={bookings} date={bookingDate} startTime={bookingTime}
                           durationMin={selectedService?.duration_minutes || dragMinutes || 60} value={therapistRoomOverrides[tid] || ''}
                           onChange={(val) => setTherapistRoomOverrides((prev) => ({ ...prev, [tid]: val }))}
-                          anyLabel="Same room as above" anyHint="Keeps them in the room above" title={`Room for ${t?.name || 'companion'}`} /></div>
+                          anyLabel={`Same ${roomWord} as above`} anyHint={`Keeps them in the ${roomWord} above`} title={`${RoomWord} for ${t?.name || 'companion'}`} /></div>
                       </div>
                     );
                   })}
@@ -1372,12 +1383,12 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
                     <span className="font-body font-body-medium text-[13px] text-text-primary">Combo order</span>
                   </div>
                   {comboComponents.length > 0 && (
-                    <span className="text-[11px] text-text-secondary bg-surface border border-border rounded-full px-2 py-0.5">{comboComponents.length} services</span>
+                    <span className="text-[11px] text-text-secondary bg-surface border border-border rounded-full px-2 py-0.5">{comboComponents.length} {serviceWord}s</span>
                   )}
                 </div>
                 <div className="px-3.5 py-3">
                   {comboComponentsLoading ? (
-                    <p className="text-xs text-text-secondary py-1">Loading combo services...</p>
+                    <p className="text-xs text-text-secondary py-1">Loading combo {serviceWord}s...</p>
                   ) : comboComponents.length === 0 ? (
                     <p className="text-xs text-text-secondary py-1">No components configured for this combo.</p>
                   ) : (
@@ -1386,7 +1397,7 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
                         <div key={c.componentId} className="flex items-center gap-3">
                           <div className="w-6 h-6 rounded-full bg-primary text-white flex items-center justify-center font-data text-[11px] shrink-0">{index + 1}</div>
                           <div className="flex-1 min-w-0">
-                            <p className="font-body font-body-medium text-[13px] text-text-primary leading-tight">{c.service?.name || 'Service'}</p>
+                            <p className="font-body font-body-medium text-[13px] text-text-primary leading-tight">{c.service?.name || ServiceWord}</p>
                             <p className="font-data text-xs text-text-secondary mt-0.5">{formatClockRange(minToHHMM(c.base + c.start), minToHHMM(c.base + c.end), use24h)} <span className="text-text-tertiary">· {c.duration}min</span></p>
                             {canViewPrices && stepPriceOf(comboSlots[index]) && (
                               <p className="font-data text-xs text-text-secondary mt-0.5" data-testid={`combo-step-price-${index}`}>
@@ -1395,16 +1406,16 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
                             )}
                           </div>
                           <div className="flex shrink-0">
-                            <button type="button" aria-label={`Move ${c.service?.name || 'service'} up`} disabled={index === 0}
+                            <button type="button" aria-label={`Move ${c.service?.name || serviceWord} up`} disabled={index === 0}
                               onClick={() => setComboComponents((list) => moveStep(list, index, -1))}
                               className="w-11 h-11 flex items-center justify-center rounded-spa text-text-secondary hover:bg-background disabled:opacity-30"><Icon name="ChevronUp" size={16} /></button>
-                            <button type="button" aria-label={`Move ${c.service?.name || 'service'} down`} disabled={index === comboSchedule.length - 1}
+                            <button type="button" aria-label={`Move ${c.service?.name || serviceWord} down`} disabled={index === comboSchedule.length - 1}
                               onClick={() => setComboComponents((list) => moveStep(list, index, 1))}
                               className="w-11 h-11 flex items-center justify-center rounded-spa text-text-secondary hover:bg-background disabled:opacity-30"><Icon name="ChevronDown" size={16} /></button>
                           </div>
                         </div>
                       ))}
-                      <p className="text-xs text-text-secondary">Services run back to back, unassigned. Drag each one on the calendar to a {staffLabel.toLowerCase()} afterwards.</p>
+                      <p className="text-xs text-text-secondary">{ServiceWord}s run back to back, unassigned. Drag each one on the calendar to a {staffLabel.toLowerCase()} afterwards.</p>
                       {canViewPrices && (
                         <div className="flex items-center justify-between gap-3 pt-2.5 border-t border-border" data-testid="combo-total">
                           <span className="font-body font-body-medium text-[13px] text-text-primary">Combo total</span>

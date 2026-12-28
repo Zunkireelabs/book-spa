@@ -62,7 +62,7 @@ const BookClassPanel = ({ branchId, onClose, onSaved, onChanged, onPrivateSessio
   }
 
   return (
-    <PanelShell title="Add booking" onClose={onClose} guardRef={guardRef} busy={saving} dirty={person.touched || !!sessionId} reason={problem}
+    <PanelShell title="New booking" onClose={onClose} guardRef={guardRef} busy={saving} dirty={person.touched || !!sessionId} reason={problem}
       primary={{ label: full ? 'Add to waitlist' : 'Add booking', onClick: save, disabled: !!problem, loading: saving }}>
       <FormBody>
         <Field label="Type">

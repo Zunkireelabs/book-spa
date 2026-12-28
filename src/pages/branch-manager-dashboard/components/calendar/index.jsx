@@ -315,6 +315,8 @@ const OperationalCalendar = ({ branchId }) => {
   const { act: canRunClasses } = useClassAccess();
   const canBookClass = isFitness && canRunClasses && !isOverallBranch(branchId);
   const handleBookClass = () => openClassPanel({ type: 'book' });
+  // From the private session form: closing it also lets go of a waitlist entry it was opened for.
+  const handleSwitchToClass = () => runThroughPanelGuard(() => { handleQuickCreateClose(); setClassPanel({ type: 'book', nonce: Date.now() }); });
   useEffect(() => { setClassPanel(null); }, [branchId]); // eslint-disable-line react-hooks/exhaustive-deps -- a class panel belongs to one location
   // ?class=<id>&date=<day> (a booking of a class, day close) opens that class; after the line above, which clears the panel on the first render too.
   const linkedClass = searchParams.get('class');
@@ -757,6 +759,7 @@ const OperationalCalendar = ({ branchId }) => {
               allTherapists={calendarData?.therapists || []}
               guardRef={quickGuardRef}
               onRefreshCalendar={refreshCalendar}
+              onGroupClass={canBookClass ? handleSwitchToClass : undefined}
             />
           </div>
           {!isPhoneView && <CategoryColorLegend />}

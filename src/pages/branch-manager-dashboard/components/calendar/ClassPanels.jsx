@@ -17,7 +17,7 @@ const ClassPanels = ({ panel, setPanel, branchId, canManage, guardRef, onSaved, 
   if (panel.type === 'add') return <AddClassPanel branchId={branchId} initial={panel.initial} onClose={close} onSaved={saved} guardRef={guardRef} />;
   if (panel.type === 'sell') return <NewPackagePanel onClose={close} onIssued={() => saved('Pack sold')} guardRef={guardRef} />;
   if (panel.type === 'book') {
-    return <BookClassPanel branchId={branchId} onClose={close} guardRef={guardRef} onChanged={onChanged} onPrivateSession={() => { close(); onPrivateSession(); }}
+    return <BookClassPanel branchId={branchId} onClose={close} guardRef={guardRef} onChanged={onChanged} onPrivateSession={onPrivateSession}
       onSaved={(message, payIn) => { saved(message); if (payIn) setPanel({ type: 'view', cls: { id: payIn.sessionId }, payFor: payIn.bookingId }); }} />;
   }
   if (panel.type === 'edit') {

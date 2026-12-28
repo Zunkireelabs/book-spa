@@ -7,10 +7,11 @@ import { mostBooked, categoryGroups, showCategoryHeaders, priceLine, searchServi
 // ONE service control everywhere (ZNLY-320): closed row "name / 60 min · NPR 3,499", opens a searchable list on the shared PickShell
 // (popover on desktop, bottom sheet on phone). List: search · MOST BOOKED (hidden while searching) · category headers (2+ categories and
 // more than 8 services) · radio on every row. `services` is whatever set the caller already filtered (branch scope, exclusions, active).
+// `serviceWord`: a fitness studio says "session".
 // `anyLabel` (Waitlist): "no service" is a real answer, so the empty state and the first list row read that label.
 const Chip = ({ children }) => <span className="ml-1.5 px-1.5 py-px rounded-[5px] bg-indigo-50 text-indigo-700 text-[10px] font-bold align-middle">{children}</span>;
 
-const ServicePickRow = ({ services, value, onChange, branchId = null, canViewPrices = true, title = 'Pick a service', sub = '', emptyLabel = 'Pick a service', anyLabel = '', disabled = false, loading = false, ariaLabel, required = false, invalid = false, openSignal = 0, onSignalConsumed = null }) => {
+const ServicePickRow = ({ services, value, onChange, branchId = null, canViewPrices = true, serviceWord = 'service', title = `Pick a ${serviceWord}`, sub = '', emptyLabel = `Pick a ${serviceWord}`, anyLabel = '', disabled = false, loading = false, ariaLabel, required = false, invalid = false, openSignal = 0, onSignalConsumed = null }) => {
   const { counts, categoryOrder, tiers, combos } = useServicePickerData(branchId);
   const list = services || [];
   const selected = list.find((s) => s.id === value) || null;
@@ -26,14 +27,14 @@ const ServicePickRow = ({ services, value, onChange, branchId = null, canViewPri
   const tone = invalid && empty ? 'border-error ring-2 ring-error/20 bg-surface' : empty && !anyPicked && !required ? 'border-dashed border-border bg-surface' : 'border-border bg-surface';
 
   const renderPicker = (close) => (
-    <ServiceList list={list} value={value} anyLabel={anyLabel} title={title} sub={sub} top={top} categoryOrder={categoryOrder} line={line}
+    <ServiceList serviceWord={serviceWord} list={list} value={value} anyLabel={anyLabel} title={title} sub={sub} top={top} categoryOrder={categoryOrder} line={line}
       onPick={(id) => { onChange(id); close(); }} />
   );
 
   return (
     <PickShell tone={tone} title={title} renderPicker={renderPicker} disabled={disabled || loading} openSignal={openSignal} onSignalConsumed={onSignalConsumed}
-      belowRow={invalid && empty ? <p className="mt-1.5 px-0.5 text-xs text-error" role="alert">Pick a service</p> : null}>
-      {loading ? <span className="flex-1 text-sm text-text-secondary">Loading services…</span>
+      belowRow={invalid && empty ? <p className="mt-1.5 px-0.5 text-xs text-error" role="alert">Pick a {serviceWord}</p> : null}>
+      {loading ? <span className="flex-1 text-sm text-text-secondary">Loading {serviceWord}s…</span>
         : selected ? (
           <span className="flex-1 min-w-0" aria-label={ariaLabel}>
             <span className="block truncate text-sm font-body-medium text-text-primary">{selected.name}</span>
@@ -45,7 +46,7 @@ const ServicePickRow = ({ services, value, onChange, branchId = null, canViewPri
   );
 };
 
-const ServiceList = ({ list, value, anyLabel, title, sub, top, categoryOrder, line, onPick }) => {
+const ServiceList = ({ serviceWord, list, value, anyLabel, title, sub, top, categoryOrder, line, onPick }) => {
   const [q, setQ] = useState('');
   const isPhone = useMediaQuery('(max-width: 767.98px)');
   const inputRef = useRef(null);
@@ -74,7 +75,7 @@ const ServiceList = ({ list, value, anyLabel, title, sub, top, categoryOrder, li
         {sub && <p className="text-[13.5px] text-text-secondary">{sub}</p>}
       </div>
       <div className="px-4 pt-2 pb-2 sticky top-0 bg-surface z-10">
-        <input ref={inputRef} type="text" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search services…" aria-label="Search services"
+        <input ref={inputRef} type="text" value={q} onChange={(e) => setQ(e.target.value)} placeholder={`Search ${serviceWord}s…`} aria-label={`Search ${serviceWord}s`}
           className="w-full h-10 px-3 border border-border rounded-spa text-sm focus:outline-hidden focus:border-primary focus:ring-2 focus:ring-primary/20" />
       </div>
       {anyLabel && !searching && (
@@ -84,7 +85,7 @@ const ServiceList = ({ list, value, anyLabel, title, sub, top, categoryOrder, li
         </label>
       )}
       {searching ? (
-        hits.length ? hits.map((s) => renderRow(s)) : <p className="px-4 py-6 text-sm text-text-secondary text-center">No service matches “{q.trim()}”.</p>
+        hits.length ? hits.map((s) => renderRow(s)) : <p className="px-4 py-6 text-sm text-text-secondary text-center">No {serviceWord} matches “{q.trim()}”.</p>
       ) : (
         <>
           {top.length > 0 && (<><Head tint>Most booked</Head>{top.map((s) => renderRow(s))}</>)}

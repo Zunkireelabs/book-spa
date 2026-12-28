@@ -16,11 +16,13 @@ import { useClock } from '../../../../hooks/useUse24h';
 // ends), duration + price, remove. Total and "N services" show only from 2 services. A refused row shows the plain reason on that row.
 // One extra service. It runs the SAME live checks as a single booking (shift / break / leave / blocked / clash, from the availability rule and the day's
 // bookings) for ITS OWN staff and time, and reports the reason upward, so Create stays off with the reason on THIS row (nothing is made before every row passes).
+const capWord = (w) => w.charAt(0).toUpperCase() + w.slice(1);
 const ExtraRow = ({
   r, i, t, svc, patch, remove, problem, ownProblem, onProblem, errorRow, errorText, flashRow, editMode = false, errorStaff = false, isFirst = false, solo = false, first1 = null, staffRing = '',
-  services, branchId, canViewPrices, pickerPeople, dayBookings, dayOff, bookingDate, allowStaffOverlap, staffLabel, staffLabelPlural, branchHours, siblings = [], offset = 0,
+  services, branchId, canViewPrices, pickerPeople, dayBookings, dayOff, bookingDate, allowStaffOverlap, staffLabel, staffLabelPlural, branchHours, siblings = [], offset = 0, serviceWord,
 }) => {
   const clock = useClock();
+  const Word = capWord(serviceWord);
   const needsStaff = !svc || svc.requires_therapist !== false;
   const picked = r.therapistId ? [pickerPeople.find((p) => p.id === r.therapistId) || { id: r.therapistId, name: 'Selected' }] : [];
   const info = pickedRowStatusMulti(picked, {
@@ -49,33 +51,33 @@ const ExtraRow = ({
       {locked && solo && <p className="flex items-center gap-1 text-xs text-text-secondary" data-row-locked><Icon name="Lock" size={12} /> {locked}</p>}
       {(!solo || offset > 0) && (
         <div className="flex items-center justify-between">
-          <p className="font-body font-body-medium text-[13px] text-text-primary">Service {n}</p>
+          <p className="font-body font-body-medium text-[13px] text-text-primary">{Word} {n}</p>
           {locked ? <span className="inline-flex items-center gap-1 text-xs text-text-secondary" data-row-locked><Icon name="Lock" size={12} /> {locked}</span> : solo ? null : (
-          <button type="button" onClick={() => remove(r.key)} aria-label={`Remove service ${n}`}
+          <button type="button" onClick={() => remove(r.key)} aria-label={`Remove ${serviceWord} ${n}`}
             className="inline-flex h-8 items-center gap-1 rounded-spa px-2 text-xs text-text-secondary hover:bg-surface hover:text-error spa-transition-fast">
             <Icon name="X" size={14} /> Remove
           </button>)}
         </div>
       )}
-      <p className="font-body font-body-medium text-[13px] text-text-primary -mb-1">Service <span className="text-error">*</span></p>
-      <ServicePickRow required disabled={!!locked} invalid={flashRow === (isFirst ? -1 : i - 1) && !r.serviceId} services={services} value={r.serviceId}
+      <p className="font-body font-body-medium text-[13px] text-text-primary -mb-1">{Word} <span className="text-error">*</span></p>
+      <ServicePickRow serviceWord={serviceWord} required disabled={!!locked} invalid={flashRow === (isFirst ? -1 : i - 1) && !r.serviceId} services={services} value={r.serviceId}
         // Service 1 keeps the staff already picked (e.g. from the calendar column), as the single-service form always did; extras start clean.
         onChange={(val) => patch(r.key, isFirst ? { serviceId: val } : { serviceId: val, therapistId: '' })} branchId={branchId} canViewPrices={canViewPrices}
-        title={solo && !offset ? 'Service for the booking' : `Service ${n}`} ariaLabel={solo && !offset ? 'Service' : undefined}
+        title={solo && !offset ? `${Word} for the booking` : `${Word} ${n}`} ariaLabel={solo && !offset ? Word : undefined}
         loading={isFirst && first1?.loading} openSignal={isFirst ? first1?.openSignal || 0 : 0} onSignalConsumed={isFirst ? first1?.onSignalConsumed : null} />
       {needsStaff && (svc || isFirst) && (
         <div {...(isFirst ? { 'data-qc-field': 'staff' } : {})} className={isFirst ? staffRing : ''}>
           <p className="flex items-baseline justify-between mb-1.5 font-body font-body-medium text-[13px] text-text-primary">{staffLabel} <span className="text-xs font-normal text-text-secondary">optional</span></p>
           <StaffPickRow
             people={picked} max={1} statusLine={hideChip ? '' : info.statusLine} pill={hideChip ? null : info.pill} problem={staffText} note={hideChip ? '' : info.note}
-            emptyLabel={svc ? `Pick ${staffLabel.toLowerCase()}` : 'Pick a service first'} disabled={!svc || !!locked} title={`${staffLabel} for service ${n}`}
+            emptyLabel={svc ? `Pick ${staffLabel.toLowerCase()}` : `Pick a ${serviceWord} first`} disabled={!svc || !!locked} title={`${staffLabel} for ${serviceWord} ${n}`}
             renderPicker={(close) => (
               <StaffPicker
                 people={pickerPeople} selectedIds={r.therapistId ? [r.therapistId] : []} max={1}
                 onChange={(ids) => { patch(r.key, { therapistId: ids[0] || '' }); close(); }}
                 onNone={() => { patch(r.key, { therapistId: '' }); close(); }}
                 noneLabel={`No ${staffLabel.toLowerCase()} · assign later`}
-                header={{ title: `${staffLabel} for service ${n}`, sub: [svc?.name, rangeLabel(t.startMin, t.endMin)].filter(Boolean).join(' · ') }}
+                header={{ title: `${staffLabel} for ${serviceWord} ${n}`, sub: [svc?.name, rangeLabel(t.startMin, t.endMin)].filter(Boolean).join(' · ') }}
                 staffLabel={staffLabel} staffLabelPlural={staffLabelPlural}
                 slot={bookingDate ? { date: bookingDate, start: t.start, end: t.end } : null}
                 serviceId={svc?.id} bookings={dayBookings} offById={dayOff}
@@ -90,13 +92,13 @@ const ExtraRow = ({
           {!solo && (
           <div className="flex items-center gap-2 text-[13px] text-text-primary">
             <span className="font-body-medium">Starts</span>
-            <div className="w-32"><TimeField disabled={!!locked} time={t.start} onTimeChange={(v) => patch(r.key, { start: v })} branchHours={branchHours} ariaLabel={`Start time of service ${n}`} /></div>
+            <div className="w-32"><TimeField disabled={!!locked} time={t.start} onTimeChange={(v) => patch(r.key, { start: v })} branchHours={branchHours} ariaLabel={`Start time of ${serviceWord} ${n}`} /></div>
           </div>
           )}
           <span className="text-xs text-text-secondary">
             {svc.duration_minutes} min · ends {clock(t.end)}{canViewPrices && (svc.effective_price_npr ?? svc.price_npr) != null ? ` · ${svc.price_type === 'tiered' ? 'from ' : ''}${formatNPR(Number(svc.effective_price_npr ?? svc.price_npr))}` : ''}
           </span>
-          {!isFirst && !locked && !r.bookingId && r.start && <button type="button" onClick={() => patch(r.key, { start: '' })} className="text-xs text-primary underline underline-offset-2">Start after the previous service</button>}
+          {!isFirst && !locked && !r.bookingId && r.start && <button type="button" onClick={() => patch(r.key, { start: '' })} className="text-xs text-primary underline underline-offset-2">Start after the previous {serviceWord}</button>}
         </div>
       )}
       {shown && !staffShows && <p className={`text-xs font-medium ${overridable ? 'text-amber-800' : 'text-error'}`} role="alert" data-row-problem-text>{shown}</p>}
@@ -107,14 +109,14 @@ const ExtraRow = ({
 
 const ExtraServiceRows = ({
   rows, setRows, times, services, first, firstCard, canAdd = true, staffRing = '', branchId, canViewPrices, pickerPeople, dayBookings, dayOff, bookingDate,
-  allowStaffOverlap, staffLabel, staffLabelPlural, branchHours, offset = 0, addTo = null, errorRow = null, errorText = '', flashRow = null, problems = {}, ownProblems = {}, onProblem = () => {}, onRemoved = null, editMode = false, errorStaff = false,
+  allowStaffOverlap, staffLabel, staffLabelPlural, branchHours, offset = 0, addTo = null, errorRow = null, errorText = '', flashRow = null, problems = {}, ownProblems = {}, onProblem = () => {}, onRemoved = null, editMode = false, errorStaff = false, serviceWord = 'service',
 }) => {
   const patch = (key, p) => setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...p } : r)));
   const remove = (key) => { const gone = rows.find((r) => r.key === key); if (gone?.bookingId) onRemoved?.(gone.bookingId); setRows((rs) => rs.filter((r) => r.key !== key)); };
   const byId = new Map((services || []).map((s) => [s.id, s]));
   const sum = bookingTotal(first, rows, services);
 
-  const shared = { services, branchId, canViewPrices, pickerPeople, dayBookings, dayOff, bookingDate, allowStaffOverlap, staffLabel, staffLabelPlural, branchHours, offset };
+  const shared = { services, branchId, canViewPrices, pickerPeople, dayBookings, dayOff, bookingDate, allowStaffOverlap, staffLabel, staffLabelPlural, branchHours, offset, serviceWord };
   // Service 1 (the panel's own service): the same card as every extra, mapped onto the panel's state. Its start IS the top date/time field.
   const f = firstCard;
   const firstStartMin = (() => { const m = /^(\d{1,2}):(\d{2})/.exec(f?.start || ''); return m ? Number(m[1]) * 60 + Number(m[2]) : 0; })();
@@ -144,11 +146,11 @@ const ExtraServiceRows = ({
       ))}
       {canAdd && <button type="button" onClick={() => setRows((rs) => [...rs, newRow()])}
         className="inline-flex h-10 items-center gap-1.5 rounded-spa border border-dashed border-border px-3 text-[13px] font-body-medium text-primary hover:bg-background spa-transition-fast" data-add-service>
-        <Icon name="Plus" size={15} /> Add another service
+        <Icon name="Plus" size={15} /> Add another {serviceWord}
       </button>}
       {sum.count > 1 && (
         <div className="flex items-baseline justify-between rounded-spa bg-primary/[0.07] px-3 py-2 text-[13px] font-medium text-[#1f3f1b]" data-booking-total>
-          {addTo ? <span>Adding {sum.count} services{canViewPrices && sum.known ? ` · ${sum.approx ? 'from ' : ''}${formatNPR(sum.total)}` : ''}</span> : <span>{sum.count} services</span>}
+          {addTo ? <span>Adding {sum.count} {serviceWord}s{canViewPrices && sum.known ? ` · ${sum.approx ? 'from ' : ''}${formatNPR(sum.total)}` : ''}</span> : <span>{sum.count} {serviceWord}s</span>}
           {canViewPrices && sum.known && (addTo ? addTo.total != null && <span>New booking total {formatNPR(addTo.total + sum.total)}</span> : <span>Total {sum.approx ? 'from ' : ''}{formatNPR(sum.total)}</span>)}
         </div>
       )}

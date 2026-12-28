@@ -6,7 +6,9 @@ import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 
 vi.mock('../../../../contexts/AuthContext', () => ({ useAuth: () => ({ profile: { role: 'manager' } }), useOptionalAuth: () => ({ profile: { role: 'manager' } }) }));
 vi.mock('../../../../contexts/OrgContext', () => ({ useOrg: () => ({ allowStaffOverlap: false, requireCustomerPhone: true }) }));
-vi.mock('../../../../hooks/useIndustry', () => ({ useIndustry: () => ({ staffLabel: 'Therapist', staffLabelPlural: 'Therapists', locationLabel: 'Room' }) }));
+const SPA = { staffLabel: 'Therapist', staffLabelPlural: 'Therapists', locationLabel: 'Room' };
+const industry = vi.hoisted(() => ({ value: null }));
+vi.mock('../../../../hooks/useIndustry', () => ({ useIndustry: () => industry.value || SPA }));
 const precheckMock = vi.hoisted(() => ({ value: { blocked: false, warn: false } }));
 vi.mock('../../../../hooks/useAvailabilityPrecheck', () => ({ useAvailabilityPrecheck: () => precheckMock.value }));
 vi.mock('../../../../hooks/useBlockOverlap', () => ({ useDayBlocks: () => [] }));
@@ -39,7 +41,7 @@ beforeAll(() => {
   window.matchMedia = window.matchMedia || ((q) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }));
   window.HTMLElement.prototype.scrollIntoView = window.HTMLElement.prototype.scrollIntoView || (() => {});
 });
-afterEach(() => { cleanup(); precheckMock.value = { blocked: false, warn: false }; });
+afterEach(() => { cleanup(); industry.value = null; precheckMock.value = { blocked: false, warn: false }; });
 
 describe('QuickCreatePanel smoke', () => {
   it('renders closed without crashing', () => {
@@ -293,5 +295,38 @@ describe('QuickCreatePanel smoke', () => {
     const card = container.ownerDocument.querySelector('[data-locked-client]');
     expect(card.textContent).not.toMatch(/Walk-in|Sahil/);
     expect(card.textContent).toMatch(/Same client as BK-1/);
+  });
+
+  describe('fitness studio', () => {
+    const FITNESS = { staffLabel: 'Instructor', staffLabelPlural: 'Instructors', locationLabel: 'Studio', isFitness: true };
+    const slot = { day: '2026-11-20', hour: 17, minute: 20 };
+    const named = (name) => screen.queryByRole('button', { name });
+    it('has Group class | Private session, no Individual | Group, and says session and studio', () => {
+      industry.value = FITNESS;
+      const onGroupClass = vi.fn();
+      const { baseElement } = render(<QuickCreatePanel {...props} slotInfo={slot} onGroupClass={onGroupClass} />);
+      expect(named('Private session').getAttribute('aria-pressed')).toBe('true');
+      expect(named('Individual')).toBeNull();
+      expect(baseElement.textContent).toMatch(/Pick a session/);
+      expect(baseElement.textContent).toMatch(/1 of 1 studios free at this time/);
+      expect(baseElement.textContent).not.toMatch(/service|\broom/i);
+      fireEvent.click(named('Group class'));
+      expect(onGroupClass).toHaveBeenCalledTimes(1);
+    });
+    it('no choice when it cannot lead to a class, or when the booking is fixed to one customer', () => {
+      industry.value = FITNESS;
+      render(<QuickCreatePanel {...props} slotInfo={slot} />);
+      expect(named('Group class')).toBeNull();
+      cleanup();
+      render(<QuickCreatePanel {...props} onGroupClass={() => {}} slotInfo={{ ...slot, lockedClient: { kind: 'existing', customerId: 'c1', name: 'Anish Balami' } }} />);
+      expect(named('Group class')).toBeNull();
+    });
+    it('a spa keeps Individual | Group, service and room', () => {
+      const { baseElement } = render(<QuickCreatePanel {...props} slotInfo={slot} />);
+      expect(named('Individual')).toBeTruthy();
+      expect(named('Group class')).toBeNull();
+      expect(baseElement.textContent).toMatch(/Pick a service/);
+      expect(baseElement.textContent).toMatch(/1 of 1 rooms free at this time/);
+    });
   });
 });
