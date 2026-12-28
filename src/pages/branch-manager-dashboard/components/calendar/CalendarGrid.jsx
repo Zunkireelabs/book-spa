@@ -825,6 +825,7 @@ const CalendarGrid = ({
       if (g.left < visLeft) dx = g.left - visLeft;
       // A card wider than the free space keeps its start (time, name) in view rather than its end.
       else if (g.right > visRight) dx = Math.min(g.right - visRight, g.left - visLeft);
+      if (columns.length === 1) dx = 0; // one column: sliding sideways would only cut its own name off (the panel shows the booking)
       let dy = 0;
       if (g.top < sr.top + headerH + 4) dy = g.top - (sr.top + headerH + 12); // the sticky column header sits inside the scroller
       else if (g.bottom > sr.bottom - 12) dy = g.bottom - sr.bottom + 48;
