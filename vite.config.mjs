@@ -50,8 +50,9 @@ export default defineConfig({
   define: { __APP_VERSION__: JSON.stringify(APP_VERSION) },
   build: {
     outDir: "build",
-    // index.html already preloads these, so leave them out of every lazy import's file list in the entry chunk (ZNLY-566).
-    modulePreload: { resolveDependencies: (_, deps) => deps.filter((d) => !/vendor-(react|supabase|tw-merge|clsx)-/.test(d)) },
+    // index.html already preloads these, so leave them out of every lazy import's file list in the entry chunk. Only in JS:
+    // the same hook also writes index.html's own preload tags, and dropping those there cost a round trip (ZNLY-566).
+    modulePreload: { resolveDependencies: (_, deps, { hostType }) => (hostType === 'html' ? deps : deps.filter((d) => !/vendor-(react|supabase|tw-merge|clsx)-/.test(d))) },
     // Lowered from 2000 deliberately. The old limit was set high enough to
     // silence the "chunk is larger than..." warning rather than answer it,
     // which is how the app shipped as a single 4.19 MB bundle. Keep this at a
