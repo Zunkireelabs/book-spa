@@ -25,7 +25,7 @@ afterEach(cleanup);
 // 7 Jan 2030 is a Monday
 const initial = { typeId: 's1', date: '2030-01-07', time: '09:30', therapistId: 't1', roomId: 'r1' };
 const open = (over = {}) => render(<AddClassPanel branchId="b1" initial={{ ...initial, ...over }} onClose={() => {}} onSaved={vi.fn()} />);
-const add = () => screen.getByRole('button', { name: 'Add class' });
+const add = () => screen.getByRole('button', { name: 'Add to calendar' });
 
 describe('Add class', () => {
   it('saves the defaults without opening "More options", with the class it was opened for', async () => {
@@ -42,8 +42,8 @@ describe('Add class', () => {
     fireEvent.click(screen.getByText('More options'));
     fireEvent.click(screen.getByRole('button', { name: 'Decrease' }));
     expect(screen.getByText(/14 spots/)).toBeTruthy();
-    fireEvent.click(screen.getByText('Studio A'));
-    fireEvent.click(await screen.findByText('Studio B'));
+    fireEvent.click(screen.getByText('Studio A · holds 15'));
+    fireEvent.click(await screen.findByText('Studio B · holds 8'));
     expect(screen.getByText(/· 8 spots/)).toBeTruthy();
   });
   it('asks for Spots in the main form when the studio has no capacity, and will not save without it', async () => {

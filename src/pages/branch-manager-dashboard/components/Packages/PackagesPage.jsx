@@ -2,23 +2,22 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../../../../contexts/AuthContext';
 import { useBranch } from '../../../../contexts/BranchContext';
 import { fetchPackages, fetchPackageTypes } from '../../../../services/api';
-import { leadParts, packWords } from '../../../../services/packagesView';
-import { useIndustry } from '../../../../hooks/useIndustry';
+import { leadParts } from '../../../../services/packagesView';
 import { nepalNow } from '../../../../utils/customerDirectory';
 import { friendlyError } from '../../../../utils/friendlyError';
 import { ListPageShell, useToast, useExportSlot, ExportButton, PrimaryButton, leadNodes } from '../Area/listKit';
 import PackageListPanel from './PackageListPanel';
 import PackageOverviewPanel from './PackageOverviewPanel';
 import NewPackagePanel from './NewPackagePanel';
+import PacksPage from './PacksPage';
+import { useIndustry } from '../../../../hooks/useIndustry';
 
 // Packages (V20): one header (title, lead sentence, Export + Sell package) over two counted tabs, Guest packages and Package types.
 // Both tabs share one load (packages + every package type, hidden ones included) so the tab counts and the types tab's
 // "N active / M sold" agree with the list. Everything is scoped to the selected branch; "All branches" shows them all.
-const PackagesPage = ({ view, branchId, readOnly = false }) => {
+const GuestPackagesPage = ({ view, branchId, readOnly = false }) => {
   const { profile } = useAuth();
   const { isOverall } = useBranch();
-  const { isFitness } = useIndustry();
-  const say = packWords(isFitness);
   const role = profile?.role;
   const canExport = role === 'manager' || role === 'admin';
 
@@ -34,28 +33,28 @@ const PackagesPage = ({ view, branchId, readOnly = false }) => {
     setError(null);
     const [pk, ty] = await Promise.all([fetchPackages(), fetchPackageTypes({ includeInactive: true })]);
     setToday(nepalNow().today);
-    if (pk.error || ty.error) { setError(friendlyError(pk.error || ty.error, say('Failed to load packages.'))); return; }
+    if (pk.error || ty.error) { setError(friendlyError(pk.error || ty.error, 'Failed to load packages.')); return; }
     setPackages(pk.data || []);
     setTypes(ty.data || []);
-  }, [say]);
+  }, []);
   useEffect(() => { load(); }, [load]);
 
   const scoped = useMemo(() => (packages ? (isOverall ? packages : packages.filter((p) => p.branchId === branchId)) : null), [packages, isOverall, branchId]);
   const lead = view === 'packages'
-    ? (scoped ? leadNodes(leadParts(scoped, today, say)) : ' ')
-    : say('The packages you offer. Guests buy them up front and use the sessions over time.');
+    ? (scoped ? leadNodes(leadParts(scoped, today)) : ' ')
+    : 'The packages you offer. Guests buy them up front and use the sessions over time.';
   const openSell = useCallback((prefill = {}) => setSell(prefill), []);
 
   return (
     <ListPageShell
       view={view}
-      title={say('Packages')}
+      title="Packages"
       lead={lead}
       counts={{ packages: scoped?.length, 'package-overview': types?.length }}
       actions={(
         <>
           {canExport && <ExportButton onClick={runExport} disabled={!exportReady} />}
-          {!readOnly && <PrimaryButton onClick={() => openSell()}>{say('Sell package')}</PrimaryButton>}
+          {!readOnly && <PrimaryButton onClick={() => openSell()}>Sell package</PrimaryButton>}
         </>
       )}
     >
@@ -70,7 +69,7 @@ const PackagesPage = ({ view, branchId, readOnly = false }) => {
                 initialCustomer={sell.customer || null}
                 initialPackageTypeId={sell.typeId || null}
                 onClose={() => setSell(null)}
-                onIssued={(issued) => { setSell(null); if (issued) notify(say('Package sold')); load(); }}
+                onIssued={(issued) => { setSell(null); if (issued) notify('Package sold'); load(); }}
               />
             )}
             {toastNode}
@@ -80,5 +79,7 @@ const PackagesPage = ({ view, branchId, readOnly = false }) => {
     </ListPageShell>
   );
 };
+
+const PackagesPage = (props) => (useIndustry().isFitness ? <PacksPage {...props} /> : <GuestPackagesPage {...props} />);
 
 export default PackagesPage;

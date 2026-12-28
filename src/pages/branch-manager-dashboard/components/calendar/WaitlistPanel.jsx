@@ -16,13 +16,13 @@ import CustomerAutocomplete from '../../../../components/ui/CustomerAutocomplete
 import { parsePhone } from '../../../../components/ui/CountryCodeSelect';
 import PhoneField, { phoneFieldProblem, phoneFieldValue } from '../../../../components/ui/PhoneField';
 import TimeBoxInput from '../../../../components/ui/TimeBoxInput';
-import { PanelShell, FormBody, Field, TextInput, SelectField, DateField, InlineError, Segmented, CONTROL, formatShortDate } from '../../../../components/ui/PanelFormKit';
+import { PanelShell, FormBody, Field, TextInput, SelectField, DateField, InlineError, Segmented, CONTROL } from '../../../../components/ui/PanelFormKit';
 import { fetchWaitlist, addToWaitlist, updateWaitlistEntry, removeFromWaitlist, fetchClassWaitlist, isOverallBranch } from '../../../../services/api';
 import { nepalNow } from '../../../../utils/customerDirectory';
-import { formatPhoneGrouped } from '../../../../utils/phone';
 import { useIndustry } from '../../../../hooks/useIndustry';
 import { useClock } from '../../../../hooks/useUse24h';
 import Tooltip from 'components/ui/Tooltip';
+import { ClassWaitlist, PrivateWaitlist } from './ClassWaitlist';
 
 const SORT_OPTIONS = [
   { value: 'oldest', label: 'Oldest first' },
@@ -355,42 +355,9 @@ const WaitlistList = ({ wl, branchId, therapistName, staffLabel, locationLabel, 
   );
 };
 
-const ClassWaitlist = ({ classWl, canViewCustomerDetails, onOpenClass }) => {
-  const clock = useClock();
-  return (
-    <div className="flex-1 min-h-0 overflow-y-auto p-3.5 space-y-2.5">
-      <InlineError message={classWl.error} />
-      {classWl.list.length === 0 && !classWl.error && (
-        <div className="border border-border rounded-spa-lg p-5 text-center">
-          <p className="text-[13.5px] font-body-semibold text-text-primary">No one is waiting for a class</p>
-          <p className="mt-1 text-xs text-text-secondary">Open a full class to add someone to its waitlist.</p>
-        </div>
-      )}
-      {classWl.list.map((c) => (
-        <div key={c.id} className="border border-border rounded-spa-lg p-3 max-lg:p-3.5 bg-surface space-y-1.5">
-          <p className="font-body font-body-semibold text-[13.5px] text-text-primary truncate">{c.name}</p>
-          <p className="text-xs text-text-secondary">{formatShortDate(c.date)} · {clock(c.start_time)}</p>
-          {c.booked < c.spots && <p className="text-xs font-body-medium text-primary">A spot is free. {c.waitlist.length} {c.waitlist.length === 1 ? 'person is' : 'people are'} waiting.</p>}
-          <ol className="text-[12.5px] divide-y divide-border">
-            {c.waitlist.map((w, i) => (
-              <li key={w.id} className="flex items-center justify-between gap-3 py-1.5 max-lg:min-h-11">
-                <span className="min-w-0 truncate text-text-primary">{i + 1}. {w.name}</span>
-                {w.phone && canViewCustomerDetails
-                  ? <a href={`tel:${w.phone}`} className="text-primary hover:underline whitespace-nowrap">{formatPhoneGrouped(w.phone)}</a>
-                  : <span className="text-text-secondary whitespace-nowrap">{w.phone || w.email || ''}</span>}
-              </li>
-            ))}
-          </ol>
-          <button type="button" onClick={() => onOpenClass(c.id)} className="w-full h-9 max-lg:h-11 rounded-spa border border-border text-[13px] font-body font-body-medium text-text-primary hover:bg-background">Open class</button>
-        </div>
-      ))}
-    </div>
-  );
-};
-
 // Desktop (lg+): a docked column beside the calendar that collapses to a rail with the count. Below lg the same list opens as a
 // full-width sheet from the calendar header's Waitlist button (`sheetOpen` / `onCloseSheet`).
-const WaitlistPanel = ({ wl, branchId, services = [], therapists = [], collapsed, onToggleCollapse, onBookIn, canViewCustomerDetails = true, sheetOpen = false, onCloseSheet, classWl = null, onOpenClass }) => {
+const WaitlistPanel = ({ wl, branchId, services = [], therapists = [], collapsed, onToggleCollapse, onBookIn, canViewCustomerDetails = true, sheetOpen = false, onCloseSheet, classWl = null, onOpenClass, onClassSpot }) => {
   const { staffLabel, locationLabel } = useIndustry();
   const viewOnly = useViewOnly();
   const [formOpen, setFormOpen] = useState(false);
@@ -445,9 +412,10 @@ const WaitlistPanel = ({ wl, branchId, services = [], therapists = [], collapsed
 
   const lists = (compactHeader) => (
     <>
-      {classWl && <div className="px-3.5 pb-3"><Segmented options={[['classes', `Classes (${classWl.count})`], ['private', `Private sessions (${wl.entries.length})`]]} value={tab} onChange={setTab} /></div>}
-      {classWl && tab === 'classes'
-        ? <ClassWaitlist classWl={classWl} canViewCustomerDetails={canViewCustomerDetails} onOpenClass={onOpenClass} />
+      {classWl && <div className="px-3.5 pb-3"><Segmented options={[['classes', 'Classes'], ['private', 'Private sessions']]} value={tab} onChange={setTab} /></div>}
+      {classWl ? (tab === 'classes'
+        ? <ClassWaitlist classWl={classWl} onOpenClass={onOpenClass} onAdded={onClassSpot} />
+        : <PrivateWaitlist {...listProps} overall={isOverallBranch(branchId)} seeDetails={canViewCustomerDetails} />)
         : <WaitlistList {...listProps} compactHeader={compactHeader} />}
     </>
   );

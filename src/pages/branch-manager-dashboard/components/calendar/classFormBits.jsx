@@ -1,21 +1,22 @@
 import React, { useEffect, useState } from 'react';
-import { Field, TextInput, MoneyInput, NumberInput, SelectField, InlineError, formatShortDate } from 'components/ui/PanelFormKit';
+import { Field, TextInput, MoneyInput, SelectField, InlineError, formatShortDate } from 'components/ui/PanelFormKit';
 import { fetchActiveCategories, fetchRooms, fetchTherapists } from '../../../../services/api';
 import { useUse24h } from '../../../../hooks/useUse24h';
 import { formatClockTime } from '../../../../utils/clockTime';
-import { npr } from '../Area/listKit';
-import { addDays } from '../../../../utils/nepalTime';
-import { CLASS_DAYS, WEEKDAYS, hm, reasonInClock, weekdayOf } from './classes';
+import { addDays, nepalNow } from '../../../../utils/nepalTime';
+import Icon from 'components/AppIcon';
+import { CLASS_DAYS, WEEKDAYS, firstName, hm, reasonInClock, weekdayOf } from './classes';
 
 // Shared by Add class, Edit class and the class type panel.
+const LENGTHS = [30, 45, 50, 60, 75, 90, 120];
 export const EMPTY_TYPE = { name: '', category: '', minutes: '60', price: '', description: '' };
 
-export const typeProblem = (t) => {
+export const typeProblem = (t, isClass = true) => {
   const minutes = Number(t.minutes);
-  if (!t.name.trim()) return 'Give the class a name.';
-  if (!t.category) return 'Choose a category.';
-  if (!Number.isInteger(minutes) || minutes < 5 || minutes > 720) return 'A class is between 5 minutes and 12 hours.';
-  if (!(Number(t.price) > 0)) return 'Enter a price above zero.';
+  if (!t.name.trim()) return isClass ? 'Enter a class name' : 'Enter a name';
+  if (!t.category) return 'Pick a category';
+  if (!Number.isInteger(minutes) || minutes < 5 || minutes > 720) return `A ${isClass ? 'class' : 'session'} is between 5 minutes and 12 hours`;
+  if (!(Number(t.price) > 0)) return isClass ? 'Enter the drop-in price' : 'Enter a price';
   return '';
 };
 
@@ -36,25 +37,30 @@ export function useCategories(current, setFirst) {
   return names.map((n) => ({ value: n, label: n }));
 }
 
-export const ClassTypeFields = ({ value, onChange, categories, lengthLocked = false, withDescription = false }) => {
+// `inForm`: a new class made inside Add class, so it also says where it is kept.
+export const ClassTypeFields = ({ value, onChange, categories, lengthLocked = false, withDescription = false, priceHint, inForm = false, placeholder = 'e.g. Mat Pilates', priceLabel = 'Drop-in price', children }) => {
   const set = (k) => (v) => onChange({ ...value, [k]: v });
+  const lengths = [...new Set([...LENGTHS, Number(value.minutes) || 60])].sort((a, b) => a - b); // a length set elsewhere stays
   return (
     <>
-      <Field label="Name" required id="class-name">
-        <TextInput id="class-name" value={value.name} maxLength={120} onChange={(e) => set('name')(e.target.value)} />
+      <Field label={inForm ? 'Class name' : 'Name'} required id="class-name" hint={inForm ? 'Saved to Classes & sessions, so you can pick it next time.' : undefined}>
+        <TextInput id="class-name" value={value.name} maxLength={120} onChange={(e) => set('name')(e.target.value)} placeholder={placeholder} />
       </Field>
-      <Field label="Category" required>
-        <SelectField value={value.category} onChange={set('category')} options={categories} placeholder="Choose a category" />
+      <Field label="Category" required hint={inForm ? undefined : 'Sets its colour on the calendar.'}>
+        <SelectField value={value.category} onChange={set('category')} options={categories} placeholder="Pick a category" />
       </Field>
-      <Field label="Length (minutes)" required id="class-length" hint={lengthLocked ? 'Locked while classes are on the calendar.' : undefined}>
-        <NumberInput id="class-length" min={5} max={720} step={5} disabled={lengthLocked} value={value.minutes} onChange={(e) => set('minutes')(e.target.value)} />
-      </Field>
-      <Field label="Price" required id="class-price">
-        <MoneyInput id="class-price" value={value.price} onChange={set('price')} />
-      </Field>
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="Length" hint={lengthLocked ? 'Fixed while it has classes on the calendar.' : undefined}>
+          <SelectField value={String(value.minutes)} onChange={set('minutes')} options={lengths.map((m) => ({ value: String(m), label: `${m} min` }))} disabled={lengthLocked} />
+        </Field>
+        <Field label={priceLabel} required id="class-price" hint={priceHint}>
+          <MoneyInput id="class-price" value={value.price} onChange={set('price')} />
+        </Field>
+      </div>
+      {children}
       {withDescription && (
         <Field label="Description" id="class-description">
-          <TextInput id="class-description" value={value.description} maxLength={500} onChange={(e) => set('description')(e.target.value)} />
+          <TextInput id="class-description" value={value.description} maxLength={500} onChange={(e) => set('description')(e.target.value)} placeholder="Optional" />
         </Field>
       )}
     </>
@@ -82,8 +88,9 @@ export const ClassDays = ({ from, classes, value, onPick }) => (
       const on = d === value;
       return (
         <button key={d} type="button" aria-pressed={on} aria-label={formatShortDate(d)} disabled={!classes?.some((c) => c.date === d)} onClick={() => onPick(d)}
-          className={`h-12 rounded-spa border text-[13px] font-body font-body-medium leading-tight disabled:opacity-40 disabled:cursor-not-allowed ${on ? 'bg-primary text-white border-primary' : 'bg-surface text-text-secondary border-border'}`}>
-          <span className="block text-[11px]">{WEEKDAYS[weekdayOf(d)].slice(0, 3)}</span>{Number(d.slice(8))}
+          className={`h-12 rounded-spa border flex flex-col items-center justify-center leading-tight spa-transition-fast outline-hidden focus-visible:ring-2 focus-visible:ring-primary/50 disabled:opacity-35 disabled:cursor-not-allowed ${on ? 'border-primary bg-primary text-white' : 'border-border bg-surface text-text-primary hover:bg-background'}`}>
+          <span className={`text-[11px] ${on ? 'text-white/80' : 'text-text-secondary'}`}>{d === nepalNow().today ? 'Today' : WEEKDAYS[weekdayOf(d)].slice(0, 3)}</span>
+          <span className="text-[14px] font-medium tabular-nums">{Number(d.slice(8))}</span>
         </button>
       );
     })}
@@ -94,18 +101,23 @@ export const ClassDays = ({ from, classes, value, onPick }) => (
 export const ClassChoices = ({ classes, value, onPick }) => {
   const [use24h] = useUse24h();
   return (
-    <div className="space-y-1.5" role="group" aria-label="Class">
-      {classes.map((c) => (
-        <button key={c.id} type="button" aria-pressed={c.id === value} onClick={() => onPick(c.id)}
-          className={`w-full min-h-[52px] px-3 py-1.5 flex items-center gap-3 text-left rounded-spa border text-[13px] ${c.id === value ? 'border-primary bg-primary/5' : 'border-border hover:bg-background'}`}>
-          <span className="w-16 shrink-0 tabular-nums text-text-secondary">{formatClockTime(hm(c.start_time), use24h)}</span>
-          <span className="min-w-0 flex-1">
-            <span className="block font-body-medium text-text-primary truncate">{c.name}</span>
-            <span className="block text-[12.5px] text-text-tertiary truncate">{[c.therapist_name, c.room_name, c.course_id ? 'Full course' : c.price != null && npr(c.price)].filter(Boolean).join(' · ')}</span>
-          </span>
-          <span className={`whitespace-nowrap ${c.booked >= c.spots ? 'text-warning' : 'text-text-secondary'}`}>{c.booked >= c.spots ? 'Full' : `${c.spots - c.booked} free`}</span>
-        </button>
-      ))}
+    <div role="group" aria-label="Class" className="border border-border rounded-spa divide-y divide-border overflow-hidden">
+      {classes.map((c) => {
+        const on = c.id === value;
+        const free = c.spots - c.booked;
+        return (
+          <button key={c.id} type="button" aria-pressed={on} onClick={() => onPick(c.id)}
+            className={`w-full min-h-[56px] px-3 py-2 flex items-center gap-3 text-left spa-transition-fast outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/50 ${on ? 'bg-primary/5' : 'bg-surface hover:bg-background'}`}>
+            <span className="w-[62px] shrink-0 text-[13px] font-medium tabular-nums text-text-primary">{formatClockTime(hm(c.start_time), use24h)}</span>
+            <span className="min-w-0 flex-1">
+              <span className={`block text-[13px] font-medium truncate ${on ? 'text-primary' : 'text-text-primary'}`}>{c.name}</span>
+              <span className="block text-[12.5px] text-text-tertiary truncate">{[firstName(c.therapist_name), c.room_name, `${c.minutes} min`].filter(Boolean).join(' · ')}</span>
+            </span>
+            <span className={`shrink-0 text-[12.5px] font-medium ${free > 0 ? 'text-text-secondary' : 'text-[#92400e]'}`}>{free > 0 ? `${free} free` : 'Full'}</span>
+            <Icon name="Check" size={16} className={`shrink-0 text-primary ${on ? '' : 'invisible'}`} />
+          </button>
+        );
+      })}
     </div>
   );
 };

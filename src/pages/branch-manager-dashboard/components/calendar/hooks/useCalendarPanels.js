@@ -491,6 +491,7 @@ export function useCalendarPanels({ branchId, currentDate, calendarData, refresh
     setSearchParams(next, { replace: true });
   }, [searchParams, branchId, currentDate, handleEmptySlotClick, openQuickCreateForSlot, setSearchParams]);
 
+  const [collecting, setCollecting] = useState(null); // a private session just booked with "Take payment now" (fitness)
   const handleQuickCreateSubmit = useCallback(async (formData) => {
     const slotNow = quickCreateSlotRef.current;
     const r = await submitQuickCreate({ formData, branchId, guard, joinVisitOfBookingId: slotNow?.joinVisitOfBookingId || null });
@@ -508,6 +509,7 @@ export function useCalendarPanels({ branchId, currentDate, calendarData, refresh
       setWaitlistRefreshToken((v) => v + 1);
     }
     setQuickCreateSlot(null);
+    if (formData.collect && r.bookingId) setCollecting({ ...formData.collect, bookingId: r.bookingId, bookingNumber: r.bookingNumber });
     // ZNLY-436: after "+ Service" the booking panel comes back on the source booking (it now shows one more service).
     // The source may have been stamped with its visit_id by this very save: the panel needs it to list every service of the visit.
     const back = slotNow?.joinVisitOfBookingId && r.visitId ? { ...slotNow.returnToBooking, visitId: r.visitId || slotNow.returnToBooking.visitId } : null;
@@ -642,7 +644,7 @@ export function useCalendarPanels({ branchId, currentDate, calendarData, refresh
 
   return {
     selectedBooking, setSelectedBooking, modalOpen, previewBooking, quickGuardRef, bookingGuardRef, blockGuardRef,
-    quickCreateSlot, retargetRequest, draftGhost, setDraftGhost,
+    quickCreateSlot, retargetRequest, draftGhost, setDraftGhost, collecting, setCollecting,
     choiceMenuSlot, setChoiceMenuSlot, addBlockSlot, setAddBlockSlot, editingBlock, setEditingBlock,
     blockDeleteRequest, setBlockDeleteRequest, lastBlockWasRoomOnly,
     transferModalTarget, setTransferModalTarget, editingTransferTherapist, setEditingTransferTherapist,

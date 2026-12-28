@@ -76,6 +76,7 @@ export function iconWord(icon, terms = {}) {
     case 'note': return 'Booking note';
     case 'pkg': return 'Package / voucher';
     case 'group': return `Group of ${icon.count}`;
+    case 'person': return 'Private session';
     case 'lock': return icon.reason || 'Locked';
     default: return '';
   }

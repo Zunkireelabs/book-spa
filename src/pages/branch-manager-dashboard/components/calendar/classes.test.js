@@ -71,8 +71,8 @@ describe('people of a class', () => {
   });
   it('people can be added to a running or ended class until it is closed', () => {
     expect(whyNoAdd(cls({ date: '2026-12-27' }), now)).toBe('');
-    expect(whyNoAdd(cls({ booked: 12 }), now)).toMatch(/full.*waitlist/);
-    expect(whyNoAdd(cls({ booked: 12, date: '2026-12-27' }), now)).toBe('This class is full.');
+    expect(whyNoAdd(cls({ booked: 12 }), now)).toBe('This class is full. Cancel someone to free a spot.');
+    expect(whyNoAdd(cls({ booked: 12, date: '2026-12-27' }), now)).toBe('This class is full. No one else can be added.');
   });
   it('suggests a course price for the classes left, in whole rupees', () => {
     expect(suggestedCoursePrice({ price: 10000, left: 5, total: 12 })).toBe('4167');

@@ -4,14 +4,12 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import Icon from '../../../../components/AppIcon';
 import { FilterChip } from '../../../../components/ui/ListToolbarKit';
 import { useOrg } from '../../../../contexts/OrgContext';
-import { useIndustry } from '../../../../hooks/useIndustry';
 import {
-  SEGMENTS, SORTS, DISPLAY_STATUS, packWords, segmentById, displayStatus, stripStats, needsItems, sortPackages, matchesPackageSearch, reminderText, daysUntil, ENDS_SOON_DAYS,
+  SEGMENTS, SORTS, DISPLAY_STATUS, segmentById, displayStatus, stripStats, needsItems, sortPackages, matchesPackageSearch, reminderText, daysUntil, ENDS_SOON_DAYS,
 } from '../../../../services/packagesView';
 import { buildWhatsAppUrl } from '../../../../utils/checkoutReceipt';
 import NeedsYouNow from '../Bookings/NeedsYouNow';
 import PackageDetailPanel from './PackageDetailPanel';
-import { TakePackPayment } from './packPayments';
 import { StatusPill, SessionMeter, relativeUntil, phoneOf, phoneLabel } from './packageBits';
 import {
   useMinWidth, useSlashFocus, isTyping, useStickyBlock, thClass, LifecycleStrip, SearchBox, SortMenu, ClearableChip, Avatar, MiniButton, MiniLink,
@@ -27,16 +25,13 @@ const uniqueOptions = (list, idOf, labelOf) => {
 
 // Guest packages (V20): lifecycle strip → Needs you now → sticky toolbar + column headings → one row per sold package.
 // Row click opens the package in the right-hand panel (it overlays; nothing underneath reflows). All list state lives in the URL.
-const PackageListPanel = ({ packages, today, error, onRetry, onChanged, readOnly, isOverall, stickyTop, onSell, notify, registerExport }) => {
+const PackageListPanel = ({ packages, today, error, onRetry, onChanged, readOnly, isOverall, stickyTop, onSell, registerExport }) => {
   const navigate = useNavigate();
   const { orgName } = useOrg();
-  const { isFitness } = useIndustry();
-  const say = packWords(isFitness);
   const [sp, setSp] = useSearchParams();
   const isSm = useMinWidth(640);
   const isMd = useMinWidth(768);
   const isLg = useMinWidth(1024);
-  const [paying, setPaying] = useState(null); // the pack whose rest is being paid (fitness)
 
   // ── URL state ────────────────────────────────────────────────────────────────────────────────────
   const segParam = sp.get('seg');
@@ -66,7 +61,7 @@ const PackageListPanel = ({ packages, today, error, onRetry, onChanged, readOnly
 
   // ── Derived ──────────────────────────────────────────────────────────────────────────────────────
   const all = useMemo(() => packages || [], [packages]);
-  const stats = useMemo(() => stripStats(all, today, say), [all, today, say]);
+  const stats = useMemo(() => stripStats(all, today), [all, today]);
   const options = useMemo(() => ({
     type: uniqueOptions(all, (p) => p.packageTypeId, (p) => p.packageTypeName),
     service: uniqueOptions(all, (p) => p.serviceName !== '—' && p.serviceName, (p) => p.serviceName),
@@ -88,7 +83,7 @@ const PackageListPanel = ({ packages, today, error, onRetry, onChanged, readOnly
   }, [all, seg, hasDue, filters.type, filters.service, filters.seller, filters.branch, query, sort, today]);
 
   // ── Actions ──────────────────────────────────────────────────────────────────────────────────────
-  const remindUrl = (p) => (readOnly ? null : buildWhatsAppUrl(phoneOf(p), reminderText(p, today, orgName, say)));
+  const remindUrl = (p) => (readOnly ? null : buildWhatsAppUrl(phoneOf(p), reminderText(p, today, orgName)));
   const renew = (p) => onSell({ customer: { id: p.customerId || undefined, full_name: p.guestName, phone: phoneOf(p) }, typeId: p.packageTypeId });
   const canBook = !readOnly && !isOverall; // New booking is a single-branch page
   const book = useCallback((p) => navigate('?view=new-booking', {
@@ -96,7 +91,6 @@ const PackageListPanel = ({ packages, today, error, onRetry, onChanged, readOnly
   }), [navigate]);
   const rowAction = (p, status) => {
     if (readOnly) return null;
-    if (isFitness && p.dueAmount > 0) return { label: 'Take payment', primary: true, always: true, run: () => setPaying(p) };
     if (status === 'endsSoon') {
       const url = remindUrl(p);
       return url ? { label: 'Remind', icon: 'MessageSquare', href: url } : null;
@@ -107,10 +101,10 @@ const PackageListPanel = ({ packages, today, error, onRetry, onChanged, readOnly
   };
 
   // Needs you now: each button narrows the list (or, with exactly one package, acts on it directly).
-  const needs = useMemo(() => needsItems(all, today, say).map((it) => {
+  const needs = useMemo(() => needsItems(all, today).map((it) => {
     if (it.id === 'ending' && it.pkg) { const href = remindUrl(it.pkg); return href ? { ...it, href } : it; }
     return it;
-  }), [all, today, readOnly, orgName, say]); // eslint-disable-line react-hooks/exhaustive-deps
+  }), [all, today, readOnly, orgName]); // eslint-disable-line react-hooks/exhaustive-deps
   const needActive = hasDue ? 'due' : seg === 'ending' ? 'ending' : seg === 'last' ? 'last' : '';
   const onNeed = (id) => {
     if (!id) { patch({ seg: '', due: '' }, { push: true }); return; }
@@ -121,11 +115,11 @@ const PackageListPanel = ({ packages, today, error, onRetry, onChanged, readOnly
   };
 
   const exportCsv = useCallback(() => {
-    csvDownload(`${say('packages')}-${seg || 'all'}-${today}.csv`,
-      [say('Guest'), 'Phone', say('Package'), 'Service', `${wordBranchCap()}`, say('Sessions'), 'Left', 'Status', 'Valid until', 'Sold', 'Sold by', 'Price', 'Paid', 'Method', 'Due'],
+    csvDownload(`packages-${seg || 'all'}-${today}.csv`,
+      ['Guest', 'Phone', 'Package', 'Service', `${wordBranchCap()}`, 'Sessions', 'Left', 'Status', 'Valid until', 'Sold', 'Sold by', 'Price', 'Paid', 'Method', 'Due'],
       filtered.map((p) => [p.guestName, phoneOf(p), p.packageTypeName, p.serviceName, p.branchName, p.sessionsTotal, p.sessionsRemaining,
-        say(displayStatusLabel(p, today), p), p.expiryDate, p.issuedDate, p.issuedByName, p.finalAmount ?? p.paidAmount, p.paidAmount, p.paymentMethod || '', p.dueAmount || 0]));
-  }, [filtered, seg, today, say]);
+        displayStatusLabel(p, today), p.expiryDate, p.issuedDate, p.issuedByName, p.finalAmount ?? p.paidAmount, p.paidAmount, p.paymentMethod || '', p.dueAmount || 0]));
+  }, [filtered, seg, today]);
   useEffect(() => { registerExport({ run: exportCsv, disabled: !packages || filtered.length === 0 }); }, [exportCsv, packages, filtered.length, registerExport]);
   useEffect(() => () => registerExport(null), [registerExport]);
 
@@ -161,22 +155,22 @@ const PackageListPanel = ({ packages, today, error, onRetry, onChanged, readOnly
   // ── Render ───────────────────────────────────────────────────────────────────────────────────────
   const loading = !packages && !error;
   const strip = (
-    <LifecycleStrip segments={SEGMENTS.map((s) => ({ ...s, label: say(s.label) }))} stats={stats} selected={seg} loading={loading} ariaLabel={say('Package lifecycle')}
+    <LifecycleStrip segments={SEGMENTS} stats={stats} selected={seg} loading={loading} ariaLabel="Package lifecycle"
       onPick={(id, on) => patch({ seg: on ? 'all' : (id === 'active' ? '' : id) }, { push: true })} />
   );
 
   const chipValue = (k) => options[k].find((o) => o.id === filters[k])?.label;
   const chips = (
     <>
-      <FilterChip label={say('Package type')} value={filters.type} options={options.type} onChange={(v) => patch({ pt: v })} selectedLabel={chipValue('type')} />
+      <FilterChip label="Package type" value={filters.type} options={options.type} onChange={(v) => patch({ pt: v })} selectedLabel={chipValue('type')} />
       <FilterChip label="Service" value={filters.service} options={options.service} onChange={(v) => patch({ sv: v })} selectedLabel={chipValue('service')} />
       <FilterChip label="Sold by" value={filters.seller} options={options.seller} onChange={(v) => patch({ by: v })} selectedLabel={chipValue('seller')} />
       {isOverall && <FilterChip label={`${wordBranchCap()}`} value={filters.branch} options={options.branch} onChange={(v) => patch({ br: v })} selectedLabel={chipValue('branch')} />}
       {hasDue && <ClearableChip label="Has due" onClear={() => patch({ due: '' })} />}
     </>
   );
-  const sortMenu = <SortMenu sorts={Object.fromEntries(Object.entries(SORTS).map(([id, s]) => [id, { label: say(s.label) }]))} value={sort} onChange={(id) => patch({ sort: id === 'ends' ? '' : id })} />;
-  const searchBox = <SearchBox ref={searchRef} value={searchText} onChange={setSearchText} placeholder={say('Search guest, phone or package')} ariaLabel={say('Search packages')} />;
+  const sortMenu = <SortMenu sorts={SORTS} value={sort} onChange={(id) => patch({ sort: id === 'ends' ? '' : id })} />;
+  const searchBox = <SearchBox ref={searchRef} value={searchText} onChange={setSearchText} placeholder="Search guest, phone or package" ariaLabel="Search packages" />;
   // Below sm only the search sticks; the chips and sort scroll with the page so the pinned block stays small.
   const toolbar = isSm
     ? <div className="flex items-center gap-2 pt-3.5 pb-2 flex-wrap">{searchBox}{chips}<div className="ml-auto">{sortMenu}</div></div>
@@ -206,13 +200,13 @@ const PackageListPanel = ({ packages, today, error, onRetry, onChanged, readOnly
       const selected = p.id === openId;
       const action = showActions ? rowAction(p, status) : null;
       const d = daysUntil(p.expiryDate, today);
-      const warn = !dim && !p.courseId && d != null && d >= 0 && d <= ENDS_SOON_DAYS;
+      const warn = !dim && d != null && d >= 0 && d <= ENDS_SOON_DAYS;
       const fade = dim ? 'opacity-[.55]' : '';
       const sessionsLabel = status === 'usedUp' ? `All ${p.sessionsTotal} used`
         : status === 'expired' ? `${p.sessionsRemaining} unused`
           : <>{p.sessionsRemaining} left <span className="text-text-tertiary font-normal">of {p.sessionsTotal}</span></>;
       const validMain = status === 'usedUp' ? `Used up ${shortDate(p.lastRedeemedDate || p.expiryDate, today)}` : status === 'expired' ? `Ended ${shortDate(p.expiryDate, today)}` : longDate(p.expiryDate);
-      const validSub = status === 'usedUp' ? `valid to ${longDate(p.expiryDate)}` : status === 'expired' ? say(`${p.sessionsRemaining} session${p.sessionsRemaining === 1 ? '' : 's'} unused`, p) : relativeUntil(p.expiryDate, today);
+      const validSub = status === 'usedUp' ? `valid to ${longDate(p.expiryDate)}` : status === 'expired' ? `${p.sessionsRemaining} session${p.sessionsRemaining === 1 ? '' : 's'} unused` : relativeUntil(p.expiryDate, today);
       return (
         <tr key={p.id} data-package-id={p.id} data-status={status} tabIndex={0} aria-selected={selected || undefined}
           onClick={() => patch({ open: p.id })} onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) patch({ open: p.id }); }}
@@ -224,11 +218,6 @@ const PackageListPanel = ({ packages, today, error, onRetry, onChanged, readOnly
               <div className="min-w-0">
                 <div className="font-medium text-[13.5px] tracking-[-0.1px] text-text-primary truncate">{p.guestName}</div>
                 <div className="text-[12.5px] text-text-tertiary mt-0.5 truncate tabular-nums">{showPackage ? (phoneLabel(p) || '—') : p.packageTypeName}</div>
-                {!showPaid && isFitness && p.dueAmount > 0 && (
-                  <div className="text-[12.5px] mt-0.5 pb-1.5 font-medium text-text-primary tabular-nums">
-                    {npr(p.dueAmount)} to pay{!readOnly && <> · <button type="button" onClick={(e) => { e.stopPropagation(); setPaying(p); }} className="text-primary hover:underline max-md:min-h-11">Take payment</button></>}
-                  </div>
-                )}
               </div>
             </div>
           </td>
@@ -262,18 +251,18 @@ const PackageListPanel = ({ packages, today, error, onRetry, onChanged, readOnly
                 {(p.dueAmount > 0 || p.paymentMethod) && (
                   <div className="text-[12.5px] mt-0.5 whitespace-nowrap" data-paid-sub>
                     {p.dueAmount > 0
-                      ? <span className="inline-flex items-center gap-1.5 font-medium text-text-primary tabular-nums" data-due><i className="w-1.5 h-1.5 rounded-full bg-[#F59E0B]" />{npr(p.dueAmount)} {isFitness ? 'to pay' : 'due'}</span>
+                      ? <span className="inline-flex items-center gap-1.5 font-medium text-text-primary tabular-nums" data-due><i className="w-1.5 h-1.5 rounded-full bg-[#F59E0B]" />{npr(p.dueAmount)} due</span>
                       : <span className="text-text-tertiary">{p.paymentMethod}</span>}
                   </div>
                 )}
               </div>
             </td>
           )}
-          {isSm && <td className="h-[58px] border-b border-[#F1F1EF] pl-2"><span className={fade}><StatusPill status={status} say={say} pkg={p} /></span></td>}
+          {isSm && <td className="h-[58px] border-b border-[#F1F1EF] pl-2"><span className={fade}><StatusPill status={status} /></span></td>}
           <td className="h-[58px] border-b border-[#F1F1EF] pr-1">
             <div className="flex gap-1.5 justify-end items-center text-text-tertiary">
               {action && (
-                <span className={`${selected || action.always ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'} transition-opacity`}>
+                <span className={`${selected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'} transition-opacity`}>
                   {action.href ? (
                     <MiniLink href={action.href} icon={action.icon} data-row-action={action.label}>{action.label}</MiniLink>
                   ) : (
@@ -315,9 +304,9 @@ const PackageListPanel = ({ packages, today, error, onRetry, onChanged, readOnly
           </colgroup>
           <thead>
             <tr>
-              <th scope="col" className={`${th} text-left pl-2`} style={thTop}>{say('Guest')}</th>
-              {showPackage && <th scope="col" className={`${th} text-left`} style={thTop}>{say('Package')}</th>}
-              <th scope="col" className={`${th} text-left`} style={thTop}>{say('Sessions')}</th>
+              <th scope="col" className={`${th} text-left pl-2`} style={thTop}>Guest</th>
+              {showPackage && <th scope="col" className={`${th} text-left`} style={thTop}>Package</th>}
+              <th scope="col" className={`${th} text-left`} style={thTop}>Sessions</th>
               {showValid && <th scope="col" className={`${th} text-left`} style={thTop}>Valid until</th>}
               {showBranch && <th scope="col" className={`${th} text-left`} style={thTop}>{wordBranchCap()}</th>}
               {showPaid && <th scope="col" className={`${th} text-right pr-3`} style={thTop}>Paid</th>}
@@ -330,14 +319,13 @@ const PackageListPanel = ({ packages, today, error, onRetry, onChanged, readOnly
       )}
 
       {!loading && !error && filtered.length === 0 && (all.length === 0
-        ? <EmptyBlock title={say('No packages sold yet')} hint={say('Packages you sell to guests appear here.')} action={readOnly ? null : { label: say('Sell package'), run: () => onSell() }} />
-        : <EmptyBlock title={say('No packages match')} hint={anyFilter ? 'Try a different search or clear a filter.' : `Nothing is in “${say(segmentById(seg)?.label || '')}” right now.`} action={{ label: 'Clear filters', run: clearAll }} />)}
+        ? <EmptyBlock title="No packages sold yet" hint="Packages you sell to guests appear here." action={readOnly ? null : { label: 'Sell package', run: () => onSell() }} />
+        : <EmptyBlock title="No packages match" hint={anyFilter ? 'Try a different search or clear a filter.' : `Nothing is in “${segmentById(seg)?.label}” right now.`} action={{ label: 'Clear filters', run: clearAll }} />)}
       {!loading && !error && filtered.length > 0 && (
-        <div className="flex items-center h-[52px] text-[12.5px] text-text-tertiary tabular-nums">{say(`${filtered.length} package${filtered.length === 1 ? '' : 's'}`)}</div>
+        <div className="flex items-center h-[52px] text-[12.5px] text-text-tertiary tabular-nums">{filtered.length} package{filtered.length === 1 ? '' : 's'}</div>
       )}
 
-      {paying && <TakePackPayment pkg={paying} onClose={() => setPaying(null)} onSaved={(message) => { setPaying(null); notify(message); onChanged(); }} />}
-      {openId && !paying && (
+      {openId && (
         <PackageDetailPanel
           packageId={openId}
           today={today}

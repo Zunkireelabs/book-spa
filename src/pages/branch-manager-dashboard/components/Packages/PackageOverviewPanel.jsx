@@ -4,9 +4,8 @@ import Icon from '../../../../components/AppIcon';
 import { FilterChip, Menu } from '../../../../components/ui/ListToolbarKit';
 import { useMinWidth, useSlashFocus, SearchBox, RowSwitch, MiniButton, npr, csvDownload, ErrorBlock } from '../Area/listKit';
 import { updatePackageType } from '../../../../services/api';
-import { packWords, perSession, typeUsage, validityLabel } from '../../../../services/packagesView';
+import { perSession, typeUsage, validityLabel } from '../../../../services/packagesView';
 import { friendlyError } from '../../../../utils/friendlyError';
-import { useIndustry } from '../../../../hooks/useIndustry';
 import PackageTypePanel from './PackageTypePanel';
 
 const SHOW = { all: 'All', on: 'On sale', hidden: 'Hidden' };
@@ -16,8 +15,6 @@ const serviceLine = (t) => [t.service?.name, t.service?.duration_minutes ? `${t.
 // Package types (V20): the packages on offer, what one session costs against a single visit, how many guests hold each, and an
 // admin On sale switch. Turning a type off only hides it from Sell package; packages already sold are untouched.
 const PackageOverviewPanel = ({ packages, types, today, error, onRetry, onChanged, readOnly, role, stickyTop, onSell, notify, registerExport }) => {
-  const { isFitness } = useIndustry();
-  const say = packWords(isFitness);
   const isAdmin = role === 'admin' && !readOnly;
   const [sp, setSp] = useSearchParams();
   const isSm = useMinWidth(640);
@@ -54,10 +51,10 @@ const PackageOverviewPanel = ({ packages, types, today, error, onRetry, onChange
     setBusyId(null);
     if (err) {
       setOverrides((o) => ({ ...o, [t.id]: !next }));
-      notify(friendlyError(err, say('Could not change the package type.')), 'error');
+      notify(friendlyError(err, 'Could not change the package type.'), 'error');
       return;
     }
-    notify(next ? `${t.name} is on sale` : `${t.name} is hidden from ${say('Sell package')}`);
+    notify(next ? `${t.name} is on sale` : `${t.name} is hidden from Sell package`);
     await onChanged();
     setOverrides((o) => { const { [t.id]: _drop, ...rest } = o; return rest; });
   };
@@ -81,14 +78,14 @@ const PackageOverviewPanel = ({ packages, types, today, error, onRetry, onChange
   }, [types, query, service, show, overrides]);
 
   const exportCsv = useCallback(() => {
-    csvDownload(`${say('package-types')}-${today}.csv`,
-      ['Package', 'Service', 'Minutes', 'Sessions', 'Price', 'Per session', 'Single visit', 'Valid for (days)', 'Active guests', 'Sold', 'On sale'].map((h) => say(h)),
+    csvDownload(`package-types-${today}.csv`,
+      ['Package', 'Service', 'Minutes', 'Sessions', 'Price', 'Per session', 'Single visit', 'Valid for (days)', 'Active guests', 'Sold', 'On sale'],
       visible.map((t) => {
         const ps = perSession(t);
         return [t.name, t.service?.name || '', t.service?.duration_minutes || '', t.default_sessions ?? 'Open', t.standard_price ?? 'Set at sale',
           ps.per != null ? Math.round(ps.per) : '', ps.single ?? '', t.validity_days, usage[t.id]?.active || 0, usage[t.id]?.sold || 0, t.is_active ? 'Yes' : 'No'];
       }));
-  }, [visible, usage, today, say]);
+  }, [visible, usage, today]);
   useEffect(() => { registerExport({ run: exportCsv, disabled: !types || visible.length === 0 }); }, [exportCsv, types, visible.length, registerExport]);
   useEffect(() => () => registerExport(null), [registerExport]);
 
@@ -145,7 +142,7 @@ const PackageOverviewPanel = ({ packages, types, today, error, onRetry, onChange
             <div className={`pl-2 min-w-0 ${fade}`}>
               <div className="font-medium text-[13px] text-text-primary truncate">{typeTitle(t)}</div>
               <div className="text-[12.5px] text-text-tertiary mt-0.5 truncate">
-                {isSm ? serviceLine(t) || '—' : [say(t.default_sessions != null ? `${t.default_sessions} sessions` : 'Open sessions', t), t.standard_price != null ? npr(t.standard_price) : 'Price set at sale'].join(' · ')}
+                {isSm ? serviceLine(t) || '—' : [t.default_sessions != null ? `${t.default_sessions} sessions` : 'Open sessions', t.standard_price != null ? npr(t.standard_price) : 'Price set at sale'].join(' · ')}
               </div>
             </div>
           </td>
@@ -193,13 +190,13 @@ const PackageOverviewPanel = ({ packages, types, today, error, onRetry, onChange
     <div>
       <div ref={blockRef} className="sticky z-sticky-filter bg-white" style={{ top: stickyTop }}>
         <div className="flex items-center gap-2 pt-[18px] pb-2 flex-wrap">
-          <SearchBox ref={searchRef} value={searchText} onChange={setSearchText} placeholder={say('Search package or service')} ariaLabel={say('Search package types')} />
+          <SearchBox ref={searchRef} value={searchText} onChange={setSearchText} placeholder="Search package or service" ariaLabel="Search package types" />
           <FilterChip label="Service" value={service} options={serviceOptions} onChange={(v) => patch({ sv: v })} selectedLabel={serviceOptions.find((o) => o.id === service)?.label} />
           <div className="ml-auto flex items-center gap-2">
             {showMenu}
             {isAdmin && (
               <button type="button" onClick={() => setEditing('new')} className="h-8 px-3 rounded-md border border-border bg-white text-[13px] font-medium inline-flex items-center gap-1.5 hover:bg-[#FAFAF9] whitespace-nowrap">
-                <Icon name="Plus" size={14} />{say('New package type')}
+                <Icon name="Plus" size={14} />New package type
               </button>
             )}
           </div>
@@ -222,12 +219,12 @@ const PackageOverviewPanel = ({ packages, types, today, error, onRetry, onChange
           </colgroup>
           <thead>
             <tr>
-              <th scope="col" className={`${th} text-left pl-2`} style={thTop}>{say('Package')}</th>
-              {showSessions && <th scope="col" className={`${th} text-right pr-3`} style={thTop}>{say('Sessions')}</th>}
+              <th scope="col" className={`${th} text-left pl-2`} style={thTop}>Package</th>
+              {showSessions && <th scope="col" className={`${th} text-right pr-3`} style={thTop}>Sessions</th>}
               {showPrice && <th scope="col" className={`${th} text-right pr-3`} style={thTop}>Price</th>}
-              {showPer && <th scope="col" className={`${th} text-right pr-4`} style={thTop}>{say('Per session')}</th>}
+              {showPer && <th scope="col" className={`${th} text-right pr-4`} style={thTop}>Per session</th>}
               {showValid && <th scope="col" className={`${th} text-left`} style={thTop}>Valid for</th>}
-              {showGuests && <th scope="col" className={`${th} text-left`} style={thTop}>{say('Guests')}</th>}
+              {showGuests && <th scope="col" className={`${th} text-left`} style={thTop}>Guests</th>}
               <th scope="col" className={`${th} text-left`} style={thTop}>On sale</th>
               <th scope="col" className={th} style={thTop}><span className="sr-only">Actions</span></th>
             </tr>
@@ -241,13 +238,13 @@ const PackageOverviewPanel = ({ packages, types, today, error, onRetry, onChange
           <Icon name="Layers" size={28} className="text-[#B4B4BA] mx-auto mb-3" />
           {(types || []).length === 0 ? (
             <>
-              <p className="text-[14px] font-medium text-text-primary">{say('No package types yet')}</p>
-              <p className="text-[13px] text-text-tertiary mt-1">{say(isAdmin ? 'Create the packages you offer, then sell them to guests.' : 'An admin can add the packages you offer.')}</p>
-              {isAdmin && <button type="button" onClick={() => setEditing('new')} className="mt-3 text-[13px] font-medium text-primary hover:underline">{say('New package type')}</button>}
+              <p className="text-[14px] font-medium text-text-primary">No package types yet</p>
+              <p className="text-[13px] text-text-tertiary mt-1">{isAdmin ? 'Create the packages you offer, then sell them to guests.' : 'An admin can add the packages you offer.'}</p>
+              {isAdmin && <button type="button" onClick={() => setEditing('new')} className="mt-3 text-[13px] font-medium text-primary hover:underline">New package type</button>}
             </>
           ) : (
             <>
-              <p className="text-[14px] font-medium text-text-primary">{say('No package types match')}</p>
+              <p className="text-[14px] font-medium text-text-primary">No package types match</p>
               <p className="text-[13px] text-text-tertiary mt-1">Try a different search or clear a filter.</p>
               {anyFilter && <button type="button" onClick={() => { setSearchText(''); patch({ q: '', sv: '', show: '' }); }} className="mt-3 text-[13px] font-medium text-primary hover:underline">Clear filters</button>}
             </>
@@ -255,7 +252,7 @@ const PackageOverviewPanel = ({ packages, types, today, error, onRetry, onChange
         </div>
       )}
       {!loading && !error && visible.length > 0 && (
-        <p className="text-[12.5px] text-text-tertiary mt-3.5">{say('Turning a package off hides it from “Sell package”. Guests who already bought it keep their sessions.')}</p>
+        <p className="text-[12.5px] text-text-tertiary mt-3.5">Turning a package off hides it from &ldquo;Sell package&rdquo;. Guests who already bought it keep their sessions.</p>
       )}
 
       {isAdmin && editing && (

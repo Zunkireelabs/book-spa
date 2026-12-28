@@ -17,7 +17,7 @@ import { formatClockTime, formatHourLabel, formatClockRange } from '../../../../
 import SharedBookingLines from './SharedBookingLines';
 import { STATUS_DOT_COLOR, isClosedByBlocks } from '../../../../utils/todayStatusLine';
 import ClassCard from './ClassCard';
-import { classItem } from './classes';
+import { classItem, firstName } from './classes';
 import OverflowBadge from './OverflowBadge';
 import { overflowListBox } from './overflowList';
 import { useViewportWidth, PHONE_MAX } from '../../../../hooks/useViewportWidth';
@@ -250,9 +250,10 @@ const CalendarGrid = ({
   onOpenAssignList, // desktop: "Assign ›" link under the count in the Unassigned column header
   classes = NO_CLASSES, // fitness: group classes of the visible range, cancelled dates included
   onClassClick,
+  openClassId, // the class in the side panel
   canDragClass, // (cls) => boolean; undefined = nothing can be dragged
 }) => {
-  const { locationLabel } = useIndustry();
+  const { locationLabel, isFitness } = useIndustry();
   const scrollRef = useRef(null);
   const gridBodyRef = useRef(null);
   // ZNLY-696 Lock B (touch screens): two native scrollers. `scrollRef` (.calendar-grid-scroll) scrolls SIDEWAYS only and holds the header row;
@@ -1712,6 +1713,7 @@ const CalendarGrid = ({
                   drawnColId={col.id}
                   canDrag={!!canDragClass?.(booking.cls)}
                   onClick={onClassClick}
+                  selected={booking.cls.id === openClassId}
                   use24h={use24h}
                   style={{
                     top: timeToTop(booking.startTime) - clusterTop,
@@ -1741,6 +1743,7 @@ const CalendarGrid = ({
                   return o || info ? { ...booking, ...(o ? { availabilityNote: o.note } : {}), ...(info ? { _clientDay: info } : {}) } : booking;
                 })()}
                 columnMode={columnMode}
+                privateWith={isFitness ? (shadeTherapistId(col) ? booking.roomName : firstName(booking.therapistName)) || '' : null}
                 phone={phoneDay}
                 narrow={!!phoneLanes && phoneLanes.lanes > 1}
                 chipWidth={phoneLanes && phoneLanes.lanes > 1 ? (minColWidth - OVERLAP_PADDING * 2 - 2) / PHONE_MAX_LANES : minColWidth - OVERLAP_PADDING * 2}

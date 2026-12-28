@@ -70,7 +70,8 @@ it('"Every class day" is not offered when the drop changes the day', () => {
 it('a backward drag of a weekday shows the date the run really moves to', () => {
   const { getByText } = render(<EditClassPanel cls={{ ...cls, weekday: 3, slot_date: '2030-01-09', date: '2030-01-09' }} change={{ date: '2030-01-07', start: '09:00', therapistId: 't1', roomId: 'r1' }} branchId="b1" onClose={() => {}} onSaved={() => {}} />);
   fireEvent.click(getByText('Every Wednesday'));
-  expect(getByText(/Every Wednesday → Every Monday, from .*14 Jan/)).toBeTruthy();
+  expect(getByText(/^Every Monday, /)).toBeTruthy();
+  expect(getByText('Mon 14 Jan')).toBeTruthy();
 });
 
 it('a moved date dragged back to its weekday cannot be saved as a weekly move', () => {

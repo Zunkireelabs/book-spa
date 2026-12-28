@@ -3,10 +3,10 @@ import ClassPanel from './ClassPanel';
 import AddClassPanel from './AddClassPanel';
 import BookClassPanel from './BookClassPanel';
 import EditClassPanel from './EditClassPanel';
-import NewPackagePanel from '../Packages/NewPackagePanel';
+import SellPackPanel from '../Packages/SellPackPanel';
 import { CallListPanel } from './classPeople';
 
-// The calendar's class side panel: { type: 'view', cls, payFor } | { type: 'add', initial } | { type: 'edit', cls, change } | { type: 'book' } | { type: 'sell' } | { type: 'people', message, people }.
+// The calendar's class side panel: { type: 'view', cls, payFor } | { type: 'add', initial } | { type: 'edit', cls, change } | { type: 'book', date } | { type: 'sell' } | { type: 'people', message, people }.
 // onSaved: something was written and the panel is done; onChanged: the calendar must be read again, the panel stays.
 const ClassPanels = ({ panel, setPanel, branchId, canManage, guardRef, onSaved, onChanged, notify, onPrivateSession }) => {
   if (!panel) return null;
@@ -15,9 +15,9 @@ const ClassPanels = ({ panel, setPanel, branchId, canManage, guardRef, onSaved, 
   const saved = (message, people = []) => { setPanel(people?.length ? { type: 'people', message, people } : null); onSaved(message); };
   if (panel.type === 'people') return <CallListPanel message={panel.message} people={panel.people} onClose={close} />;
   if (panel.type === 'add') return <AddClassPanel branchId={branchId} initial={panel.initial} onClose={close} onSaved={saved} guardRef={guardRef} />;
-  if (panel.type === 'sell') return <NewPackagePanel onClose={close} onIssued={() => saved('Pack sold')} guardRef={guardRef} />;
+  if (panel.type === 'sell') return <SellPackPanel onClose={close} onIssued={(_, message) => saved(message)} guardRef={guardRef} />;
   if (panel.type === 'book') {
-    return <BookClassPanel branchId={branchId} onClose={close} guardRef={guardRef} onChanged={onChanged} onPrivateSession={onPrivateSession}
+    return <BookClassPanel branchId={branchId} date={panel.date} onClose={close} guardRef={guardRef} onChanged={onChanged} onPrivateSession={onPrivateSession}
       onSaved={(message, payIn) => { saved(message); if (payIn) setPanel({ type: 'view', cls: { id: payIn.sessionId }, payFor: payIn.bookingId }); }} />;
   }
   if (panel.type === 'edit') {

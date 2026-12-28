@@ -1,78 +1,56 @@
 import React, { useEffect, useState } from 'react';
 import { Field, SelectField, TextInput, TimeField, DateField, MoneyInput, Segmented, InlineError, formatShortDate } from 'components/ui/PanelFormKit';
 import Icon from 'components/AppIcon';
-import SplitPayment, { usePaymentQrs, splitPendingQr } from 'components/ui/SplitPayment';
 import { addCourseDate, bookMakeupClass, fetchAllBranches, fetchClassSessions, fetchPackage } from '../../../../services/api';
 import { useIndustry } from '../../../../hooks/useIndustry';
-import { useOrg } from '../../../../contexts/OrgContext';
 import { addDays, nepalNow } from '../../../../utils/nepalTime';
 import { wordBranchCap } from '../../../../utils/industryTerms';
-import { resolveTenders, round2, splitReason } from '../../../../utils/splitTenders';
+import { round2 } from '../../../../utils/splitTenders';
 import { MiniButton, npr } from '../Area/listKit';
-import { PackPayments } from '../Packages/packPayments';
+import { PackPayFields, PackPayments, usePackPay } from '../Packages/packPayments';
 import { ClashList, ClassChoices, ClassDays, useStaffAndStudios } from './classFormBits';
 import { AddButton, ClassPersonField } from './classPeople';
-import { CLASS_DAYS, hm, suggestedCoursePrice } from './classes';
+import { CLASS_DAYS, hm, roomOption, suggestedCoursePrice } from './classes';
 
 // The parts of the class panel that only a full course has. One payment books every class left, so a place is sold like a pack.
 
-// "Add to the full course". onJoin({ price, paid, tenders, dueHolder }) resolves to { error }.
+// What one place in a full course costs and how it is paid. The price is the one suggested for the classes left, unless it is changed.
+export function useCoursePay(course, name, person) {
+  const [price, setPrice] = useState(null); // null = the suggested price
+  useEffect(() => setPrice(null), [course?.id]);
+  const priceText = price ?? (course ? suggestedCoursePrice(course) : '');
+  const total = round2(priceText);
+  // a retry of the same sale keeps its request id, so it can never be taken twice; any change is a new sale
+  const pay = usePackPay({ total: total || 0, name, onEdit: person.renew, resetKey: course?.id });
+  const problem = !course ? 'Loading the course'
+    : String(priceText).trim() === '' || !(total >= 0) ? 'Enter the course price'
+    : course.price != null && total > course.price ? `The full course costs ${npr(course.price)}`
+    : pay.problem;
+  return {
+    ...pay, priceText, total, problem,
+    clear: () => { setPrice(null); pay.clear(); },
+    setPrice: (v) => { person.renew(); setPrice(v); },
+    sale: () => ({ price: total, paid: pay.now, dueHolder: pay.dueHolder, tenders: pay.now > 0 ? pay.tenders.map((t) => ({ amount: t.amount, payment_mode: t.paymentMode })) : null }),
+  };
+}
+
+export const courseBooks = (course) => (course.left === course.total ? `Books all ${course.total} classes` : `Books the ${course.left} ${course.left === 1 ? 'class' : 'classes'} left of ${course.total}`);
+
+// "Add to the full course". onJoin(sale) resolves to { error }.
 export const CourseJoin = ({ cls, person, busy, onJoin }) => {
   const { course } = cls;
-  const { paymentMethods } = useOrg();
-  const qrs = usePaymentQrs();
-  const [price, setPrice] = useState(null); // null = the suggested price
-  const [paid, setPaid] = useState(null);   // null = all of it
-  const [rows, setRows] = useState([{ amount: '', paymentMode: 'Cash' }]);
-  const [holder, setHolder] = useState('');
-  // a retry of the same sale keeps its request id, so it can never be taken twice; any change is a new sale
-  const edit = (set) => (v) => { person.renew(); set(v); };
-
+  const pay = useCoursePay(course, person.name, person);
   if (!course.left) return <p className="px-3 py-2.5 border border-border rounded-spa bg-background text-[13px] text-text-secondary">This course has no classes left.</p>;
-
-  const priceText = price ?? suggestedCoursePrice(course);
-  const paidText = paid ?? priceText;
-  const total = round2(priceText);
-  const now = round2(paidText);
-  const left = round2(total - now);
-  const problem = String(priceText).trim() === '' || !(total >= 0) ? 'Enter the course price'
-    : course.price != null && total > course.price ? `The full course costs ${npr(course.price)}`
-    : String(paidText).trim() === '' || !(now >= 0) ? 'Enter how much they pay now'
-    : left < 0 ? 'That is more than the course price'
-    : left > 0 && !holder.trim() ? 'Name who settles the rest'
-    : splitReason(rows, now, splitPendingQr(rows, qrs, now));
-
-  const join = async () => {
-    const r = await onJoin({
-      price: total, paid: now, dueHolder: left > 0 ? holder.trim() : null,
-      tenders: now > 0 ? resolveTenders(rows, now).map((t) => ({ amount: t.amount, payment_mode: t.paymentMode })) : null,
-    });
-    if (!r.error) { setPrice(null); setPaid(null); setHolder(''); setRows([{ amount: '', paymentMode: 'Cash' }]); }
-  };
-
+  const join = async () => { const r = await onJoin(pay.sale()); if (!r.error) pay.clear(); };
   return (
     <div className="border border-border rounded-spa p-3 space-y-3">
       <ClassPersonField person={person} branchId={cls.branch_id} id="course-add" title="Add to the full course" allowWalkIn={false} />
-      <p className="text-[13px] text-text-secondary">
-        {course.left === course.total ? `Books all ${course.total} classes.` : `Books the ${course.left} ${course.left === 1 ? 'class' : 'classes'} left of ${course.total}.`}
-      </p>
-      {person.touched && !person.problem && (
-        <>
-          <Field label="Course price" required id="course-price" hint={course.price != null && course.left < course.total ? 'Suggested for the classes left. You can change it.' : undefined}>
-            <MoneyInput id="course-price" value={priceText} onChange={edit(setPrice)} />
-          </Field>
-          <Field label="Paid amount" required id="course-paid">
-            <MoneyInput id="course-paid" value={paidText} onChange={edit(setPaid)} />
-          </Field>
-          {now > 0 && <SplitPayment rows={rows} onChange={edit(setRows)} total={now} paymentMethods={paymentMethods} qrs={qrs} idPrefix="course-pay" onSingleConfirm={join} submitDisabled={!!problem || busy} submitReason={problem} />}
-          {left > 0 && (
-            <Field label="Responsible person" required id="course-due" hint={`Who settles the remaining ${npr(left)}`}>
-              <TextInput id="course-due" value={holder} onChange={(e) => edit(setHolder)(e.target.value)} placeholder="Full name" />
-            </Field>
-          )}
-        </>
-      )}
-      <AddButton label="Add to course" person={person} problem={problem} busy={busy} onClick={join} />
+      <p className="text-xs text-text-secondary">{courseBooks(course)}.</p>
+      <Field label="Course price" id="course-price" hint="Suggested for the classes left. You can change it.">
+        <MoneyInput id="course-price" value={pay.priceText} onChange={pay.setPrice} />
+      </Field>
+      {person.touched && !person.problem && pay.total > 0 && <PackPayFields pay={pay} id="course" busy={busy} onPay={join} />}
+      <AddButton label="Add to class" person={person} problem={pay.problem} busy={busy} onClick={join} />
     </div>
   );
 };
@@ -101,20 +79,20 @@ export const MakeUpDate = ({ cls, onAdded }) => {
 
   return (
     <section aria-label="Make up this class" className="border border-border rounded-spa p-3 space-y-3">
-      <h4 className="text-[13px] font-body-medium text-text-primary">Make up this class</h4>
-      <Segmented options={[['extend', 'Extend the course'], ['replace', 'Replacement date']]} value={kind} onChange={(v) => { setKind(v); setClash(null); setError(''); }} />
-      {extend ? (
-        <p className="text-[13px] text-text-secondary">The course runs one class longer, to {formatShortDate(cls.course.extend_on)}.</p>
-      ) : (
+      <Field label="Make up this class" hint={extend ? `The course runs one class longer, to ${formatShortDate(cls.course.extend_on)}.` : 'Everyone in the course is booked on the new date.'}>
+        <Segmented options={[['extend', 'Extend the course'], ['replace', 'Replacement date']]} value={kind} onChange={(v) => { setKind(v); setClash(null); setError(''); }} />
+      </Field>
+      {!extend && (
         <>
-          <DateField label="Date" required min={nepalNow().today} value={f.date} onChange={set('date')} />
-          <TimeField label="Start time" required step={5} value={f.start} onChange={set('start')} />
-          <Field label={staffLabel} required><SelectField value={f.therapistId} onChange={set('therapistId')} options={therapists.map((t) => ({ value: t.id, label: t.name }))} placeholder={`Choose ${staffLabel.toLowerCase()}`} /></Field>
-          <Field label={locationLabel} required><SelectField value={f.roomId} onChange={set('roomId')} options={rooms.map((r) => ({ value: r.id, label: r.name }))} placeholder={`Choose ${locationLabel.toLowerCase()}`} /></Field>
+          <div className="grid grid-cols-2 gap-3">
+            <DateField label="Date" min={nepalNow().today} value={f.date} onChange={set('date')} />
+            <TimeField label="Start time" step={15} value={f.start} onChange={set('start')} />
+          </div>
+          <Field label={staffLabel}><SelectField value={f.therapistId} onChange={set('therapistId')} options={therapists.map((t) => ({ value: t.id, label: t.name }))} placeholder={`Pick the ${staffLabel.toLowerCase()}`} /></Field>
+          <Field label={locationLabel}><SelectField value={f.roomId} onChange={set('roomId')} options={rooms.map(roomOption)} placeholder={`Pick the ${locationLabel.toLowerCase()}`} /></Field>
           <InlineError message={loadError} />
         </>
       )}
-      <p className="text-xs text-text-secondary">Everyone who lost this class is booked on the new date.</p>
       <ClashList clashes={clash} />
       <InlineError message={error} />
       <MiniButton primary disabled={saving || !ready} onClick={save}>Add class</MiniButton>

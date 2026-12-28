@@ -29,7 +29,8 @@ import ReassignConfirmDialog from './ReassignConfirmDialog';
 import { MoveModeContext, movedCardKey } from './moveMode';
 import { canReorderColumns } from './calendarLayout';
 import { MoveTopBar, MoveBottomBar } from './MoveBars';
-import QuickCreatePanel from './QuickCreatePanel';
+import NewBookingPanel from './NewBookingPanel';
+import { NewBookingCheckout } from './BookPrivatePanel';
 import MoveBookingDialog from '../../../../components/ui/MoveBookingDialog';
 import { GuideNotice } from '../../../../components/ui/GuideCard';
 import { describeError } from '../../../../utils/errorGuide';
@@ -298,7 +299,7 @@ const OperationalCalendar = ({ branchId }) => {
 
   const {
     selectedBooking, setSelectedBooking, modalOpen, previewBooking, quickGuardRef, bookingGuardRef, blockGuardRef,
-    quickCreateSlot, retargetRequest, draftGhost, setDraftGhost,
+    quickCreateSlot, retargetRequest, draftGhost, setDraftGhost, collecting, setCollecting,
     choiceMenuSlot, setChoiceMenuSlot, addBlockSlot, setAddBlockSlot, editingBlock, setEditingBlock,
     blockDeleteRequest, setBlockDeleteRequest, lastBlockWasRoomOnly,
     transferModalTarget, setTransferModalTarget, editingTransferTherapist, setEditingTransferTherapist,
@@ -314,9 +315,9 @@ const OperationalCalendar = ({ branchId }) => {
   const handleNewClass = () => openClassPanel({ type: 'add', initial: {} }); // no slot was clicked: starts today, no day picked
   const { act: canRunClasses } = useClassAccess();
   const canBookClass = isFitness && canRunClasses && !isOverallBranch(branchId);
-  const handleBookClass = () => openClassPanel({ type: 'book' });
+  const handleBookClass = () => openClassPanel({ type: 'book', date: currentDate });
   // From the private session form: closing it also lets go of a waitlist entry it was opened for.
-  const handleSwitchToClass = () => runThroughPanelGuard(() => { handleQuickCreateClose(); setClassPanel({ type: 'book', nonce: Date.now() }); });
+  const handleSwitchToClass = () => runThroughPanelGuard(() => { handleQuickCreateClose(); setClassPanel({ type: 'book', date: currentDate, nonce: Date.now() }); });
   useEffect(() => { setClassPanel(null); }, [branchId]); // eslint-disable-line react-hooks/exhaustive-deps -- a class panel belongs to one location
   // ?class=<id>&date=<day> (a booking of a class, day close) opens that class; after the line above, which clears the panel on the first render too.
   const linkedClass = searchParams.get('class');
@@ -616,10 +617,11 @@ const OperationalCalendar = ({ branchId }) => {
             </div>
           )}
           {isFitness && canRunClasses && needAttendance(classes).map((c) => (
-            <div key={c.id} className="flex items-center gap-2 px-4 py-1.5 text-[13px] bg-background border-b border-border">
-              <span className="text-text-secondary">{c.name}, {formatClockTime(hm(c.start_time), use24h)} has ended.</span>
-              <button type="button" onClick={() => handleClassClick(c)} aria-label={`Take attendance for ${c.name}`} className="text-primary hover:underline max-md:min-h-11">Take attendance</button>
-            </div>
+            <button key={c.id} type="button" onClick={() => handleClassClick(c)} className="shrink-0 w-full flex items-center gap-2 px-4 py-1.5 min-h-[36px] max-md:min-h-11 border-b border-border bg-warning/10 text-left font-body text-[12.5px] text-[#92400e]">
+              <Icon name="ClipboardCheck" size={14} className="shrink-0" />
+              <span className="truncate"><b className="font-semibold">{c.name}</b> ended at {formatClockTime(hm(c.end_time), use24h)}. Tick who came, then close it.</span>
+              <span className="ml-auto font-semibold whitespace-nowrap">Take attendance ›</span>
+            </button>
           ))}
           {/* ZNLY-414: on a phone the colour key is a scroll row above the grid (the bottom bar covers anything below it) */}
           {isPhoneView && <CategoryColorLegend phone />}
@@ -691,6 +693,7 @@ const OperationalCalendar = ({ branchId }) => {
                   onDeleteManualBlock={viewOnly ? undefined : setBlockDeleteRequest}
                   onResizeManualBlock={viewOnly ? undefined : handleResizeManualBlock}
                   draftGhost={(quickCreateSlot || blockPanelOpen) && !draftGhost?.hidden ? draftGhost : null}
+                  openClassId={['view', 'edit'].includes(classPanel?.type) ? classPanel.cls?.id : null}
                   selectedBookingId={modalOpen ? (selectedBooking?.bookingId || previewBooking?.bookingId || previewBooking?.id || null) : null}
                   pickMode={!!rebookSource}
                   onEditManualBlock={viewOnly ? undefined : (range) => runThroughPanelGuard(() => openOnlyPanel(() => setEditingBlock({ blockId: range.blockId, day: range.day })))}
@@ -727,6 +730,7 @@ const OperationalCalendar = ({ branchId }) => {
               wl={waitlist}
               classWl={classWaitlist}
               onOpenClass={(id) => { setWaitlistSheetOpen(false); openClassPanel({ type: 'view', cls: { id } }); }}
+              onClassSpot={(message) => { showToast(message); refreshCalendar(); }}
               sheetOpen={waitlistSheetOpen}
               onCloseSheet={() => setWaitlistSheetOpen(false)}
               branchId={branchId}
@@ -739,7 +743,7 @@ const OperationalCalendar = ({ branchId }) => {
             />
 
             {/* Quick-create: docked at lg+ (shrinks the calendar), overlay below */}
-            <QuickCreatePanel
+            <NewBookingPanel
               slotInfo={quickCreateSlot}
               services={servicesCache}
               servicesLoading={servicesLoading}
@@ -942,6 +946,7 @@ const OperationalCalendar = ({ branchId }) => {
               disabled: !!choiceMenuSlot.reason && enforceStaffAvailability && !(['manager', 'admin'].includes(profile?.role) && choiceMenuSlot.reasonOverridable),
               note: 'not bookable',
             }]),
+            ...(isOverallBranch(branchId) ? [] : [{ key: 'block', label: 'Add block', icon: 'Ban', onSelect: () => openOnlyPanel(() => setAddBlockSlot(choiceMenuSlot)) }]),
             ...(canAddClass ? [{
               key: 'class', label: 'Add class', icon: 'Users',
               onSelect: () => openClassPanel({ type: 'add', initial: {
@@ -951,7 +956,6 @@ const OperationalCalendar = ({ branchId }) => {
                 roomId: choiceMenuSlot.colType === 'room' ? choiceMenuSlot.colId : '',
               } }),
             }] : []),
-            ...(isOverallBranch(branchId) ? [] : [{ key: 'block', label: 'Add block', icon: 'Ban', onSelect: () => openOnlyPanel(() => setAddBlockSlot(choiceMenuSlot)) }]),
             // Transfer is a therapist-column action for managers/admins only (the RPC enforces it too).
             ...(!isOverallBranch(branchId) && transfersAvailable && choiceMenuSlot.colType === 'therapist' && ['manager', 'admin'].includes(profile?.role) ? [{
               key: 'transfer',
@@ -967,6 +971,8 @@ const OperationalCalendar = ({ branchId }) => {
           ]}
         />
       )}
+
+      {collecting && <NewBookingCheckout booking={collecting} branchId={branchId} onNotice={showToast} onChanged={refreshCalendar} onClose={() => setCollecting(null)} />}
 
       <ClassPanels
         key={classPanel?.nonce}

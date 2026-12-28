@@ -6,7 +6,7 @@ import { useIndustry } from '../../../../hooks/useIndustry';
 import { nepalNow, addDays } from '../../../../utils/nepalTime';
 import { round2 } from '../../../../utils/splitTenders';
 import { npr } from '../Area/listKit';
-import { WEEKDAYS, weekdayOf, hasStarted, weeklyDates } from './classes';
+import { WEEKDAYS, weekdayOf, hasStarted, roomOption, weeklyDates } from './classes';
 import { ClashList, ClassTypeFields, EMPTY_TYPE, typeProblem, useCategories, useStaffAndStudios } from './classFormBits';
 
 const NEW = '__new';
@@ -17,8 +17,9 @@ const AddClassPanel = ({ branchId, initial = {}, onClose, onSaved, guardRef }) =
   const today = nepalNow().today;
   const day = initial.date && initial.date >= today ? initial.date : today;
   const [start0] = useState(() => ({
-    typeId: initial.typeId || '', kind: 'weekly', days: initial.date ? [weekdayOf(day)] : [], date: day, start: initial.time || '',
-    therapistId: initial.therapistId || '', roomId: initial.roomId || '', startsOn: day, ends: 'none', count: '12', endsOn: '', spots: null, price: '', makeups: false,
+    typeId: initial.typeId || '', kind: 'weekly', days: initial.date ? [weekdayOf(day)] : [], date: day, start: initial.time || '09:30',
+    therapistId: initial.therapistId, roomId: initial.roomId, // not picked = the first on the list
+    startsOn: day, ends: 'none', count: '12', endsOn: '', spots: null, price: '', makeups: false,
   }));
   const [f, setF] = useState(start0);
   const [type, setType] = useState(EMPTY_TYPE);
@@ -41,10 +42,13 @@ const AddClassPanel = ({ branchId, initial = {}, onClose, onSaved, guardRef }) =
     return () => { live = false; };
   }, []);
 
+  const therapistId = f.therapistId || therapists[0]?.id;
+  const roomId = f.roomId || rooms[0]?.id;
+
   const set = (k) => (v) => { setF((o) => ({ ...o, [k]: v, ...(k === 'roomId' ? { spots: null } : {}) })); setClash(null); setError(''); };
   const isNew = f.typeId === NEW;
   const picked = types.find((t) => t.id === f.typeId);
-  const room = rooms.find((r) => r.id === f.roomId);
+  const room = rooms.find((r) => r.id === roomId);
   const course = f.kind === 'course';
   const weekly = f.kind !== 'once';
   const ends = course ? 'count' : f.ends;
@@ -53,24 +57,27 @@ const AddClassPanel = ({ branchId, initial = {}, onClose, onSaved, guardRef }) =
   const run = { weekdays: f.days, startsOn: f.startsOn, start: f.start };
   const counted = weekly && ends === 'count' ? weeklyDates({ ...run, count: Number(f.count) || 0 }) : null;
   const endsOn = !weekly ? null : ends === 'date' ? f.endsOn || null : ends === 'count' ? counted[counted.length - 1] || null : null;
+  const runs = !weekly ? [] : counted || weeklyDates({ ...run, endsOn: ends === 'date' ? f.endsOn || null : null });
+  const last = weekly && ends !== 'none' ? runs[runs.length - 1] : null;
+  const over = room?.capacity > 0 && Number(spots) > room.capacity;
   const maxEnd = addDays(f.startsOn, 365);
 
   const problem = (() => {
-    if (!f.typeId) return 'Choose a class.';
+    if (!f.typeId) return 'Pick a class';
     if (isNew && typeProblem(type)) return typeProblem(type);
-    if (course && !(round2(f.price) > 0)) return 'Enter the course price.';
-    if (weekly && !f.days.length) return 'Pick at least one day.';
-    if (!f.start) return 'Pick a start time.';
-    if (!weekly && hasStarted(f.date, f.start)) return 'That time has passed.';
-    if (!f.therapistId) return `Choose the ${staffLabel.toLowerCase()}.`;
-    if (!f.roomId) return `Choose the ${locationLabel.toLowerCase()}.`;
-    if (!(Number(spots) >= 1)) return 'Enter the number of spots.';
-    if (room?.capacity > 0 && Number(spots) > room.capacity) return `${room.name} holds ${room.capacity}.`;
-    if (weekly && ends === 'count' && !(Number(f.count) >= 1)) return 'Enter the number of classes.';
-    if (weekly && ends === 'count' && counted.length < Number(f.count)) return 'That many classes run past one year. Use fewer.';
-    if (weekly && ends === 'date' && !f.endsOn) return 'Pick the last date.';
-    if (weekly && ends === 'date' && !weeklyDates({ ...run, endsOn: f.endsOn }).length) return 'No class falls before that date.';
-    if (weekly && endsOn > maxEnd) return 'A class can run at most one year ahead.';
+    if (weekly && !f.days.length) return 'Pick at least one day';
+    if (!f.start) return 'Pick a start time';
+    if (!weekly && hasStarted(f.date, f.start)) return 'Pick a time that has not passed';
+    if (!therapistId) return `Pick the ${staffLabel.toLowerCase()}`;
+    if (!roomId) return `Pick the ${locationLabel.toLowerCase()}`;
+    if (!(Number(spots) >= 1)) return 'Enter the spots';
+    if (room?.capacity > 0 && Number(spots) > room.capacity) return 'Too many spots for this studio';
+    if (weekly && ends === 'count' && !(Number(f.count) >= 1)) return 'Enter how many classes';
+    if (weekly && ends === 'count' && counted.length < Number(f.count)) return 'A class can run for up to one year';
+    if (weekly && ends === 'date' && !f.endsOn) return 'Pick the last day';
+    if (weekly && ends === 'date' && !weeklyDates({ ...run, endsOn: f.endsOn }).length) return 'No class falls before the last day';
+    if (weekly && endsOn > maxEnd) return 'A class can run for up to one year';
+    if (course && !(round2(f.price) > 0)) return 'Enter the course price';
     return '';
   })();
 
@@ -93,25 +100,25 @@ const AddClassPanel = ({ branchId, initial = {}, onClose, onSaved, guardRef }) =
     }
     const r = await createClass({
       branchId, serviceId, weekdays: weekly ? [...f.days].sort() : null, startsOn: weekly ? f.startsOn : null, date: weekly ? null : f.date,
-      start: f.start, therapistId: f.therapistId, roomId: f.roomId, spots: Number(spots), endsOn, skipClashes,
+      start: f.start, therapistId, roomId, spots: Number(spots), endsOn, skipClashes,
       coursePrice: course ? round2(f.price) : null, allowMakeups: course && f.makeups,
     });
     setSaving(false);
     if (r.error) { setError(r.error.message); return; }
     if (!r.data.success) { setClash(r.data.clashes); return; }
     if (course) { onSaved(`${name} added as a full course of ${r.data.created} ${r.data.created === 1 ? 'class' : 'classes'}`); return; }
-    onSaved(`${name} added ${weekly ? `every ${[...f.days].sort().map((d) => WEEKDAYS[d]).join(', ')}` : `on ${formatShortDate(f.date)}`}`);
+    onSaved(`${name} added ${weekly ? `every ${[...f.days].sort().map((d) => WEEKDAYS[d].slice(0, 3)).join(', ')}` : `on ${formatShortDate(f.date)}`}`);
   };
 
   const summary = [
-    weekly && `Starts ${formatShortDate(f.startsOn)}`,
-    course && (f.makeups ? 'Make-ups allowed' : 'No make-ups'),
-    weekly && !course && (f.ends === 'none' ? 'No end' : f.ends === 'count' ? `${f.count || 0} classes` : f.endsOn ? `Ends ${formatShortDate(f.endsOn)}` : 'No last date yet'),
+    weekly && `Starts ${formatShortDate(runs[0] || f.startsOn)}`,
+    weekly && !course && (f.ends === 'none' ? 'No end' : last && `Ends ${formatShortDate(last)}`),
     spots ? `${spots} spots` : 'Spots not set',
+    course && (f.makeups ? 'Make-ups allowed' : 'No make-ups'),
   ].filter(Boolean).join(' · ');
   const spotsField = (
-    <Field label="Spots" required id="class-spots">
-      <Stepper id="class-spots" ariaLabel="Spots" min={1} max={room?.capacity > 0 ? room.capacity : undefined} value={spots} onChange={set('spots')} />
+    <Field label="Spots" required={noCapacity} id="class-spots" error={over ? `${room.name} holds ${room.capacity}.` : ''} hint={room?.capacity > 0 ? `Up to ${room.capacity}.` : undefined}>
+      <Stepper id="class-spots" ariaLabel="Spots" min={1} max={room?.capacity > 0 ? room.capacity : undefined} value={spots} onChange={set('spots')} error={over} />
     </Field>
   );
   const classOptions = [
@@ -122,14 +129,13 @@ const AddClassPanel = ({ branchId, initial = {}, onClose, onSaved, guardRef }) =
   return (
     <PanelShell title="Add class" onClose={onClose} guardRef={guardRef} busy={saving}
       dirty={JSON.stringify(f) !== JSON.stringify(start0) || !!type.name || !!type.price} reason={problem}
-      primary={{ label: 'Add class', onClick: () => save(false), disabled: !!problem || loading, loading: saving }}>
+      primary={{ label: 'Add to calendar', onClick: () => save(false), disabled: !!problem || loading, loading: saving }}>
       <FormBody>
         <InlineError message={loadError || typesError} />
-        <Field label="Class" required>
-          <SelectField value={f.typeId} onChange={set('typeId')} options={classOptions} placeholder="Choose a class" />
+        <Field label="Class" required hint={picked ? `${picked.duration_minutes} min${picked.price_npr == null ? '' : ` · Drop-in ${npr(picked.price_npr)}`}. Change these in Settings, Classes & sessions.` : undefined}>
+          <SelectField value={f.typeId} onChange={set('typeId')} options={classOptions} placeholder="Pick a class" />
         </Field>
-        {picked && <p className="text-xs text-text-secondary">{picked.duration_minutes} min{course ? '' : ` · ${npr(picked.price_npr)}`}</p>}
-        {isNew && <ClassTypeFields value={type} onChange={setType} categories={categories} />}
+        {isNew && <div className="border border-border rounded-spa p-3 space-y-3"><ClassTypeFields value={type} onChange={setType} categories={categories} inForm /></div>}
         <Field label="Type" hint={course ? 'One payment books every class. No drop-ins.' : undefined}>
           <Segmented options={[['weekly', 'Weekly'], ['once', 'One time'], ['course', 'Full course']]} value={f.kind} onChange={set('kind')} />
         </Field>
@@ -141,8 +147,8 @@ const AddClassPanel = ({ branchId, initial = {}, onClose, onSaved, guardRef }) =
                 return (
                   <button key={name} type="button" aria-pressed={on} aria-label={name}
                     onClick={() => set('days')(on ? f.days.filter((x) => x !== d) : [...f.days, d])}
-                    className={`h-10 max-md:h-11 rounded-spa border text-[13px] font-body font-body-medium ${on ? 'bg-primary text-white border-primary' : 'bg-surface text-text-secondary border-border'}`}>
-                    {name.slice(0, 2)}
+                    className={`h-10 max-md:h-11 rounded-spa border text-[13px] font-medium spa-transition-fast ${on ? 'bg-primary border-primary text-white' : 'border-border text-text-secondary hover:bg-background'}`}>
+                    {name.slice(0, 3)}
                   </button>
                 );
               })}
@@ -152,48 +158,46 @@ const AddClassPanel = ({ branchId, initial = {}, onClose, onSaved, guardRef }) =
           <DateField label="Date" required min={today} value={f.date} onChange={set('date')} />
         )}
         {course && (
-          <>
+          <div className="grid grid-cols-2 gap-3">
             <Field label="Number of classes" required id="course-count" hint={endsOn ? `Ends ${formatShortDate(endsOn)}.` : undefined}>
               <Stepper id="course-count" ariaLabel="Number of classes" min={1} value={f.count} onChange={set('count')} />
             </Field>
             <Field label="Course price" required id="course-price" hint="For all the classes.">
               <MoneyInput id="course-price" value={f.price} onChange={set('price')} />
             </Field>
-          </>
+          </div>
         )}
-        <TimeField label="Start time" required step={5} value={f.start} onChange={set('start')} />
-        <Field label={staffLabel} required>
-          <SelectField value={f.therapistId} onChange={set('therapistId')} options={therapists.map((t) => ({ value: t.id, label: t.name }))} placeholder={`Choose ${staffLabel.toLowerCase()}`} />
+        <TimeField label="Start time" required step={15} value={f.start} onChange={set('start')} />
+        <Field label={staffLabel}>
+          <SelectField value={therapistId || ''} onChange={set('therapistId')} options={therapists.map((t) => ({ value: t.id, label: t.name }))} placeholder={`Pick the ${staffLabel.toLowerCase()}`} />
         </Field>
-        <Field label={locationLabel} required>
-          <SelectField value={f.roomId} onChange={set('roomId')} options={rooms.map((r) => ({ value: r.id, label: r.name }))} placeholder={`Choose ${locationLabel.toLowerCase()}`} />
+        <Field label={locationLabel}>
+          <SelectField value={roomId || ''} onChange={set('roomId')} options={rooms.map(roomOption)} placeholder={`Pick the ${locationLabel.toLowerCase()}`} />
         </Field>
         {noCapacity && spotsField}
 
         <div className="border border-border rounded-spa">
-          <button type="button" aria-expanded={more} onClick={() => setMore((v) => !v)} className="w-full flex items-center justify-between gap-2 px-3 py-2.5 text-left">
+          <button type="button" aria-expanded={more} onClick={() => setMore((v) => !v)} className="w-full min-h-[52px] px-3 py-2 flex items-center justify-between gap-3 text-left rounded-spa hover:bg-background outline-hidden focus-visible:ring-2 focus-visible:ring-primary/50">
             <span>
-              <span className="block text-[13px] font-body font-body-medium text-text-primary">More options</span>
-              <span className="block text-xs text-text-secondary">{summary}</span>
+              <span className="block text-[13px] font-medium text-text-primary">More options</span>
+              <span className="block text-[12.5px] text-text-tertiary">{summary}</span>
             </span>
             <Icon name={more ? 'ChevronUp' : 'ChevronDown'} size={16} className="text-text-secondary shrink-0" />
           </button>
           {more && (
-            <div className="px-3 pb-3 space-y-4">
+            <div className="border-t border-border p-3 space-y-4">
               {weekly && <DateField label="Start from" min={today} value={f.startsOn} onChange={set('startsOn')} />}
-              {course && <SwitchRow id="course-makeups" label="Allow make-up classes" description="Staff can book another class for someone who missed one." checked={f.makeups} onChange={set('makeups')} />}
               {weekly && !course && (
-                <Field label="Ends">
-                  <SelectField value={f.ends} onChange={set('ends')} options={[{ value: 'none', label: 'No end' }, { value: 'count', label: 'After N classes' }, { value: 'date', label: 'On a date' }]} />
+                <Field label="Ends" hint={last ? `${runs.length} ${runs.length === 1 ? 'class' : 'classes'}, ${formatShortDate(runs[0])} to ${formatShortDate(last)}.` : undefined}>
+                  <div className="space-y-2">
+                    <Segmented options={[['none', 'No end'], ['count', 'After'], ['date', 'On a date']]} value={f.ends} onChange={set('ends')} />
+                    {f.ends === 'count' && <div className="flex items-center gap-2 text-[13px]"><Stepper id="class-count" ariaLabel="Number of classes" min={1} max={366} value={f.count} onChange={set('count')} />classes</div>}
+                    {f.ends === 'date' && <DateField min={f.startsOn} max={maxEnd} value={f.endsOn} onChange={set('endsOn')} />}
+                  </div>
                 </Field>
               )}
-              {f.kind === 'weekly' && f.ends === 'count' && (
-                <Field label="Number of classes" id="class-count">
-                  <Stepper id="class-count" ariaLabel="Number of classes" min={1} value={f.count} onChange={set('count')} />
-                </Field>
-              )}
-              {f.kind === 'weekly' && f.ends === 'date' && <DateField label="Last date" min={f.startsOn} max={maxEnd} value={f.endsOn} onChange={set('endsOn')} />}
               {!noCapacity && spotsField}
+              {course && <SwitchRow id="course-makeups" label="Allow make-up classes" description="Staff can book another class for someone who missed one." checked={f.makeups} onChange={set('makeups')} />}
             </div>
           )}
         </div>

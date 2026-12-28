@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import QuickCreatePanel from './QuickCreatePanel';
+import NewBookingPanel from './NewBookingPanel';
+import { NewBookingCheckout } from './BookPrivatePanel';
 import { submitQuickCreate } from './quickCreateSubmit';
 import { useAvailabilityGuard } from '../../../../contexts/AvailabilityOverrideContext';
 import { fetchAttendance, fetchClassSessions, getCalendarBookings, updateBookingStatus } from '../../../../services/api';
@@ -14,6 +15,7 @@ export const CreateBookingHost = ({ slot, branchId, onClose, onBack, onCreated }
   const [data, setData] = useState(null);
   const svcStore = usePickerList('services', branchId, !!slot); // ZNLY-474: shared picker store, no fetch of its own
   const [absent, setAbsent] = useState({});
+  const [collecting, setCollecting] = useState(null); // booked with "Take payment now": { booking, done }
   const day = slot?.day;
 
   useEffect(() => {
@@ -29,9 +31,10 @@ export const CreateBookingHost = ({ slot, branchId, onClose, onBack, onCreated }
   }, [slot, branchId, day, isFitness]);
 
   if (!slot) return null;
+  if (collecting) return <NewBookingCheckout booking={collecting.booking} branchId={branchId} onClose={collecting.done} />;
   const therapists = data?.therapists || [];
   return (
-    <QuickCreatePanel
+    <NewBookingPanel
       slotInfo={slot}
       services={svcStore.data}
       servicesLoading={!svcStore.ready}
@@ -48,7 +51,8 @@ export const CreateBookingHost = ({ slot, branchId, onClose, onBack, onCreated }
         if (r.error) return { message: r.error, code: r.code, raw: r.raw, partial: r.partial, row: r.row };
         // A walk-in is already at the desk, so it starts Confirmed (never "late"); a failed confirm leaves a normal Pending booking.
         if (slot?.walkIn && r.bookingId) await updateBookingStatus({ bookingId: r.bookingId, newStatus: 'Confirmed' });
-        onCreated?.(r.toast, { bookingId: r.bookingId, bookingNumber: r.bookingNumber, bookingDate: formData.bookingDate });
+        const done = () => onCreated?.(r.toast, { bookingId: r.bookingId, bookingNumber: r.bookingNumber, bookingDate: formData.bookingDate });
+        if (formData.collect && r.bookingId) setCollecting({ booking: { ...formData.collect, bookingId: r.bookingId, bookingNumber: r.bookingNumber }, done }); else done();
         return null;
       }}
     />

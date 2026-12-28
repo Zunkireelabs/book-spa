@@ -15,52 +15,78 @@ import { PaymentLines } from '../Area/PaymentLines';
 import { packWords } from '../../../../services/packagesView';
 import { npr } from './packageBits';
 
-// Take (part of) what is left on a pack of a fitness studio, with the same three controls as selling one: amount, methods, responsible person.
-export const TakePackPayment = ({ pkg, onClose, onSaved }) => {
-  const { paymentMethods } = useOrg();
-  const qrs = usePaymentQrs();
-  const [amount, setAmount] = useState(String(pkg.dueAmount));
+// How a pack or a full course is paid: how much now, with which methods, and who settles the rest. Everything now and the customer are the defaults.
+// `total` changes with the pack; `resetKey` starts over. `mustPay`: paying nothing now makes no sense.
+export function usePackPay({ total, name = '', mustPay = false, onEdit, resetKey }) {
+  const [paid, setPaid] = useState(null);     // null = all of it
   const [rows, setRows] = useState([{ amount: '', paymentMode: 'Cash' }]);
-  const [holder, setHolder] = useState(pkg.dueHolderName || '');
+  const [holder, setHolder] = useState(null); // null = `name`
+  const qrs = usePaymentQrs();
+  const clear = () => { setPaid(null); setRows([{ amount: '', paymentMode: 'Cash' }]); setHolder(null); };
+  useEffect(clear, [resetKey]);
+  const edit = (set) => (v) => { onEdit?.(); set(v); };
+
+  const paidText = paid ?? String(total);
+  const due = holder ?? name;
+  const now = round2(paidText);
+  const left = round2(total - now);
+  const problem = String(paidText).trim() === '' || !(now >= 0) || (mustPay && !now) ? 'Enter how much they pay now'
+    : left < 0 ? `Only ${npr(total)} is left to pay`
+    : left > 0 && !due.trim() ? 'Name who settles the due'
+    : splitReason(rows, now, splitPendingQr(rows, qrs, now));
+  return {
+    paidText, due, total, now, left, rows, qrs, problem, clear, setPaid: edit(setPaid), setRows: edit(setRows), setHolder: edit(setHolder),
+    dueHolder: left > 0 ? due.trim() : null, tenders: now > 0 ? resolveTenders(rows, now) : [],
+  };
+}
+
+export const PackPayFields = ({ pay, id, busy, onPay }) => {
+  const { paymentMethods } = useOrg();
+  const over = pay.left < 0;
+  return (
+    <>
+      <Field label="Paid amount" id={`${id}-paid`} error={over ? `Only ${npr(pay.total)} is left to pay.` : undefined}>
+        <MoneyInput id={`${id}-paid`} value={pay.paidText} onChange={pay.setPaid} error={over} />
+      </Field>
+      {pay.now > 0 && !over && <SplitPayment rows={pay.rows} onChange={pay.setRows} total={pay.now} paymentMethods={paymentMethods} qrs={pay.qrs} idPrefix={`${id}-pay`} onSingleConfirm={onPay} submitDisabled={!!pay.problem || busy} submitReason={pay.problem} />}
+      {pay.left > 0 && (
+        <Field label="Responsible person" required id={`${id}-due`} hint={`Who settles the remaining ${npr(pay.left)}`}>
+          <TextInput id={`${id}-due`} value={pay.due} onChange={(e) => pay.setHolder(e.target.value)} placeholder="Full name" />
+        </Field>
+      )}
+    </>
+  );
+};
+
+// Take (part of) what is left on a pack or a full course.
+export const TakePackPayment = ({ pkg, onClose, onSaved }) => {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const requestId = useRef(crypto.randomUUID()); // a retry keeps it, so the money is never taken twice; any change is a new payment
-  const edit = (set) => (v) => { requestId.current = crypto.randomUUID(); setError(''); set(v); };
 
-  const paid = round2(amount);
-  const left = round2(pkg.dueAmount - paid);
-  const reason = !(paid > 0) ? 'Enter the amount'
-    : left < 0 ? `Only ${npr(pkg.dueAmount)} is left to pay`
-    : left > 0 && !holder.trim() ? 'Name who settles the rest'
-    : splitReason(rows, paid, splitPendingQr(rows, qrs, paid));
+  const pay = usePackPay({ total: Number(pkg.dueAmount), name: pkg.dueHolderName || pkg.guestName, mustPay: true, onEdit: () => { requestId.current = crypto.randomUUID(); setError(''); } });
+  const reason = pay.problem;
 
   const submit = async () => {
     if (saving || reason) return;
     setSaving(true); setError('');
     const r = await collectPackPayment({
-      packageId: pkg.id, requestId: requestId.current, dueHolder: left > 0 ? holder.trim() : null,
-      tenders: resolveTenders(rows, paid).map((t) => ({ amount: t.amount, payment_mode: t.paymentMode })),
+      packageId: pkg.id, requestId: requestId.current, dueHolder: pay.dueHolder,
+      tenders: pay.tenders.map((t) => ({ amount: t.amount, payment_mode: t.paymentMode })),
     });
     setSaving(false);
     if (r.error) { setError(r.error.message); return; }
-    onSaved(`${npr(paid)} taken from ${pkg.guestName}`);
+    onSaved(`${npr(pay.now)} taken from ${pkg.guestName}${pay.left > 0 ? `. ${npr(pay.left)} left to pay.` : ''}`);
   };
 
   return (
-    <PanelShell title="Take payment" onClose={onClose} busy={saving} reason={reason}
-      primary={{ label: saving ? 'Saving…' : splitPrimaryLabel(rows, qrs, paid, `Take ${npr(paid)}`), onClick: submit, disabled: !!reason, loading: saving }}>
+    <PanelShell title={`Take payment from ${pkg.guestName}`} onClose={onClose} busy={saving} reason={reason}
+      primary={{ label: saving ? 'Saving…' : splitPrimaryLabel(pay.rows, pay.qrs, pay.now, `Take ${npr(pay.now)}`), onClick: submit, disabled: !!reason, loading: saving }}>
       <FormBody>
         <InlineError message={error} />
-        <InfoRows rows={[['Customer', pkg.guestName], [pkg.courseId ? 'Full course' : 'Pack', pkg.packageTypeName], ['Price', npr(pkg.finalAmount)], ['Paid so far', npr(pkg.paidAmount)], ['Left to pay', npr(pkg.dueAmount), 'total']]} />
-        <Field label="Paid amount" id="pack-paid" required>
-          <MoneyInput id="pack-paid" value={amount} onChange={edit(setAmount)} />
-        </Field>
-        {paid > 0 && <SplitPayment rows={rows} onChange={edit(setRows)} total={paid} paymentMethods={paymentMethods} qrs={qrs} idPrefix="pack-pay" onSingleConfirm={submit} submitDisabled={!!reason} submitReason={reason} />}
-        {left > 0 && (
-          <Field label="Responsible person" required id="pack-due" hint={`Who settles the remaining ${npr(left)}`}>
-            <TextInput id="pack-due" value={holder} onChange={(e) => edit(setHolder)(e.target.value)} placeholder="Full name" />
-          </Field>
-        )}
+        <InfoRows rows={[[pkg.packageTypeName, npr(pkg.finalAmount)], ['Paid', npr(pkg.paidAmount)], ['Left to pay', npr(pkg.dueAmount), 'total']]} />
+        <PackPayFields pay={pay} id="pack" busy={saving} onPay={submit} />
+        {pkg.paidAmount > 0 && <Field label="Paid so far"><PackPayments pkg={pkg} /></Field>}
       </FormBody>
     </PanelShell>
   );

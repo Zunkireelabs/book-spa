@@ -21923,6 +21923,12 @@ export const saveClassSettings = ({ cancelHours = null, dropIns = null }) =>
 // → { packs: [{ id, name, left, total, ends_on }], drop_ins, price }: what this customer can pay this class with.
 export const fetchClassPayOptions = (sessionId, customerId) =>
   classRpc('class_pay_options', { p_session: sessionId, p_customer: customerId }, "Couldn't load how they can pay.");
+// A private session of a fitness studio (migration-552): the packs one customer can use that day, and the pack a booking plans to use at checkout.
+export const fetchPrivatePayOptions = ({ branchId, serviceId, customerId, date }) =>
+  classRpc('private_pay_options', { p_branch: branchId, p_service: serviceId, p_customer: customerId, p_date: date }, "Couldn't load how they can pay.");
+export const planBookingPack = (bookingId, packageId) =>
+  classRpc('booking_plan_pack', { p_booking: bookingId, p_package: packageId }, "Couldn't save the pack.");
+export const fetchPlannedPack = (bookingId) => classRpc('booking_planned_pack', { p_booking: bookingId }, "Couldn't load the pack.");
 export const giveBackClass = (bookingId) => classRpc('class_give_back', { p_booking: bookingId }, "Couldn't give the class back. Please try again.");
 export const saveClassPackType = ({ id = null, name, serviceIds, sessions, price, days, active = true }) =>
   classRpc('class_pack_type_save', { p_id: id, p_name: name, p_service_ids: serviceIds, p_sessions: sessions, p_price: price, p_days: days, p_active: active },

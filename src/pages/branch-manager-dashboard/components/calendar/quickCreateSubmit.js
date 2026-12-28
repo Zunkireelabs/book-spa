@@ -1,5 +1,5 @@
 import { visitUpdate } from '../../../../services/visitApi';
-import { createBooking, createBookingGroup, joinVisitOfBooking } from '../../../../services/api';
+import { createBooking, createBookingGroup, joinVisitOfBooking, planBookingPack } from '../../../../services/api';
 import { friendlyError } from '../../../../utils/friendlyError';
 import { wordBranch } from '../../../../utils/industryTerms';
 import { layoutSequential, runsPastMidnight } from '../../../../utils/comboSequence';
@@ -157,5 +157,10 @@ export async function submitQuickCreate({ formData, branchId, guard, joinVisitOf
   if (result.data?._therapistAssignmentWarning) {
     return { toast: { msg: `Booking created, but: ${result.data._therapistAssignmentWarning}`, type: 'error' }, bookingId: result.data?.id, bookingNumber: result.data?.booking_number };
   }
-  return { toast: { msg: 'Booking created successfully' }, bookingId: result.data?.id, bookingNumber: result.data?.booking_number, visitId };
+  // A private session paid with a pack: the booking remembers it for the checkout. The booking stays when that fails.
+  if (formData.packageId) {
+    const plan = await planBookingPack(result.data?.id, formData.packageId);
+    if (plan.error) return { toast: { msg: `Booked, but the pack was not saved with it: ${plan.error.message} Pick the pack at checkout.`, type: 'error' }, bookingId: result.data?.id, bookingNumber: result.data?.booking_number, visitId };
+  }
+  return { toast: { msg: formData.doneMessage || 'Booking created successfully' }, bookingId: result.data?.id, bookingNumber: result.data?.booking_number, visitId };
 }

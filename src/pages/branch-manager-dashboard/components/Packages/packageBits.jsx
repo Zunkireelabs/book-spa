@@ -9,7 +9,7 @@ export { longDate, shortDate, tileDate, npr, initialsOf, Avatar, MiniButton, csv
 export const phoneOf = (p) => p.customerPhone || (/\d{6,}/.test(String(p.guestInfo || '').replace(/\D/g, '')) ? p.guestInfo : '') || '';
 export const phoneLabel = (p) => { const raw = phoneOf(p); return raw ? (formatPhoneGrouped(raw) || raw) : ''; };
 
-export const StatusPill = ({ status, say, pkg }) => <BaseStatusPill status={status} config={{ [status]: { ...DISPLAY_STATUS[status], label: say(DISPLAY_STATUS[status].label, pkg) } }} />;
+export const StatusPill = ({ status }) => <BaseStatusPill status={status} config={DISPLAY_STATUS} />;
 
 // Tick meter: one tick per session (used = grey, left = green, the last one gold), or one continuous bar past 12 sessions.
 const TICK = { used: '#E4E4E1', left: '#6E9A66', last: '#E7B93E' };

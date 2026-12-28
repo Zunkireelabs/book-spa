@@ -6,6 +6,8 @@ import { dropColumnId, formatTimeFromSlot } from './calendarDates';
 export const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 // The days shown at once when picking a class to book someone into.
 export const CLASS_DAYS = 14;
+export const firstName = (name) => String(name || '').split(' ')[0];
+export const roomOption = (r) => ({ value: r.id, label: r.capacity > 0 ? `${r.name} · holds ${r.capacity}` : r.name });
 export const weekdayOf = (ymd) => new Date(`${ymd}T00:00:00Z`).getUTCDay();
 export const hm = (t) => String(t || '').slice(0, 5);
 export const toMinutes = (t) => { const [h, m] = hm(t).split(':').map(Number); return h * 60 + m; };
@@ -17,8 +19,8 @@ export const canManageClasses = (role) => role === 'manager' || role === 'admin'
 export function classAddOptions({ isFitness, role, overall, book, addClass, sellPack }) {
   if (!isFitness || role === 'admin_viewer' || overall) return undefined;
   return [
-    { key: 'booking', label: 'Booking', icon: 'CalendarPlus', run: book },
-    ...(canManageClasses(role) ? [{ key: 'class', label: 'Class', icon: 'Users', run: addClass }, { key: 'pack', label: 'Sell pack', icon: 'Layers', run: sellPack }] : []),
+    { key: 'booking', label: 'Booking', icon: 'UserPlus', run: book },
+    ...(canManageClasses(role) ? [{ key: 'class', label: 'Class', icon: 'CalendarPlus', run: addClass }, { key: 'pack', label: 'Sell pack', icon: 'Layers', run: sellPack }] : []),
   ];
 }
 
@@ -110,8 +112,7 @@ export function whyNoAdd(cls, now = nepalNow()) {
   if (cls.status === 'cancelled') return 'This class is cancelled, so no one can be added.';
   if (cls.status === 'closed') return 'This class is closed, so no one can be added.';
   if (cls.day_closed) return 'This day is closed, so no one can be added.';
-  if (cls.booked >= cls.spots && cls.course_id) return 'This class is full, so no one can join the full course.';
-  if (cls.booked >= cls.spots) return `This class is full.${hasStarted(cls.date, cls.start_time, now) ? '' : ' Cancel someone to free a spot, or add people to the waitlist.'}`;
+  if (cls.booked >= cls.spots) return `This class is full.${hasStarted(cls.date, cls.start_time, now) ? ' No one else can be added.' : ' Cancel someone to free a spot.'}`;
   return '';
 }
 

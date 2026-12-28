@@ -1,14 +1,16 @@
 import React, { useEffect, useState } from 'react';
+import { Checkbox } from 'components/ui/Checkbox';
 import { Field, InlineError, RadioCards, formatShortDate } from 'components/ui/PanelFormKit';
 import { fetchClassPayOptions } from '../../../../services/api';
 import { useOrg } from '../../../../contexts/OrgContext';
-import { npr } from '../Area/listKit';
+import { MiniButton, npr } from '../Area/listKit';
 
 const STUDIO = 'studio';
 
 // How one customer pays for one class. The database lists the packs that class_book would accept, soonest to end first; the first is preselected.
 // customerId null = a walk-in or a new customer: they have no packs. firstPick = a pack just sold to them.
-export function useClassPay(sessionId, customerId, firstPick = null) {
+// A private session gives its own `read` (and may always be paid at the studio); its `sessionId` is any key that changes with the answer.
+export function useClassPay(sessionId, customerId, firstPick = null, { read = fetchClassPayOptions, dropIns: ownDropIns } = {}) {
   const { classDropIns } = useOrg();
   const keyOf = (id) => `${sessionId}|${id || ''}`;
   const key = keyOf(customerId);
@@ -19,7 +21,7 @@ export function useClassPay(sessionId, customerId, firstPick = null) {
     setGot(null);
     if (!sessionId || !customerId) return undefined;
     let live = true;
-    fetchClassPayOptions(sessionId, customerId).then((r) => { if (live) setGot({ key, error: r.error?.message || '', packs: r.data?.packs || [], dropIns: r.data?.drop_ins }); });
+    read(sessionId, customerId).then((r) => { if (live) setGot({ key, error: r.error?.message || '', packs: r.data?.packs || [], dropIns: r.data?.drop_ins }); });
     return () => { live = false; };
   }, [sessionId, customerId, round]); // eslint-disable-line react-hooks/exhaustive-deps -- key is made of the first two
 
@@ -27,7 +29,7 @@ export function useClassPay(sessionId, customerId, firstPick = null) {
   const loading = !!sessionId && !!customerId && !answer;
   const error = answer?.error || '';
   const packs = answer?.packs || [];
-  const dropIns = answer?.dropIns ?? classDropIns;
+  const dropIns = answer?.dropIns ?? ownDropIns ?? classDropIns;
   const values = [...packs.map((p) => p.id), ...(dropIns ? [STUDIO] : [])];
   const value = pick?.key === key && values.includes(pick.value) ? pick.value : values[0] || '';
   return {
@@ -40,8 +42,10 @@ export function useClassPay(sessionId, customerId, firstPick = null) {
   };
 }
 
-// "Pays with". `price` is null for a login that may not see prices. onSell: given to those who may sell packs.
-export const PayPicker = ({ pay, price, onChange, onSell }) => (
+// "Pays with". `price` is null for a login that may not see prices. onSell: given to those who may sell packs; onNow: to those who may take money.
+// `thing`: what the packs are for.
+export const PayPicker = ({ pay, price, onChange, onSell, now, onNow, thing = 'class' }) => (
+  <>
   <Field label="Pays with">
     {pay.loading ? <p className="text-[13px] text-text-secondary">Loading…</p> : pay.error ? (
       <>
@@ -49,15 +53,22 @@ export const PayPicker = ({ pay, price, onChange, onSell }) => (
         <button type="button" onClick={pay.reload} className="text-[13px] font-body-medium text-primary hover:underline max-md:min-h-11">Try again</button>
       </>
     ) : (
-      <div className="space-y-2">
+      <>
         {pay.value ? (
           <RadioCards label="Pays with" value={pay.value} onChange={(v) => { pay.choose(v); onChange?.(); }} options={[
-            ...pay.packs.map((p) => ({ value: p.id, title: p.name, detail: `${p.left} of ${p.total} classes left · until ${formatShortDate(p.ends_on)}` })),
+            ...pay.packs.map((p) => ({ value: p.id, title: p.name, detail: `${p.left} of ${p.total} left · ends ${formatShortDate(p.ends_on).replace(/^\w+ /, '')}` })),
             ...(pay.dropIns ? [{ value: STUDIO, title: 'Pay at studio', detail: price != null ? npr(price) : '' }] : []),
           ]} />
-        ) : <p className="text-[13px] text-text-secondary">No pack for this class, and drop-ins are switched off.</p>}
-        {!pay.packs.length && onSell && <button type="button" onClick={onSell} className="text-[13px] font-body-medium text-primary hover:underline max-md:min-h-11">Sell a pack</button>}
-      </div>
+        ) : null}
+        {!pay.packs.length && (
+          <div className={`${pay.value ? 'mt-2 ' : ''}flex items-center justify-between gap-3`}>
+            <span className="text-xs text-text-secondary">No pack for this {thing}{pay.dropIns ? '.' : ', and drop-ins are switched off.'}</span>
+            {onSell && <MiniButton onClick={onSell}>Sell a pack</MiniButton>}
+          </div>
+        )}
+      </>
     )}
   </Field>
+  {pay.atStudio && onNow && <Checkbox checked={now} onChange={(e) => onNow(e.target.checked)} label="Take payment now" />}
+  </>
 );

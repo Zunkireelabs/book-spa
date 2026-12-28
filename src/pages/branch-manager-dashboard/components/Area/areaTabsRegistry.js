@@ -79,8 +79,8 @@ export const AREAS = [
     description: () => 'Packages you sell and the ones customers hold.',
     selfHeader: true,
     tabs: [
-      { view: 'packages', label: packLabel('Guest packages'), roles: MGR_ADMIN_VIEWER },
-      { view: 'package-overview', label: packLabel('Package types'), roles: MGR_ADMIN_VIEWER },
+      { view: 'packages', label: ({ industryType }) => (industryType === 'fitness' ? 'Customers' : 'Guest packages'), roles: MGR_ADMIN_VIEWER },
+      { view: 'package-overview', label: ({ industryType }) => (industryType === 'fitness' ? 'What you sell' : 'Package types'), roles: MGR_ADMIN_VIEWER },
     ],
   },
   // Flagged areas: only present when the feature is on.

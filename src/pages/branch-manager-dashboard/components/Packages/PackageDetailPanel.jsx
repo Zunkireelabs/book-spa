@@ -14,6 +14,8 @@ import { buildWhatsAppUrl } from '../../../../utils/checkoutReceipt';
 import { nepalNow } from '../../../../utils/customerDirectory';
 import { PackPayments, TakePackPayment } from './packPayments';
 import { Avatar, MiniButton, StatusPill, longDate, shortDate, tileDate, timeLeft, npr, phoneOf, phoneLabel } from './packageBits';
+import { StatusPill as BaseStatusPill } from '../Area/listKit';
+import { PACK_STATUS, packStatus } from './packText';
 
 const SECTION = 'text-[11.5px] text-text-tertiary font-medium uppercase tracking-wider mb-2 flex items-baseline justify-between gap-3';
 
@@ -116,7 +118,7 @@ const PackageDetailPanel = ({ packageId, today: todayProp, readOnly = false, can
                   {profileUrl
                     ? <Link to={profileUrl} className="text-[17px] font-semibold tracking-[-0.3px] text-text-primary hover:text-primary hover:underline truncate">{pkg.guestName}</Link>
                     : <span className="text-[17px] font-semibold tracking-[-0.3px] text-text-primary truncate">{pkg.guestName}</span>}
-                  <StatusPill status={status} say={words} pkg={pkg} />
+                  {isFitness ? <BaseStatusPill status={packStatus(pkg, today)} config={PACK_STATUS} /> : <StatusPill status={status} />}
                 </div>
                 <p className="text-[12.5px] text-text-tertiary mt-0.5 tabular-nums">
                   {phoneLabel(pkg) || 'No phone on file'}

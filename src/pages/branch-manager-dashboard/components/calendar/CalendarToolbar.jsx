@@ -366,7 +366,7 @@ const CalendarToolbar = ({
           <div className="relative" ref={refs.add}>
             <button type="button" onClick={() => toggle('add')} aria-haspopup="menu" aria-expanded={open === 'add'}
               className="h-9 px-3.5 flex items-center justify-center gap-1.5 text-[13px] font-body font-body-medium text-white bg-primary hover:bg-primary/90 rounded-spa spa-transition-fast whitespace-nowrap">
-              <Icon name="Plus" size={14} />Add
+              Add<Icon name={open === 'add' ? 'ChevronUp' : 'ChevronDown'} size={14} />
             </button>
             {open === 'add' && (
               <div role="menu" className="absolute right-0 top-full mt-1 w-44 bg-surface border border-border rounded-spa-lg shadow-spa-elevated z-dropdown py-1">

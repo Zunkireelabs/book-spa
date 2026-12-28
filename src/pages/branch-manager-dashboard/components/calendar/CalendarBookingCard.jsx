@@ -72,7 +72,7 @@ export function canDragBooking(booking, viewOnly = false, ownOnly = false, colum
   return true;
 }
 
-const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'therapist', onResize, isSelected = false, onSelect, isPanelSelected = false, isLinkedActive = false, onSharedActivate, onSharedDeactivate, onClientActivate, onClientDeactivate, sameClient = false, hideSensitive = false, use24h = false, outsideHours = null, phone = false, narrow = false, chipWidth = 0, extendEnabled = false, onExtend, pxPerMin = 2 }) => {
+const CalendarBookingCard = ({ booking, privateWith = null, style, onClick, columnMode = 'therapist', onResize, isSelected = false, onSelect, isPanelSelected = false, isLinkedActive = false, onSharedActivate, onSharedDeactivate, onClientActivate, onClientDeactivate, sameClient = false, hideSensitive = false, use24h = false, outsideHours = null, phone = false, narrow = false, chipWidth = 0, extendEnabled = false, onExtend, pxPerMin = 2 }) => {
   // ZNLY-414: switch OFF = exactly the status colours; ON = category fill, status stays the (5 px) left border.
   const { flagOn: byCategory, colorsFor } = useCategoryColors();
   const colors = colorsFor(booking, isNoShow(booking) ? 'No Show' : booking.status);
@@ -200,7 +200,8 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'therapist'
   const prefs = useCardIconPrefs();
   const tag = statusTag(booking);
   const lockWhy = prefs.lock !== false ? lockReason(booking, getNepalNow()) : null;
-  const icons = iconsForBooking(booking, prefs, lockWhy); // ZNLY-487: the lock is the last, normal icon
+  const isPrivate = privateWith != null; // a fitness studio: beside its group classes, a booking is a private session with this person (or in this studio)
+  const icons = [...iconsForBooking(booking, prefs, lockWhy), ...(isPrivate ? [{ key: 'person' }] : [])]; // ZNLY-487: the lock is the last, normal icon
   const tagColor = tag === 'No-show' ? '#374151' : '#991B1B';
   const displayName = hideSensitive ? '•••••' : nameForList(booking.customerName, booking.customerPhone);
   const cardName = phone && !hideSensitive ? coupleName(displayName, booking.companionName) : displayName;
@@ -229,7 +230,7 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'therapist'
     const ro = new ResizeObserver(measure);
     ro.observe(m);
     return () => ro.disconnect();
-  }, [tier, booking.serviceName, tag, outsideHours]);
+  }, [tier, booking.serviceName, privateWith, tag, outsideHours]);
   // ZNLY-487 option 1: a short (30-min) card that is not narrow reads "start time · name · icons" on line 1 and the service on line 2 (phone: also a full-tier card too short for the service).
   const short1Want = !lane && cardW >= NARROW_BELOW && (phone ? phonePlan.mode === 'full' && !phonePlan.showService : tier === 'short');
   const planKey = `${tier}|${lane}|${short1Want}|${fitKey}|${phone}|${nameOpts[0]}|${timeOpts[0]}|${tag || ''}|${icons.map((i) => `${i.key}${i.state || ''}${i.count || ''}`).join(',')}`;
@@ -288,14 +289,14 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'therapist'
   ) : null;
   const serviceBitsOf = (withTag) => (
     <>
-      {booking.isWalkIn && <span className="font-bold text-[10px] uppercase tracking-wide text-warning">Walk-in · </span>}
+      {booking.isWalkIn && !isPrivate && <span className="font-bold text-[10px] uppercase tracking-wide text-warning">Walk-in · </span>}
       {withTag && tag && <span className="font-medium text-[11px]" style={{ color: tagColor }}>· {tag}{booking.serviceName ? ' · ' : ''}</span>}
       {outsideHours && <span className="font-medium text-[11px]" style={{ color: OUTSIDE_HOURS_OUTLINE }}>· {outsideHours}{booking.serviceName ? ' · ' : ''}</span>}
-      {booking.serviceName}
+      {isPrivate ? ['Private', privateWith].filter(Boolean).join(' · ') : booking.serviceName}
     </>
   );
   const serviceBits = serviceBitsOf(true);
-  const roomLine = columnMode === 'room' ? booking.therapistName : columnMode === 'therapist' ? booking.roomName : null;
+  const roomLine = isPrivate ? null : columnMode === 'room' ? booking.therapistName : columnMode === 'therapist' ? booking.roomName : null;
   const hasLead = !!(tag || outsideHours || booking.serviceName);
   const fullPlan = tier === 'full'
     ? (phone ? { serviceLines: phonePlan.showService && !lane ? 2 : 0, showRoom: false }

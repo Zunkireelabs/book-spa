@@ -19,6 +19,7 @@ import {
   fetchVouchersForBooking,
   fetchBookingById,
   getActivePackagesForCustomer,
+  fetchPlannedPack,
   fetchBranchStaffUsers,
   getPaymentMethodQrs,
   fetchMemberDiscountContext,
@@ -190,7 +191,7 @@ const PaymentModal = ({
   onStale = null,         // ZNLY-668: Collect was refused because what this screen shows is out of date; the host re-reads the booking and its lists (checkout updates in place)
   lineEdit = null,        // ZNLY-615: { therapists, onSaved, onOpenBooking } turns on the pencil per service line (edit team member + price); null = no pencil
 }) => {
-  const { paymentMethods, orgName, multiServiceBookings } = useOrg();
+  const { paymentMethods, orgName, multiServiceBookings, industryType } = useOrg();
   const { treatmentWord, treatmentWordLower } = useIndustry();
   const { branchName } = useBranch();
   const { profile } = useAuth();
@@ -634,6 +635,7 @@ const PaymentModal = ({
   // "replace, don't append" approach as the Membership auto-fill effect above —
   // rather than being added alongside other tenders.
   const [customerPackages, setCustomerPackages] = useState([]);
+  const [plannedPack, setPlannedPack] = useState(null);
   useEffect(() => {
     if (!bookingId) return;
     let cancelled = false;
@@ -646,10 +648,14 @@ const PaymentModal = ({
         bookingRow.customer_phone,
         bookingRow.service_id
       );
-      if (!cancelled) setCustomerPackages(data || []);
+      // Fitness: a private session can be booked with a pack; the checkout starts with that one.
+      const planned = industryType === 'fitness' && data?.length ? (await fetchPlannedPack(bookingId)).data : null;
+      if (cancelled) return;
+      setCustomerPackages(data || []);
+      if (planned) setPlannedPack(data.find((p) => p.packageId === planned) || null);
     })();
     return () => { cancelled = true; };
-  }, [bookingId]);
+  }, [bookingId, industryType]);
 
   const packagesUsable = customerPackages.length > 0;
 
@@ -671,6 +677,10 @@ const PaymentModal = ({
       packageLabel: pkg.packageName,
     }]);
   };
+
+  useEffect(() => {
+    if (plannedPack && !touched && remaining > 0) redeemPackage(plannedPack);
+  }, [plannedPack]); // eslint-disable-line react-hooks/exhaustive-deps -- once, as the checkout opens
 
   const undoPackage = () => {
     setTenders([{ amount: String(grandTotal || ''), paymentMode: firstLeafValue(PAYMENT_TREE) }]);

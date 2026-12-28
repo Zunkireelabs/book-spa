@@ -15,17 +15,13 @@ import {
   deleteService,
   fetchTierPricesByService,
   fetchServiceComboPrices,
-  fetchClassesOnCalendar,
 } from '../../../../services/api';
 import { useIndustry } from '../../../../hooks/useIndustry';
 import { formatNPR } from '../../../../services/bookingTransformers';
 import { comboPriceText, comboOriginalText } from '../../../../utils/serviceCatalog';
 import { useActiveBranchId, OVERALL_BRANCH_ID } from '../../../../contexts/BranchContext';
 import Tooltip from 'components/ui/Tooltip';
-import { useViewOnly } from '../../../../contexts/AuthContext';
-import ClassTypePanel from '../calendar/ClassTypePanel';
-import AddClassPanel from '../calendar/AddClassPanel';
-import { WEEKDAYS } from '../calendar/classes';
+import StudioServicesPanel from './StudioServicesPanel';
 
 // "NPR 2,500 – NPR 4,000" for a tiered service: its standard price and every tier price (a blank tier charges the standard price).
 const tierRangeLabel = (service, tiers) => {
@@ -40,18 +36,10 @@ const offerBadge = (s) => (s.offer_enabled
   ? (s.offer_type === 'percent' ? `-${s.offer_value}%` : 'Offer')
   : s.category_offer_percent ? `-${s.category_offer_percent}%` : 'Offer');
 
-const ServiceManagementPanel = () => {
+const ServiceList = () => {
   const navigate = useNavigate();
   const { orgSlug } = useParams();
-  const { isSpa, isFitness } = useIndustry();
-  const viewOnly = useViewOnly();
-  // Fitness studios: group classes are listed beside private sessions, under their own words.
-  const word = isFitness ? 'class or session' : 'service';
-  const [onCalendar, setOnCalendar] = useState(null); // { [serviceId]: { weekdays, oneOff } }
-  const [typeFilter, setTypeFilter] = useState('all');
-  const [chooseType, setChooseType] = useState(false);
-  const [panel, setPanel] = useState(null); // { type: 'classType', service } | { type: 'add', typeId }
-  const [justSaved, setJustSaved] = useState(null); // the class type just created: offer "Add to calendar"
+  const { isSpa } = useIndustry();
   const [services, setServices] = useState([]);
   const [tierPrices, setTierPrices] = useState({});
   const [comboSums, setComboSums] = useState(null); // ZNLY-611: a combo's price = the sum of its steps (null until loaded: no number shown, never the combo's own)
@@ -99,8 +87,6 @@ const ServiceManagementPanel = () => {
     if (statusFilter === 'inactive' && service.is_active) {
       return false;
     }
-    if (typeFilter === 'class' && !service.is_class) return false;
-    if (typeFilter === 'private' && service.is_class) return false;
     return true;
   });
 
@@ -115,7 +101,7 @@ const ServiceManagementPanel = () => {
   const [staffIndex, setStaffIndex] = useState(null);
   const activeBranchId = useActiveBranchId();
   const staffChip = (s) => {
-    if (!staffIndex || !activeBranchId || activeBranchId === OVERALL_BRANCH_ID || s.requires_therapist === false || s.is_class) return null;
+    if (!staffIndex || !activeBranchId || activeBranchId === OVERALL_BRANCH_ID || s.requires_therapist === false) return null;
     const n = (staffIndex.lists[s.id] || []).filter((t) => staffIndex.home[t] === activeBranchId).length;
     return n === 0 ? 'All staff' : `${n} staff`;
   };
@@ -129,7 +115,7 @@ const ServiceManagementPanel = () => {
   const loadServices = useCallback(async () => {
     if (!hasLoadedRef.current) setLoading(true);
     setError(null);
-    const [result, staffIdx, combos] = await Promise.all([fetchServicesForManagement(...(isFitness ? [{ includeClasses: true }] : [])), fetchServiceStaffIndex(), fetchServiceComboPrices()]);
+    const [result, staffIdx, combos] = await Promise.all([fetchServicesForManagement(), fetchServiceStaffIndex(), fetchServiceComboPrices()]);
     if (result.error) {
       setError(friendlyError(result.error, 'Failed to load services.'));
     } else {
@@ -144,40 +130,15 @@ const ServiceManagementPanel = () => {
     }
     hasLoadedRef.current = true;
     setLoading(false);
-  }, [isFitness]);
+  }, []);
 
   useEffect(() => {
     loadCategories();
     loadServices();
   }, [loadCategories, loadServices]);
 
-  const loadOnCalendar = useCallback(async () => {
-    if (!isFitness || !activeBranchId) return;
-    const r = await fetchClassesOnCalendar(activeBranchId);
-    if (r.error) setError(r.error.message);
-    setOnCalendar(r.data);
-  }, [isFitness, activeBranchId]);
-  useEffect(() => { loadOnCalendar(); }, [loadOnCalendar]);
-
-  const oneBranch = !!activeBranchId && activeBranchId !== OVERALL_BRANCH_ID;
-  const calendarText = (s) => {
-    if (!s.is_class || !onCalendar) return '—';
-    const e = onCalendar[s.id];
-    if (!e) return 'Not on the calendar';
-    return e.weekdays.length ? e.weekdays.map((d) => WEEKDAYS[d].slice(0, 3)).join(', ') : 'One time';
-  };
-  const needsCalendar = (s) => !!s.is_class && s.is_active && !!onCalendar && !onCalendar[s.id] && oneBranch && !viewOnly;
-  const typeLabel = (s) => (s.is_class ? 'Group class' : 'Private session');
-  const addToCalendar = (id) => (
-    <button type="button" onClick={(e) => { e.stopPropagation(); setJustSaved(null); setPanel({ type: 'add', typeId: id }); }}
-      className="text-primary font-body-medium text-xs hover:underline whitespace-nowrap min-h-[28px]">
-      Add to calendar
-    </button>
-  );
-
-  const openSessionForm = () => navigate(`/${orgSlug}/services/new`);
-  const handleOpenCreate = () => (isFitness ? setChooseType(true) : openSessionForm());
-  const handleOpenEdit = (service) => (service.is_class ? setPanel({ type: 'classType', service }) : navigate(`/${orgSlug}/services/${service.id}`));
+  const handleOpenCreate = () => navigate(`/${orgSlug}/services/new`);
+  const handleOpenEdit = (service) => navigate(`/${orgSlug}/services/${service.id}`);
 
   const handleToggle = async (service) => {
     if (service.is_active) {
@@ -211,9 +172,7 @@ const ServiceManagementPanel = () => {
 
     if (result.error) {
       if (result.error.code === 'HAS_BOOKINGS' || /foreign key|23503/i.test(`${result.error.code || ''} ${result.error.message || ''}`)) {
-        setError(confirmDelete.is_class
-          ? `"${confirmDelete.name}" has been on the calendar, so it can't be deleted. Turn it off instead.`
-          : `"${confirmDelete.name}" has booking history, so it can't be deleted. Deactivate it instead to hide it from new bookings.`);
+        setError(`"${confirmDelete.name}" has booking history, so it can't be deleted. Deactivate it instead to hide it from new bookings.`);
       } else {
         setError(friendlyError(result.error, 'Delete failed.'));
       }
@@ -230,7 +189,7 @@ const ServiceManagementPanel = () => {
     return (
       <div className="text-center py-12">
         <div className="animate-spin w-8 h-8 border-2 border-primary border-t-transparent rounded-full mx-auto mb-3" />
-        <p className="font-body text-sm text-text-secondary">Loading {isFitness ? 'classes and sessions' : 'services'}...</p>
+        <p className="font-body text-sm text-text-secondary">Loading services...</p>
       </div>
     );
   }
@@ -241,13 +200,13 @@ const ServiceManagementPanel = () => {
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
           {/* Phone: no heading (the page title is already "Services"); desktop keeps it. */}
-          <h3 className="hidden md:block font-heading font-heading-semibold text-lg text-text-primary">{isFitness ? 'Classes & sessions' : 'Service Management'}</h3>
+          <h3 className="hidden md:block font-heading font-heading-semibold text-lg text-text-primary">Service Management</h3>
           <p className="font-body text-sm text-text-secondary">
-            {isFitness ? `${services.length} ${services.length === 1 ? 'class or session' : 'classes and sessions'}` : `${services.length} service${services.length !== 1 ? 's' : ''}`} configured — price changes affect future bookings only
+            {services.length} service{services.length !== 1 ? 's' : ''} configured — price changes affect future bookings only
           </p>
         </div>
         <Button variant="primary" size="sm" iconName="Plus" iconSize={16} onClick={() => handleOpenCreate()} className="whitespace-nowrap shrink-0">
-          <span className="md:hidden">Add</span><span className="hidden md:inline">{isFitness ? 'Add class or session' : 'Add Service'}</span>
+          <span className="md:hidden">Add</span><span className="hidden md:inline">Add Service</span>
         </Button>
       </div>
 
@@ -260,31 +219,14 @@ const ServiceManagementPanel = () => {
         </div>
       )}
 
-      {justSaved && (
-        <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1 p-3 bg-success/10 border border-success/20 rounded-spa text-sm text-text-primary">
-          <span>{justSaved.name} is saved. Next, choose when it runs.</span>
-          {oneBranch ? addToCalendar(justSaved.id) : <span className="text-text-secondary">Choose a location to add it to the calendar.</span>}
-          <button type="button" aria-label="Dismiss" onClick={() => setJustSaved(null)} className="ml-auto text-text-secondary"><Icon name="X" size={14} /></button>
-        </div>
-      )}
-
       {/* Filter Bar */}
       <FilterBar
         search={{
           value: searchQuery,
           onChange: setSearchQuery,
-          placeholder: isFitness ? 'Search by name...' : 'Search by service name...',
+          placeholder: 'Search by service name...',
         }}
         filters={[
-          ...(isFitness ? [{
-            value: typeFilter,
-            onChange: setTypeFilter,
-            options: [
-              { value: 'all', label: 'All Types' },
-              { value: 'class', label: 'Group class' },
-              { value: 'private', label: 'Private session' },
-            ],
-          }] : []),
           {
             value: categoryFilter,
             onChange: setCategoryFilter,
@@ -304,12 +246,11 @@ const ServiceManagementPanel = () => {
           },
         ]}
         resultCount={{ filtered: filteredServices.length, total: services.length }}
-        hasActiveFilters={searchQuery || categoryFilter !== 'all' || statusFilter !== 'all' || typeFilter !== 'all'}
+        hasActiveFilters={searchQuery || categoryFilter !== 'all' || statusFilter !== 'all'}
         onClear={() => {
           setSearchQuery('');
           setCategoryFilter('all');
           setStatusFilter('all');
-          setTypeFilter('all');
         }}
       />
 
@@ -318,8 +259,8 @@ const ServiceManagementPanel = () => {
           {filteredServices.length === 0 ? (
             <p className="px-4 py-8 text-center text-text-secondary font-body text-sm">
               {services.length === 0 ? (
-                <>No {isFitness ? 'classes or sessions' : 'services'} yet. <button type="button" onClick={() => handleOpenCreate()} className="text-primary font-body-medium hover:underline">Add the first {isFitness ? 'one' : 'service'}</button></>
-              ) : `No ${isFitness ? 'classes or sessions' : 'services'} match your filters.`}
+                <>No services yet. <button type="button" onClick={() => handleOpenCreate()} className="text-primary font-body-medium hover:underline">Add the first service</button></>
+              ) : 'No services match your filters.'}
             </p>
           ) : filteredServices.map((s) => {
             const price = onOffer(s) ? offerPrice(s) : priceText(s);
@@ -336,12 +277,6 @@ const ServiceManagementPanel = () => {
                     {onOffer(s) && <span className="shrink-0 px-1.5 py-px rounded-[5px] bg-warning/10 text-warning text-[10px] font-medium">{offerBadge(s)}</span>}
                     {staffChip(s) && <span data-staff-chip className="shrink-0 px-1.5 py-px rounded-[5px] bg-[#F1F3F4] text-[10px] font-medium">{staffChip(s)}</span>}
                   </div>
-                  {isFitness && (
-                    <div className="mt-0.5 flex items-center gap-2 text-xs text-text-secondary">
-                      <span className="truncate">{typeLabel(s)}{s.is_class && onCalendar ? ` · ${calendarText(s)}` : ''}</span>
-                      {needsCalendar(s) && addToCalendar(s.id)}
-                    </div>
-                  )}
                 </div>
                 <button type="button" onClick={(e) => { e.stopPropagation(); handleToggle(s); }} aria-label={s.is_active ? `Deactivate ${s.name}` : `Activate ${s.name}`}
                   className="shrink-0 w-11 h-11 grid place-items-center">
@@ -364,9 +299,7 @@ const ServiceManagementPanel = () => {
         <table className="w-full">
           <thead>
             <tr className="bg-background border-b border-border">
-              <th className="text-left px-4 py-3 font-body font-body-medium text-sm text-text-secondary">{isFitness ? 'Name' : 'Service Name'}</th>
-              {isFitness && <th className="text-left px-4 py-3 font-body font-body-medium text-sm text-text-secondary">Type</th>}
-              {isFitness && <th className="text-left px-4 py-3 font-body font-body-medium text-sm text-text-secondary">On the calendar</th>}
+              <th className="text-left px-4 py-3 font-body font-body-medium text-sm text-text-secondary">Service Name</th>
               <th className="text-left px-4 py-3 font-body font-body-medium text-sm text-text-secondary hidden lg:table-cell">Category</th>
               <th className="text-left px-4 py-3 font-body font-body-medium text-sm text-text-secondary">Duration</th>
               <th className="text-left px-4 py-3 font-body font-body-medium text-sm text-text-secondary">Price</th>
@@ -378,22 +311,16 @@ const ServiceManagementPanel = () => {
           <tbody>
             {filteredServices.length === 0 ? (
               <tr>
-                <td colSpan={isFitness ? 9 : 7} className="px-4 py-8 text-center text-text-secondary font-body text-sm">
+                <td colSpan={7} className="px-4 py-8 text-center text-text-secondary font-body text-sm">
                   {services.length === 0 ? (
-                    <>No {isFitness ? 'classes or sessions' : 'services'} yet. <button type="button" onClick={() => handleOpenCreate()} className="text-primary font-body-medium hover:underline">Add the first {isFitness ? 'one' : 'service'}</button></>
-                  ) : `No ${isFitness ? 'classes or sessions' : 'services'} match your filters.`}
+                    <>No services yet. <button type="button" onClick={() => handleOpenCreate()} className="text-primary font-body-medium hover:underline">Add the first service</button></>
+                  ) : 'No services match your filters.'}
                 </td>
               </tr>
             ) : (
               filteredServices.map((s) => (
                 <tr key={s.id} className={`border-b border-border last:border-b-0 ${rowTone(false, flashId === s.id)}`}>
                   <td className={`px-4 py-3 font-body font-body-medium text-sm text-text-primary ${rowBar(flashId === s.id)}`}>{s.name}{staffChip(s) && <span data-staff-chip className="ml-2 align-middle px-1.5 py-0.5 rounded-sm bg-background text-[10px] font-medium text-text-secondary">{staffChip(s)}</span>}</td>
-                  {isFitness && <td className="px-4 py-3 font-body text-sm text-text-secondary whitespace-nowrap">{typeLabel(s)}</td>}
-                  {isFitness && (
-                    <td className="px-4 py-3 font-body text-sm text-text-secondary">
-                      {calendarText(s)}{needsCalendar(s) && <div>{addToCalendar(s.id)}</div>}
-                    </td>
-                  )}
                   <td className="px-4 py-3 font-body text-sm text-text-secondary hidden lg:table-cell">{s.category || (isSpa ? 'Spa' : '—')}</td>
                   <td className="px-4 py-3 font-body text-sm text-text-secondary">{s.duration_minutes} min</td>
                   <td className="px-4 py-3 font-data text-sm text-text-primary">
@@ -470,7 +397,7 @@ const ServiceManagementPanel = () => {
           </>
         )}>
           <div className="px-4 pb-3">
-            <SheetRow icon="Pencil" label={menuFor.is_class ? 'Edit class' : 'Edit service'} className="min-h-[52px]" onClick={() => { const s = menuFor; setMenuFor(null); handleOpenEdit(s); }} trailing={<span />} />
+            <SheetRow icon="Pencil" label="Edit service" className="min-h-[52px]" onClick={() => { const s = menuFor; setMenuFor(null); handleOpenEdit(s); }} trailing={<span />} />
             <SheetRow icon={menuFor.is_active ? 'EyeOff' : 'Eye'} label={menuFor.is_active ? 'Deactivate' : 'Activate'} className="min-h-[52px]" onClick={() => { const s = menuFor; setMenuFor(null); handleToggle(s); }} trailing={<span />} />
             <SheetRow icon="Trash2" label="Delete…" danger className="min-h-[52px]" onClick={() => { const s = menuFor; setMenuFor(null); setConfirmDelete(s); }} trailing={<span />} />
           </div>
@@ -480,14 +407,14 @@ const ServiceManagementPanel = () => {
       {undoToast && (
         <div role="status" className="fixed toast-bottom left-4 right-4 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 sm:max-w-[420px] z-toast px-4 py-3 rounded-spa-lg spa-shadow-elevated animate-fade-in flex items-center gap-4 bg-text-primary text-white">
           <span className="flex-1 min-w-0 truncate font-body text-sm">{undoToast.msg}</span>
-          {undoToast.undo && <button type="button" onClick={undoToast.undo} className="shrink-0 min-h-touch -my-2 px-2 text-sm font-semibold text-[#9BD48F]">Undo</button>}
+          <button type="button" onClick={undoToast.undo} className="shrink-0 min-h-touch -my-2 px-2 text-sm font-semibold text-[#9BD48F]">Undo</button>
         </div>
       )}
 
       {/* Deactivate / delete: small centred confirms (create / edit open the service detail page) */}
       {confirmToggle && (
         <ConfirmDialog
-          title={confirmToggle.is_class ? 'Deactivate class?' : 'Deactivate service?'}
+          title="Deactivate service?"
           message={`"${confirmToggle.name}" will be hidden from new bookings but remain in historical records.`}
           confirmLabel="Deactivate"
           requireReason={false}
@@ -499,8 +426,8 @@ const ServiceManagementPanel = () => {
 
       {confirmDelete && (
         <ConfirmDialog
-          title={confirmDelete.is_class ? 'Delete class?' : 'Delete service?'}
-          message={`"${confirmDelete.name}" will be permanently deleted. This action cannot be undone. ${confirmDelete.is_class ? 'A class that was ever on the calendar cannot be deleted; turn it off instead.' : 'Services with booking history cannot be deleted; deactivate them instead to hide them from new bookings.'}`}
+          title="Delete service?"
+          message={`"${confirmDelete.name}" will be permanently deleted. This action cannot be undone. Services with booking history cannot be deleted; deactivate them instead to hide them from new bookings.`}
           confirmLabel="Delete"
           requireReason={false}
           isSubmitting={deleting}
@@ -509,31 +436,11 @@ const ServiceManagementPanel = () => {
         />
       )}
 
-      <BottomSheet isOpen={chooseType} title="Add class or session" onClose={() => setChooseType(false)}>
-        <div className="px-4 pb-3">
-          <SheetRow icon="Users" label="Group class" className="min-h-[52px]" onClick={() => { setChooseType(false); setPanel({ type: 'classType', service: null }); }} trailing={<span />} />
-          <SheetRow icon="User" label="Private session" className="min-h-[52px]" onClick={() => { setChooseType(false); openSessionForm(); }} trailing={<span />} />
-        </div>
-      </BottomSheet>
-
-      {panel?.type === 'classType' && (
-        <ClassTypePanel
-          key={panel.service?.id || 'new'}
-          type={panel.service}
-          onClose={() => setPanel(null)}
-          onSaved={({ id, name, created }) => { setPanel(null); if (created) setJustSaved({ id, name }); loadServices(); }}
-        />
-      )}
-      {panel?.type === 'add' && (
-        <AddClassPanel
-          branchId={activeBranchId}
-          initial={{ typeId: panel.typeId }}
-          onClose={() => setPanel(null)}
-          onSaved={(message) => { setPanel(null); showUndo({ msg: message }); loadOnCalendar(); }}
-        />
-      )}
     </div>
   );
 };
+
+// A fitness studio lists its group classes and private sessions its own way.
+const ServiceManagementPanel = () => (useIndustry().isFitness ? <StudioServicesPanel /> : <ServiceList />);
 
 export default ServiceManagementPanel;

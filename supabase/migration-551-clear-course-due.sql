@@ -95,6 +95,8 @@ BEGIN
   END IF;
   RETURN v_class || jsonb_build_object(
     'course', v_course,
+    'weekdays', (SELECT array_agg(DISTINCT s.weekday ORDER BY s.weekday) FROM public.class_schedules s JOIN public.class_schedules mine ON mine.series_id = s.series_id
+                  WHERE mine.id = c.schedule_id AND (s.ends_on IS NULL OR s.ends_on >= c.date)),
     'branch_id', c.branch_id, 'day_closed', public._class_day_closed(c.branch_id, c.date),
     'people', COALESCE((SELECT jsonb_agg(jsonb_build_object(
         'booking_id', b.id, 'booking_number', b.booking_number, 'customer_id', b.customer_id,
@@ -106,6 +108,7 @@ BEGIN
         'price', CASE WHEN v_no_price THEN NULL ELSE b.final_amount END,
         'paid', CASE WHEN v_no_price THEN NULL ELSE m.paid END,
         'refunded', CASE WHEN v_no_price THEN NULL ELSE m.refunded END,
+        'paid_with', CASE WHEN NOT v_no_price THEN (SELECT jsonb_agg(jsonb_build_object('mode', t.payment_mode, 'amount', t.amount) ORDER BY t.created_at, t.id) FROM public.payments t WHERE t.booking_id = b.id) END,
         'pack', k.name, 'package_id', COALESCE(k.id, mk.package_id), 'course_pack', k.course_id IS NOT NULL, 'course_left', COALESCE(k.course_left_at, mk.course_left_at) IS NOT NULL,
         'course_due', CASE WHEN v_no_price THEN NULL ELSE COALESCE(k.owed, mk.owed) END, 'course_cleared', CASE WHEN v_no_price THEN NULL ELSE k.due_cleared END,
         'is_makeup', k.makeup_of IS NOT NULL, 'made_up_on', mk.date,

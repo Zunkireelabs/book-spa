@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import CustomerPick, { EMPTY_CUSTOMER, customerIdentity, customerProblem, useCustomerList } from 'components/ui/CustomerPick';
+import Icon from 'components/AppIcon';
 import CollectCheckout from 'components/ui/CollectCheckout';
 import BillActions from 'components/ui/Bill/BillActions';
 import { Field, FormBody, InlineError, PanelShell, Segmented, TextInput, formatShortDate } from 'components/ui/PanelFormKit';
@@ -30,10 +31,10 @@ export function useClassAccess() {
 const EMPTY_WHO = { ...EMPTY_CUSTOMER, walkIn: false, label: '', gender: '' };
 
 // One person being added. A retry of the same person keeps its request id, so it can never book twice.
-export function useClassPerson(branchId) {
+export function useClassPerson(branchId, initial = null) {
   const { requireCustomerPhone } = useOrg();
   const customers = useCustomerList(branchId);
-  const [value, setValue] = useState(EMPTY_WHO);
+  const [value, setValue] = useState({ ...EMPTY_WHO, ...initial });
   const requestId = useRef(crypto.randomUUID());
   const change = (next) => { requestId.current = crypto.randomUUID(); setValue(next); };
   const { name, phone, email } = customerIdentity(value);
@@ -93,7 +94,9 @@ export const ClassPersonField = ({ person, branchId, id, title = 'Customer', all
       <CustomerPick value={v} onChange={(next) => change({ ...EMPTY_WHO, ...next })} customers={person.customers} branchId={branchId}
         requirePhone={person.requirePhone} title={title} idPrefix={id} labelExtra={swap || null} />
       {owes?.id === customerId && owes?.due > 0 && (
-        <p className="px-3 py-2 rounded-spa border border-warning/20 bg-warning/5 text-[13px] text-text-primary">{v.name.split(' ')[0]} still owes {npr(owes.due)} from before.</p>
+        <p className="flex items-center gap-2 px-3 py-2.5 bg-warning/5 border border-warning/20 rounded-spa text-[13px] text-[#92400e]">
+          <Icon name="AlertTriangle" size={14} className="shrink-0" /><span><b className="font-medium">{v.name}</b> still owes {npr(owes.due)} from before.</span>
+        </p>
       )}
       {person.askGender && (
         <Field label="Gender" labelExtra={<span className="text-xs text-text-secondary">optional</span>}>
