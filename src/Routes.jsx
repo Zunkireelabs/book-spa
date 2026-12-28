@@ -17,6 +17,7 @@ import { TenantProvider } from "contexts/TenantContext";
 import { useAuth } from "contexts/AuthContext";
 import { PlatformAuthProvider } from 'contexts/PlatformAuthContext';
 import ProtectedPlatformRoute from 'components/ProtectedPlatformRoute';
+import { AttendanceCalendarPage, preloadView } from "pages/branch-manager-dashboard/viewPages";
 import { PLATFORM_ADMIN_ENABLED } from 'lib/featureFlags';
 
 // Route components are lazy-loaded so a visitor only downloads the page they
@@ -36,8 +37,9 @@ const CustomerDetailPage = preloadableLazy(() => import("pages/customer-detail")
 const StaffProfilePreview = import.meta.env.DEV ? lazy(() => import("pages/preview/StaffProfilePreview")) : null; // dev-only look, sample data
 const CustomerProfilePreview = import.meta.env.DEV ? lazy(() => import("pages/preview/CustomerProfilePreview")) : null; // dev-only look, sample data
 const CustomerSentMessagesPage = lazy(() => import("pages/customer-sent-messages"));
-const BranchManagerDashboard = preloadableLazy(() => import("pages/branch-manager-dashboard"));
-const AttendanceCalendarPage = preloadableLazy(() => import("pages/attendance-calendar"));
+// The dashboard is drawn only once the opened view's file is in too: the two download side by side, and no spinner in between.
+let openedView = null;
+const BranchManagerDashboard = preloadableLazy(() => Promise.all([import("pages/branch-manager-dashboard"), openedView]).then(([page]) => page));
 const OrgFinder = preloadableLazy(() => import("pages/org-finder"));
 const CustomerOrgFinder = lazy(() => import("pages/customer-org-finder"));
 const CustomerLoginAuthentication = lazy(() => import("pages/customer-login"));
@@ -64,6 +66,7 @@ try {
   const name = routePage(window.location.pathname, hasStoredSession());
   const kind = name === 'dashboard' && localStorage.getItem(DASHBOARD_KIND);
   const page = kind ? { staff: BranchStaffDashboard, manager: BranchManagerDashboard }[kind] : PAGES[name];
+  if (name === 'dashboard' && kind !== 'staff') openedView = preloadView(new URLSearchParams(window.location.search).get('view') || 'dashboard');
   page?.preload();
 } catch { /* storage blocked: the page loads when it is drawn, as before */ }
 
