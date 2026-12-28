@@ -22,14 +22,14 @@ const Probe = ({ incomplete }) => {
   return null;
 };
 
-const TimeBoxInput = ({ value, onChange, className = 'w-36', label, hint, required, disabled, invalid, minTime, maxTime, ariaLabel, size, icon }) => {
+const TimeBoxInput = ({ value, onChange, className = 'w-36', label, hint, required, disabled, invalid, minTime, maxTime, ariaLabel, size, icon, optional }) => {
   const [use24h] = useUse24h();
   // A new Time object each render would make the field drop what is half typed.
   const time = useMemo(() => toTime(value), [value]);
   return (
     <TimeField
       value={time}
-      renderProbe={(incomplete) => <Probe incomplete={incomplete && !disabled} />}
+      renderProbe={(incomplete, empty) => <Probe incomplete={incomplete && !(optional && empty) && !disabled} />}
       onChange={(t) => onChange(t ? `${pad(t.hour)}:${pad(t.minute)}` : '')}
       label={label}
       hint={hint}

@@ -38,6 +38,7 @@ import OverviewSection from './sections/OverviewSection';
 import ProfileSection from './sections/ProfileSection';
 import ServicesSection from './sections/ServicesSection';
 import HoursSection from './sections/HoursSection';
+import { TimeGateContext, useTimeGate } from '../../hooks/useTimeGate';
 import PaySection from './sections/PaySection';
 import HistorySection from './sections/HistorySection';
 import TodayBookingPanel from './sections/TodayBookingPanel';
@@ -117,6 +118,7 @@ const StaffDetailPage = () => {
   const [photoPreview, setPhotoPreview] = useState(null);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [timeGap, reportTime] = useTimeGate(); // half-typed or empty hours keep Save off
   const [menuOpen, setMenuOpen] = useState(false);
   const [editing, setEditing] = useState(null);       // one section open at a time: profile | services | hours | pay
   const [ask, setAsk] = useState(null);               // { next, field } while the switch dialog is up
@@ -420,6 +422,7 @@ const StaffDetailPage = () => {
 
   // Saves only the named section's data. Returns true when it went through.
   const saveSection = async (id) => {
+    if (id === 'hours' && timeGap) return false; // the button, ⌘↵ and the leave prompt all come through here
     setSaving(true); setSectionError(null);
     try {
       if (id === 'profile') {
@@ -462,6 +465,7 @@ const StaffDetailPage = () => {
 
   // Create: everything in one go, then land on the new profile.
   const handleCreate = async () => {
+    if (timeGap) { fail('hours', 'Pick a time'); return; }
     if (!form.name.trim()) { fail('profile', `${staffLabel} name is required.`); return; }
     setSaving(true); setSectionError(null);
     try {
@@ -665,8 +669,8 @@ const StaffDetailPage = () => {
     dimmed: isEdit && !!editing && editing !== id,
     canEdit: isEdit && sectionsEditable[id],
     onEdit: () => requestEdit(id),
-    onCancel: () => cancelSection(id), onSave: () => saveSection(id), saving,
-    editBar: isEdit && editing === id ? <EditBar message={msgFor(id)} onCancel={() => cancelSection(id)} onSave={() => saveSection(id)} saving={saving} /> : null,
+    onCancel: () => cancelSection(id), onSave: () => saveSection(id), saving, saveOff: id === 'hours' && timeGap ? 'Pick a time' : '',
+    editBar: isEdit && editing === id ? <EditBar message={id === 'hours' && timeGap ? 'Pick a time' : msgFor(id)} onCancel={() => cancelSection(id)} onSave={() => saveSection(id)} saving={saving} canSave={!(id === 'hours' && timeGap)} /> : null,
   });
   const errorIn = (id) => sectionError?.section === id ? <div className="mt-3"><Problem message={sectionError.message} /></div> : null;
   const subs = {
@@ -713,9 +717,9 @@ const StaffDetailPage = () => {
   );
   const homeLine = (what) => <p className="text-sm text-text-secondary">{what} {shownBranchName ? `are set by ${shownBranchName}` : 'are set by the home branch'}.</p>;
   const hoursEl = isVisitor ? homeLine('Working hours') : (
-    <HoursSection editing={isOpen('hours')} rows={workingHours} savedRows={isEdit ? saved.hours : DEFAULT_WORKING_HOURS} onChange={setWorkingHours} readOnly={!canEdit}
+    <TimeGateContext.Provider value={reportTime}><HoursSection editing={isOpen('hours')} rows={workingHours} savedRows={isEdit ? saved.hours : DEFAULT_WORKING_HOURS} onChange={setWorkingHours} readOnly={!canEdit}
       overrides={overrides} overridesLoading={overridesLoading} overridesError={overridesError} canOpenRoster={canEdit} openRoster={() => go(dash('roster'))} isCreate={!isEdit}
-      locked={!isEdit && !effectiveBranchId} />
+      locked={!isEdit && !effectiveBranchId} /></TimeGateContext.Provider>
   );
 
   return (
@@ -847,7 +851,7 @@ const StaffDetailPage = () => {
                   )}
 
                   {!isEdit && canEdit && (
-                    <EditBar docked className={current === 'profile' ? 'xl:pe-[304px]' : ''} message={!effectiveBranchId ? `Pick a branch and add a name to create this ${staffLabel.toLowerCase()}` : form.name.trim() ? `New ${staffLabel.toLowerCase()}` : `Add a name to create this ${staffLabel.toLowerCase()}`} hint={false} onSave={handleCreate} saving={saving} canSave={!!form.name.trim() && !!effectiveBranchId} saveLabel={`Create ${staffLabel.toLowerCase()}`} />
+                    <EditBar docked className={current === 'profile' ? 'xl:pe-[304px]' : ''} message={timeGap ? 'Pick a time' : !effectiveBranchId ? `Pick a branch and add a name to create this ${staffLabel.toLowerCase()}` : form.name.trim() ? `New ${staffLabel.toLowerCase()}` : `Add a name to create this ${staffLabel.toLowerCase()}`} hint={false} onSave={handleCreate} saving={saving} canSave={!!form.name.trim() && !!effectiveBranchId && !timeGap} saveLabel={`Create ${staffLabel.toLowerCase()}`} />
                   )}
                 </div>
               </div>

@@ -9,6 +9,7 @@ import { rosterChange } from '../../services/availabilityConflicts';
 import { friendlyError } from '../../utils/friendlyError';
 import { useClock } from '../../hooks/useUse24h';
 import Button from 'components/ui/Button';
+import { TimeGateContext, useTimeGate } from '../../hooks/useTimeGate';
 
 const WEEKDAYS = ['Sundays', 'Mondays', 'Tuesdays', 'Wednesdays', 'Thursdays', 'Fridays', 'Saturdays'];
 const parts = (iso) => { const [y, m, d] = iso.split('-').map(Number); return new Date(y, m - 1, d); };
@@ -29,9 +30,11 @@ const RosterDayDialog = ({ therapist, date, current, usual, changed, onClose, on
   const [breaks, setBreaks] = useState((current.breaks || []).map((b) => ({ name: b.name || '', startTime: hhmm(b.startTime), endTime: hhmm(b.endTime) })));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
+  const [timeGap, reportTime] = useTimeGate();
 
   const problem = (() => {
     if (!works) return null;
+    if (timeGap) return 'Pick a time';
     if (!start || !end || start >= end) return 'Start time must be before end time.';
     for (const b of breaks) {
       if (!b.startTime || !b.endTime || b.startTime >= b.endTime) return 'Each break needs a start before its end.';
@@ -74,7 +77,7 @@ const RosterDayDialog = ({ therapist, date, current, usual, changed, onClose, on
   const setBreak = (i, patch) => setBreaks((p) => p.map((x, n) => (n === i ? { ...x, ...patch } : x)));
 
   return (
-    <>
+    <TimeGateContext.Provider value={reportTime}>
     <ModalShell onClose={busy ? undefined : onClose} className="max-w-sm" aria-label="Change hours for this day" data-testid="roster-date-dialog">
       <div>
         <div className="flex items-start justify-between gap-3 p-4 border-b border-border">
@@ -130,7 +133,7 @@ const RosterDayDialog = ({ therapist, date, current, usual, changed, onClose, on
       </div>
     </ModalShell>
     {conflictModal}
-    </>
+    </TimeGateContext.Provider>
   );
 };
 

@@ -11,6 +11,7 @@ import AppShell from '../../components/ui/AppShell';
 import HeaderSlot from '../../components/ui/HeaderSlot';
 import PageCrumbs from '../../components/ui/PageCrumbs';
 import BranchHoursEditor, { closesBeforeOpens } from './components/BranchHoursEditor';
+import { TimeGateContext, useTimeGate } from '../../hooks/useTimeGate';
 import LocationPhotoField from './components/LocationPhotoField';
 import { useAuth } from '../../contexts/AuthContext';
 import { useOrg } from '../../contexts/OrgContext';
@@ -59,6 +60,7 @@ const LocationDetailPage = () => {
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [formError, setFormError] = useState(null);
   const [saving, setSaving] = useState(false);
+  const [timeGap, reportTime] = useTimeGate(); // half-typed or empty hours keep Save off
 
   const loadBranch = useCallback(async () => {
     if (!isEdit || !orgId) return;
@@ -191,7 +193,7 @@ const LocationDetailPage = () => {
           <div className="min-w-0"><PageCrumbs title={pageTitle} /></div>
           <div className="flex items-center gap-2 shrink-0">
             <Button variant="secondary" onClick={goBack} disabled={saving}>Cancel</Button>
-            <Button loading={saving} onClick={handleSave} disabled={saving || pageLoading || !!loadError}>{saving ? 'Saving…' : 'Save'}</Button>
+            <Button loading={saving} onClick={handleSave} disabled={saving || pageLoading || !!loadError || timeGap}>{saving ? 'Saving…' : 'Save'}</Button>
           </div>
         </div></HeaderSlot>
 
@@ -239,7 +241,8 @@ const LocationDetailPage = () => {
               <section className={SECTION}>
                 <h2 className={SECTION_TITLE}>Opening hours</h2>
                 <p className={SECTION_HINT}>Turn each day on or off and set when it opens and closes. Customers see these when they book.</p>
-                <BranchHoursEditor rows={hours} onChange={setHours} />
+                <TimeGateContext.Provider value={reportTime}><BranchHoursEditor rows={hours} onChange={setHours} /></TimeGateContext.Provider>
+                {timeGap && <InlineError message="Pick a time" />}
               </section>
             </>
           )}

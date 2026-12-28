@@ -4,6 +4,7 @@ import { PanelShell, FormBody, DateField, TimeField, InfoRows, addMinutes, forma
 import { toDateInputValue } from '../../../utils/date';
 import { friendlyError } from '../../../utils/friendlyError';
 import { useClock } from '../../../hooks/useUse24h';
+import { TimeGateContext, useTimeGate } from '../../../hooks/useTimeGate';
 
 const FROM = '09:00';
 const TO = '20:30';
@@ -23,13 +24,14 @@ const StaffReschedulePanel = ({ booking, onClose, onConfirm, staffLabel = 'Thera
   const [errors, setErrors] = useState({});
   const [conflict, setConflict] = useState(null); // the server's verdict, shown after the inputs
   const [busy, setBusy] = useState(false);
+  const [timeGap, reportTime] = useTimeGate();
   const busyRef = useRef(false);
 
   const durationMin = parseInt(String(booking?.duration || '').replace(/\D/g, ''), 10) || 0;
   const oldSlot = booking?.date && booking?.time ? `${formatShortDate(booking.date)} · ${clock(booking.time)}` : '—';
   const newSlot = date && time ? `${formatShortDate(date)} · ${clock(time)}` : null;
   const ready = !!date && !!time;
-  const reason = !date ? 'Pick the new date' : !time ? 'Pick the new time' : '';
+  const reason = !date ? 'Pick the new date' : !time ? 'Pick the new time' : timeGap ? 'Pick a time' : '';
 
   const submit = async () => {
     if (busyRef.current || reason) return;
@@ -69,9 +71,10 @@ const StaffReschedulePanel = ({ booking, onClose, onConfirm, staffLabel = 'Thera
   ], [oldSlot, newSlot, durationMin, time, booking]);
 
   return (
+    <TimeGateContext.Provider value={reportTime}>
     <PanelShell
       variant="panel" title="Reschedule booking" onClose={onClose} dirty={!!(date || time)} busy={busy} reason={reason}
-      primary={{ label: busy ? 'Rescheduling…' : (ready ? `Reschedule to ${newSlot}` : 'Reschedule'), onClick: submit, disabled: !!reason, loading: busy }}
+      primary={{ label: busy ? 'Rescheduling…' : (ready && !timeGap ? `Reschedule to ${newSlot}` : 'Reschedule'), onClick: submit, disabled: !!reason, loading: busy }}
     >
       <FormBody>
         <p className="text-body-2-regular text-text-secondary">{booking?.service}{booking?.id ? ` · ${booking.id}` : ''}</p>
@@ -91,6 +94,7 @@ const StaffReschedulePanel = ({ booking, onClose, onConfirm, staffLabel = 'Thera
         )}
       </FormBody>
     </PanelShell>
+    </TimeGateContext.Provider>
   );
 };
 

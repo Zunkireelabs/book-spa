@@ -66,7 +66,7 @@ export const Pill = ({ children, tone = 'neutral' }) => {
 
 // One section of the single scroll page: title row (+ Edit), body, and while editing a sticky Cancel / Save bar.
 // Sections other than the one being edited dim and ignore the pointer.
-export const Section = ({ id, title, sub, right, editing = false, dimmed = false, canEdit = false, onEdit, editBar = null, onCancel, onSave, saving = false, first = false, card = false, tight = false, children }) => (
+export const Section = ({ id, title, sub, right, editing = false, dimmed = false, canEdit = false, onEdit, editBar = null, onCancel, onSave, saving = false, saveOff = '', first = false, card = false, tight = false, children }) => (
   <section id={`sec-${id}`} data-section={id} className={`relative isolate scroll-mt-20 ${card ? 'rounded-xl border border-border-button-default bg-background-primary-default p-5 mb-4' : first ? 'pb-4' : `${tight ? 'pb-0' : 'pb-11'} pt-9 border-t border-border/60`} ${dimmed ? 'opacity-45 transition-opacity' : ''}`}>
     {editing && !first && <div aria-hidden className="absolute -left-5 -right-5 top-5 bottom-4 -z-10 rounded-2xl bg-surface shadow-[0_0_0_1px_#E7E8E6,0_8px_28px_rgba(14,13,12,.06)]" />}
     {/* In a tab the tab already says the title: only the note, the Editing chip and the buttons, with a gap before the cards. */}
@@ -83,7 +83,7 @@ export const Section = ({ id, title, sub, right, editing = false, dimmed = false
     </div>
     {children}
     {first && editing && onSave
-      ? <div className="mt-4 flex items-center justify-end gap-2"><Button variant="secondary" onClick={onCancel} disabled={saving}>Cancel</Button><Button variant="primary" onClick={onSave} disabled={saving}>{saving ? 'Saving…' : 'Save'}</Button></div>
+      ? <div className="mt-4 flex items-center justify-end gap-2">{saveOff && <p role="alert" className="mr-auto text-caption-1-medium text-error">{saveOff}</p>}<Button variant="secondary" onClick={onCancel} disabled={saving}>Cancel</Button><Button variant="primary" onClick={onSave} disabled={saving || !!saveOff}>{saving ? 'Saving…' : 'Save'}</Button></div>
       : editBar}
   </section>
 );

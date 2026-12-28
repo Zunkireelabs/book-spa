@@ -2,6 +2,7 @@ import { SettingsCard, SettingsRow, SettingsError } from '../Settings/SettingsKi
 import { friendlyError } from '../../../../utils/friendlyError';
 import Button from 'components/ui/Button';
 import TimeBoxInput from '../../../../components/ui/TimeBoxInput';
+import { TimeGateContext, useTimeGate } from '../../../../hooks/useTimeGate';
 import { Switch } from 'components/base/switch/switch';
 import React, { useState } from 'react';
 import { CONTROL } from '../../../../components/ui/control';
@@ -11,6 +12,25 @@ import CustomSelect from '../../../../components/ui/CustomSelect';
 import { CANCEL_REASON_OPTIONS } from '../../../../components/ui/ConfirmDialog';
 
 const INTERVAL_OPTIONS = [15, 30, 60];
+
+// Saves when focus leaves the field, not per keystroke: typing "30" would otherwise save :03 and lock the field.
+const TimeSetting = ({ value, disabled, onCommit }) => {
+  const [draft, setDraft] = useState(null);
+  const [gap, report] = useTimeGate();
+  const commit = async (e) => {
+    if (e.currentTarget.contains(e.relatedTarget) || gap) return;
+    if (draft && draft !== value) await onCommit(draft);
+    setDraft(null);
+  };
+  return (
+    <div onBlur={commit} onKeyDown={(e) => { if (e.key === 'Enter') e.target.blur(); }}>
+      <TimeGateContext.Provider value={report}>
+        <TimeBoxInput className="w-36" value={draft ?? value} disabled={disabled} onChange={setDraft} />
+      </TimeGateContext.Provider>
+      {gap && <p role="alert" className="text-caption-1-medium text-error">Pick a time</p>}
+    </div>
+  );
+};
 
 const CalendarSettingsPanel = () => {
   const org = useOrg();
@@ -75,17 +95,17 @@ const CalendarSettingsPanel = () => {
 
       <SettingsCard title="Display settings" help="How the operational calendar displays.">
         <SettingsRow title="Calendar start time" help="The first hour the Day/Week grid shows.">
-          <TimeBoxInput className="w-36" value={startTime} disabled={saving === 'calendar_start_time'}
-            onChange={(v) => {
-              if (v && parseInt(v.split(':')[0], 10) >= parseInt(endTime.split(':')[0], 10)) { setError('Start time must be before the end time.'); return; }
-              save('calendar_start_time', v);
+          <TimeSetting value={startTime} disabled={saving === 'calendar_start_time'}
+            onCommit={(v) => {
+              if (parseInt(v.split(':')[0], 10) >= parseInt(endTime.split(':')[0], 10)) { setError('Start time must be before the end time.'); return undefined; }
+              return save('calendar_start_time', v);
             }} />
         </SettingsRow>
         <SettingsRow title="Calendar end time" help="The last hour the Day/Week grid shows.">
-          <TimeBoxInput className="w-36" value={endTime} disabled={saving === 'calendar_end_time'}
-            onChange={(v) => {
-              if (v && parseInt(v.split(':')[0], 10) <= parseInt(startTime.split(':')[0], 10)) { setError('End time must be after the start time.'); return; }
-              save('calendar_end_time', v);
+          <TimeSetting value={endTime} disabled={saving === 'calendar_end_time'}
+            onCommit={(v) => {
+              if (parseInt(v.split(':')[0], 10) <= parseInt(startTime.split(':')[0], 10)) { setError('End time must be after the start time.'); return undefined; }
+              return save('calendar_end_time', v);
             }} />
         </SettingsRow>
         <SettingsRow title="Calendar interval" help="Grid-line spacing on the hour grid.">

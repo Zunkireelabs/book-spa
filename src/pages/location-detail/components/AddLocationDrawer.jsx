@@ -8,6 +8,7 @@ import { friendlyError } from '../../../utils/friendlyError';
 import { useBranch } from '../../../contexts/BranchContext';
 import { createBranch, upsertBranchOpeningHours, updateBranchPhoto, uploadBranchPhoto } from '../../../services/api';
 import BranchHoursEditor, { closesBeforeOpens } from './BranchHoursEditor';
+import { TimeGateContext, useTimeGate } from '../../../hooks/useTimeGate';
 import LocationPhotoField from './LocationPhotoField';
 
 const DAY_LABELS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
@@ -28,6 +29,7 @@ const Form = ({ close, onCreated }) => {
   const [photoPreview, setPhotoPreview] = useState('');
   const [error, setError] = useState(null);
   const [saving, setSaving] = useState(false);
+  const [timeGap, reportTime] = useTimeGate();
 
   const save = async () => {
     if (!name.trim()) return setError('Name is required.');
@@ -80,12 +82,13 @@ const Form = ({ close, onCreated }) => {
         <div>
           <p className="text-body-medium text-text-primary">Opening hours</p>
           <p className="mb-2 text-body-regular text-text-tertiary">Customers see these when they book.</p>
-          <div className="rounded-2xl border border-border-table px-4 py-3"><BranchHoursEditor rows={hours} onChange={setHours} /></div>
+          <div className="rounded-2xl border border-border-table px-4 py-3"><TimeGateContext.Provider value={reportTime}><BranchHoursEditor rows={hours} onChange={setHours} /></TimeGateContext.Provider></div>
         </div>
       </DrawerBody>
       <DrawerFooter className="flex items-center justify-end gap-2">
+        {timeGap && <p role="alert" className="mr-auto text-caption-1-medium text-error">Pick a time</p>}
         <Button variant="secondary" onClick={close} disabled={saving}>Cancel</Button>
-        <Button loading={saving} onClick={save} disabled={saving || !name.trim()}>Create location</Button>
+        <Button loading={saving} onClick={save} disabled={saving || !name.trim() || timeGap}>Create location</Button>
       </DrawerFooter>
     </>
   );
