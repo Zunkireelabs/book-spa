@@ -2112,7 +2112,7 @@ const BookingActionModal = ({
           {!(blockCollect && activeTab !== 'assign') && <div className="flex-1" />}
           {blockCollect && activeTab !== 'assign' && (
             <Tooltip label={blockCollect.disabled ? blockCollect.reason : undefined} className="contents">
-              <Button className="flex-1" onClick={blockCollect.run} disabled={blockCollect.disabled}>{confirmFirst ? 'Confirm' : canViewPrices ? <>Checkout <span className="font-normal opacity-90 tabular-nums">NPR {Number(checkoutDue || 0).toLocaleString('en-IN')} left</span></> : 'Checkout'}</Button>
+              <Button className="flex-1" onClick={blockCollect.run} disabled={blockCollect.disabled}>{confirmFirst ? 'Confirm' : canViewPrices && !(blockCollect.disabled && block.waiting > 0) ? <>Checkout <span className="font-normal opacity-90 tabular-nums">NPR {Number(checkoutDue || 0).toLocaleString('en-IN')} left</span></> : 'Checkout'}</Button>
             </Tooltip>
           )}
           {activeTab === 'assign' && (comboSteps.length ? stepsEditable : !comboFailed && block.rows.some(multiStaffEditable)) ? (
