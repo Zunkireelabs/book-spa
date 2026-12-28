@@ -1,6 +1,5 @@
 import { describe, it, expect } from 'vitest';
 import { layoutSequential, moveStep, runsPastMidnight } from './comboSequence';
-import * as comboLines from './comboLines';
 
 const parts = [
   { componentId: 'c1', serviceId: 's1', durationMinutes: 60 },
@@ -46,11 +45,5 @@ describe('past midnight (ZNLY-791): never wrap onto the same date', () => {
   it('layoutSequential refuses instead of wrapping step 2 to 00:30', () => {
     expect(() => layoutSequential(two, '23:00')).toThrow(/midnight/);
     expect(layoutSequential(two, '20:00').map((r) => r.start_time)).toEqual(['20:00:00', '21:30:00']);
-  });
-});
-
-describe('comboLines.js keeps what the booking paths use', () => {
-  it('exports the line builder (back to back); the inherited-staff and room-plan helpers went with the per-step settings (migration 526)', () => {
-    expect(Object.keys(comboLines).sort()).toEqual(['comboLineItems', 'comboOffsets']);
   });
 });

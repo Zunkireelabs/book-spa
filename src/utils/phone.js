@@ -93,17 +93,9 @@ export function splitE164(value, fallbackDial = DEFAULT_DIAL) {
   return { dial: fallbackDial, national: e164.slice(1) };
 }
 
-/** Human-readable `+977 9841234567`. */
-export function formatPhoneDisplay(value, fallbackDial = DEFAULT_DIAL) {
-  const e164 = toE164(value, fallbackDial);
-  if (!e164) return '';
-  const { dial, national } = splitE164(e164, fallbackDial);
-  return national ? `${dial} ${national}` : dial;
-}
-
 /**
  * Display with a Nepal mobile number grouped 3-3-4: `+977 980-000-0026`. Any other number (other country, other length)
- * falls back to formatPhoneDisplay's plain `+dial national`. Empty / invalid → ''.
+ * falls back to plain `+dial national`. Empty / invalid → ''.
  */
 export function formatPhoneGrouped(value, fallbackDial = DEFAULT_DIAL) {
   if (typeof value === 'string' && value.includes('•')) return value; // already masked by the server (ZNLY-235): show as is
