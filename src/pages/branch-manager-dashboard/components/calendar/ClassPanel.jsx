@@ -75,7 +75,8 @@ const ClassPanel = ({ cls, payFor = null, canManage = false, onEdit, onClose, on
     return r.data;
   }, [cls.id]);
   useEffect(() => {
-    load().then((fresh) => { if (payFor) setPaying(fresh?.people.find((p) => p.booking_id === payFor && p.due > 0) || null); });
+    // An outdated read answers null: it must not close the checkout a newer one has opened.
+    load().then((fresh) => { if (payFor && fresh) setPaying(fresh.people.find((p) => p.booking_id === payFor && p.due > 0) || null); });
     return () => { reads.current += 1; };
   }, [load]); // eslint-disable-line react-hooks/exhaustive-deps -- payFor belongs to the opening of the panel
 

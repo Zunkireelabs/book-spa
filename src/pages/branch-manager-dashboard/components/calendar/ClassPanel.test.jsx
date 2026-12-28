@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React from 'react';
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
-import { render, cleanup, fireEvent, waitFor, screen, within } from '@testing-library/react';
+import { act, render, cleanup, fireEvent, waitFor, screen, within } from '@testing-library/react';
 import { addDays, nepalNow } from '../../../../utils/nepalTime';
 import { formatShortDate } from 'components/ui/PanelFormKit';
 
@@ -91,6 +91,14 @@ describe('adding people', () => {
     expect(screen.queryByRole('dialog', { name: 'Checkout' })).toBeNull();
     expect(screen.getByText('Nina Rai')).toBeTruthy();
     expect(api.cancelClassSpot).not.toHaveBeenCalled();
+  });
+  it('booked elsewhere with "Take payment now": an outdated read that answers last does not close the checkout', async () => {
+    let late;
+    api.fetchClass.mockReturnValueOnce(new Promise((r) => { late = r; })).mockResolvedValue(ok(cls()));
+    render(<React.StrictMode><ClassPanel cls={{ id: 'c1' }} payFor="a" onDone={vi.fn()} notify={vi.fn()} onClose={vi.fn()} /></React.StrictMode>); // StrictMode opens the panel twice
+    await screen.findByRole('dialog', { name: 'Checkout' });
+    await act(async () => { late(ok(cls())); });
+    expect(screen.getByRole('dialog', { name: 'Checkout' })).toBeTruthy();
   });
   it('no payment without the tick; a retry of the same person keeps its request id', async () => {
     await open(cls());
