@@ -1,6 +1,6 @@
 import Toast from 'components/ui/Toast';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import BookingActionModal from '../../components/ui/BookingActionModal';
+import BookingActionModal from '../../components/ui/DeferredBookingActionModal';
 import SidePanel from '../../components/ui/SidePanel';
 import { useAuth } from '../../contexts/AuthContext';
 import { useAvailabilityGuard } from '../../contexts/AvailabilityOverrideContext';

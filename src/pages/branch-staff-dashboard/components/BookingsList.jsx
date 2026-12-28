@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { useMediaQuery } from '../../../components/ui/BottomSheet';
 import Icon from '../../../components/AppIcon';
 import Button from '../../../components/ui/Button';
-import BookingActionModal from '../../../components/ui/BookingActionModal';
+import BookingActionModal from '../../../components/ui/DeferredBookingActionModal';
 import StatusLegend from '../../../components/ui/StatusLegend';
 import { fetchBookingById } from '../../../services/api';
 import { transformBooking, futureBookingMessage } from '../../../services/bookingTransformers';

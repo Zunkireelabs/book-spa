@@ -9,7 +9,7 @@ import UnlinkedLoginNotice from '../../../components/ui/UnlinkedLoginNotice';
 import { createPortal } from 'react-dom';
 import { useSearchParams, useNavigate, useLocation, useNavigationType } from 'react-router-dom';
 import Icon from '../../../components/AppIcon';
-import BookingActionModal from '../../../components/ui/BookingActionModal';
+import BookingActionModal from '../../../components/ui/DeferredBookingActionModal';
 import { Menu, FilterChip, MENU_CHECK, MENU_BOX, MENU_ROW as MENU_ITEM } from '../../../components/ui/ListToolbarKit';
 import { CONTROL } from '../../../components/ui/control';
 import Button from '../../../components/ui/Button';
