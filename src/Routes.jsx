@@ -1,4 +1,7 @@
-import React, { lazy, Suspense } from "react";
+import React, { lazy, Suspense, useEffect } from "react";
+import { preloadableLazy } from "lib/preloadableLazy";
+import { hasStoredSession } from "lib/session";
+import { routePage } from "lib/routePage";
 // Keeps the snow wrapper in the entry chunk: as its own file, a failed download would take the page down (ZNLY-566).
 import 'components/ui/ChristmasSnowLayer';
 import { DirtyGuardProvider } from "contexts/DirtyGuardContext";
@@ -21,33 +24,48 @@ import { PLATFORM_ADMIN_ENABLED } from 'lib/featureFlags';
 // single 4.19 MB chunk (986 kB gzipped) and a customer opening /:orgSlug/book
 // paid for the manager dashboard, payroll panel, charts and the XLSX exporter
 // before anything rendered. See docs/planning/perf-audit-2026-11-12.html.
-const CustomerBookingFlowV2 = lazy(() => import("pages/customer-booking-flow-v2"));
-const StaffLoginAuthentication = lazy(() => import("pages/login"));
-const BranchStaffDashboard = lazy(() => import("pages/branch-staff-dashboard"));
-const PublicBill = lazy(() => import("pages/public-bill"));
-const BookingDetailsAssignmentModal = lazy(() => import("pages/booking-details-assignment-modal"));
-const StaffDetailPage = lazy(() => import("pages/staff-detail"));
+const CustomerBookingFlowV2 = preloadableLazy(() => import("pages/customer-booking-flow-v2"));
+const StaffLoginAuthentication = preloadableLazy(() => import("pages/login"));
+const BranchStaffDashboard = preloadableLazy(() => import("pages/branch-staff-dashboard"));
+const PublicBill = preloadableLazy(() => import("pages/public-bill"));
+const BookingDetailsAssignmentModal = preloadableLazy(() => import("pages/booking-details-assignment-modal"));
+const StaffDetailPage = preloadableLazy(() => import("pages/staff-detail"));
 const LocationDetailPage = lazy(() => import("pages/location-detail"));
-const ServiceDetailPage = lazy(() => import("pages/service-detail"));
-const CustomerDetailPage = lazy(() => import("pages/customer-detail"));
+const ServiceDetailPage = preloadableLazy(() => import("pages/service-detail"));
+const CustomerDetailPage = preloadableLazy(() => import("pages/customer-detail"));
 const StaffProfilePreview = import.meta.env.DEV ? lazy(() => import("pages/preview/StaffProfilePreview")) : null; // dev-only look, sample data
 const CustomerProfilePreview = import.meta.env.DEV ? lazy(() => import("pages/preview/CustomerProfilePreview")) : null; // dev-only look, sample data
 const CustomerSentMessagesPage = lazy(() => import("pages/customer-sent-messages"));
-const BranchManagerDashboard = lazy(() => import("pages/branch-manager-dashboard"));
-const AttendanceCalendarPage = lazy(() => import("pages/attendance-calendar"));
-const OrgFinder = lazy(() => import("pages/org-finder"));
+const BranchManagerDashboard = preloadableLazy(() => import("pages/branch-manager-dashboard"));
+const AttendanceCalendarPage = preloadableLazy(() => import("pages/attendance-calendar"));
+const OrgFinder = preloadableLazy(() => import("pages/org-finder"));
 const CustomerOrgFinder = lazy(() => import("pages/customer-org-finder"));
 const CustomerLoginAuthentication = lazy(() => import("pages/customer-login"));
 const CustomerSignup = lazy(() => import("pages/customer-signup"));
 const CustomerAccount = lazy(() => import("pages/customer-account"));
-const InboxPage = lazy(() => import("pages/inbox"));
-const MessagesPage = lazy(() => import("pages/messages"));
-const AssistantPage = lazy(() => import("pages/assistant"));
+const InboxPage = preloadableLazy(() => import("pages/inbox"));
+const MessagesPage = preloadableLazy(() => import("pages/messages"));
+const AssistantPage = preloadableLazy(() => import("pages/assistant"));
 const NotFound = lazy(() => import("pages/NotFound"));
 const PlatformLogin = lazy(() => import("pages/platform/PlatformLogin"));
 const PlatformDashboard = lazy(() => import("pages/platform/PlatformDashboard"));
 const PlatformOrgDetail = lazy(() => import("pages/platform/PlatformOrgDetail"));
 const PlatformNotices = lazy(() => import("pages/platform/PlatformNotices"));
+
+// The opened page's files are asked for straight from the URL, alongside the session check, so they are usually there
+// before the page is first drawn (ZNLY-566).
+const DASHBOARD_KIND = 'zn_dashboard_kind'; // which dashboard this browser last showed
+const PAGES = {
+  orgFinder: OrgFinder, login: StaffLoginAuthentication, book: CustomerBookingFlowV2, bill: PublicBill,
+  booking: BookingDetailsAssignmentModal, staff: StaffDetailPage, service: ServiceDetailPage, customer: CustomerDetailPage,
+  inbox: InboxPage, messages: MessagesPage, assistant: AssistantPage, attendance: AttendanceCalendarPage,
+};
+try {
+  const name = routePage(window.location.pathname, hasStoredSession());
+  const kind = name === 'dashboard' && localStorage.getItem(DASHBOARD_KIND);
+  const page = kind ? { staff: BranchStaffDashboard, manager: BranchManagerDashboard }[kind] : PAGES[name];
+  page?.preload();
+} catch { /* storage blocked: the page loads when it is drawn, as before */ }
 
 // Wrapper component that provides tenant context
 const TenantWrapper = ({ children }) => (
@@ -84,6 +102,9 @@ const LegacyDashboardRedirect = () => {
 const UnifiedDashboard = () => {
   const { profile } = useAuth();
   const isManagerOrAdmin = ['manager', 'admin', 'admin_viewer'].includes(profile?.role);
+  useEffect(() => {
+    try { localStorage.setItem(DASHBOARD_KIND, isManagerOrAdmin ? 'manager' : 'staff'); } catch { /* private mode */ }
+  }, [isManagerOrAdmin]);
 
   return (
     <>
