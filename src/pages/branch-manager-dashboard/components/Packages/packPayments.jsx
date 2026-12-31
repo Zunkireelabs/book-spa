@@ -1,9 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import Icon from '../../../../components/AppIcon';
 import SidePanel from '../../../../components/ui/SidePanel';
 import PaymentModal from '../../../../components/ui/PaymentModal';
 import { InlineError } from '../../../../components/ui/PanelFormKit';
-import { BillDocBody, PrintMenu } from '../../../../components/ui/Bill/BillActions';
+import { BillDocBody, PRINT_CHOICES } from '../../../../components/ui/Bill/BillActions';
 import { printBill } from '../../../../components/ui/Bill/Bill';
 import { useBillOrg } from '../../../../components/ui/Bill/useBillOrg';
 import { collectPackPayment, fetchPackPayments, fetchPackage } from '../../../../services/api';
@@ -12,7 +11,7 @@ import { buildBill, billSource } from '../../../../utils/buildBill';
 import { round2 } from '../../../../utils/splitTenders';
 import { PaymentLines } from '../Area/PaymentLines';
 import { packWords } from '../../../../services/packagesView';
-import { npr } from './packageBits';
+import { MiniButton, npr } from './packageBits';
 import { packKind } from './packText';
 
 // The business checkout for what is left on a pack or a full course, as for any booking. onClose(changed) runs when it is closed.
@@ -81,12 +80,9 @@ export const PackPayments = ({ pkg }) => {
   return (
     <PaymentLines label={`Payments from ${pkg.guestName}`} left={pkg.dueAmount} done={pkg.dueCleared > 0 ? `${npr(pkg.dueCleared)} cleared, not paid` : undefined} holder={pkg.dueHolderName}
       lines={payments.map((x) => ({ ...x, title: humanizePaymentMethod(x.mode), who: 'taken' }))}>
-      <span className="inline-flex flex-wrap items-center gap-2">
-        <button type="button" onClick={() => setViewing(true)} className="inline-flex items-center gap-1 h-8 max-md:h-11 px-2.5 rounded-spa border border-border text-xs font-medium text-text-primary hover:bg-background"><Icon name="Eye" size={13} />View receipt</button>
-        <PrintMenu onPick={print} />
-      </span>
+      <MiniButton onClick={() => setViewing(true)}>View or print receipt</MiniButton>
       {viewing && (
-        <SidePanel isOpen title={`Receipt ${bill.number}`} onClose={() => setViewing(false)} width="min(560px, 100vw)" footer={<div className="flex justify-end w-full"><PrintMenu onPick={print} up /></div>}>
+        <SidePanel isOpen title={`Receipt ${bill.number}`} onClose={() => setViewing(false)} width="min(560px, 100vw)" footer={<div className="flex justify-end gap-2 w-full">{PRINT_CHOICES.map(([layout, label]) => <MiniButton key={layout} onClick={() => print(layout)}>Print · {label}</MiniButton>)}</div>}>
           <BillDocBody state={{ bill }} />
         </SidePanel>
       )}

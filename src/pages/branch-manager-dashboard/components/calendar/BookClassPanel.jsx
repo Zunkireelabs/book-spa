@@ -79,7 +79,7 @@ const BookClassPanel = ({ branchId, date = null, onClose, onSaved, onChanged, on
     // The pack is saved on its own: if the booking then fails, the customer keeps it.
     return (
       <SellPackPanel guardRef={guardRef} forService={cls.service_id} initialCustomer={buyerOf(person.value)} onClose={() => setSelling(false)}
-        onIssued={(issued) => { setSelling(false); person.change(soldTo(person.value, issued)); pay.choose(issued.id, issued.customer_id); pay.reload(); }} />
+        onIssued={(issued, _, buyer) => { setSelling(false); person.change(soldTo(issued, buyer)); pay.choose(issued.id, issued.customer_id); pay.reload(); }} />
     );
   }
 

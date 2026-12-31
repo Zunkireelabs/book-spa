@@ -53,17 +53,13 @@ export function useClassPerson(branchId, initial = null) {
   };
 }
 
-// The booking goes on with whoever bought the pack: a new customer is a real one now, and the sell form can also change the customer.
-export const soldTo = (value, issued) => (value.customer?.id === issued.customer_id ? value : {
-  ...EMPTY_WHO, kind: 'existing', name: issued.guest_name || '',
-  customer: { id: issued.customer_id, full_name: issued.guest_name, phone: /@/.test(issued.guest_info || '') ? null : issued.guest_info, gender: '' },
-});
-// What the sell form starts with.
-export const buyerOf = (value) => {
-  if (value.kind === 'existing') return value.customer;
-  const { name, phone } = customerIdentity(value);
-  return name || phone ? { full_name: name, phone } : null;
+// The booking goes on with whoever bought the pack, as the sell form left them (`buyer`): a new customer is a real one now.
+export const soldTo = (issued, buyer) => {
+  const { name, phone, email } = customerIdentity(buyer);
+  return { ...EMPTY_WHO, kind: 'existing', name, customer: { ...buyer.customer, id: issued.customer_id, full_name: name, phone, email, gender: buyer.customer?.gender || buyer.gender || '' } };
 };
+// What the sell form starts with: everything already filled in. A walk-in has no profile, so nothing.
+export const buyerOf = (value) => (value.kind ? value : null);
 
 export const ClassPersonField = ({ person, branchId, id, title = 'Customer', allowWalkIn = true }) => {
   const { value: v, change } = person;

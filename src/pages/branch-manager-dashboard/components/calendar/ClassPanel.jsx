@@ -96,10 +96,10 @@ const ClassPanel = ({ cls, payFor = null, canManage = false, onEdit, onClose, on
   };
 
   // The pack is saved on its own: if the booking then fails, the customer keeps it.
-  const sold = (issued) => {
+  const sold = (issued, _, buyer) => {
     setSelling(null);
     if (selling.wait) { setAdding({ id: selling.wait.id, packId: issued.id }); return; }
-    person.change(soldTo(person.value, issued));
+    person.change(soldTo(issued, buyer));
     pay.choose(issued.id, issued.customer_id);
     pay.reload();
   };

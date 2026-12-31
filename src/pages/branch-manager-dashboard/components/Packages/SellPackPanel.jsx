@@ -16,13 +16,13 @@ import { PackCheckout } from './packPayments';
 import { MiniButton, longDate, npr } from './packageBits';
 import { includesText, packKind, worksFor } from './packText';
 
-// "Sell pack" of a fitness studio. A spa keeps NewPackagePanel. onIssued(pack, message).
-// `forService`: only the packs that work for this class or session. `initialCustomer` / `initialPackageTypeId`: Renew and Sell.
+// "Sell pack" of a fitness studio. A spa keeps NewPackagePanel. onIssued(pack, message, buyer): `buyer` is the customer as filled in here.
+// `forService`: only the packs that work for this class or session. `initialCustomer`: a customer, or the person as already filled in on a booking. `initialPackageTypeId`: Renew and Sell.
 const SellPackPanel = ({ forService = null, initialCustomer = null, initialPackageTypeId = null, onClose, onIssued, guardRef }) => {
   const { branchId, isOverall } = useBranch();
   const { orgId } = useOrg();
   const { profile } = useAuth();
-  const person = useClassPerson(branchId, useState(() => (initialCustomer ? customerFromInitial(initialCustomer) : EMPTY_CUSTOMER))[0]);
+  const person = useClassPerson(branchId, useState(() => (initialCustomer?.kind ? initialCustomer : initialCustomer ? customerFromInitial(initialCustomer) : EMPTY_CUSTOMER))[0]);
   const [types, setTypes] = useState(null);
   const [typeId, setTypeId] = useState(initialPackageTypeId);
   const [adding, setAdding] = useState(false);
@@ -66,10 +66,10 @@ const SellPackPanel = ({ forService = null, initialCustomer = null, initialPacka
     setSaving(false);
     if (r.error) { setError(friendlyError(r.error, "Couldn't sell the pack. Please try again.")); return; }
     const message = `${pack.name} sold to ${ident.name}`;
-    if (payNow && price > 0) setSold({ pack: r.data, message }); else onIssued(r.data, message);
+    if (payNow && price > 0) setSold({ pack: r.data, message }); else onIssued(r.data, message, value);
   };
 
-  if (sold) return <PackCheckout packageId={sold.pack.id} onClose={() => onIssued(sold.pack, sold.message)} />;
+  if (sold) return <PackCheckout packageId={sold.pack.id} onClose={() => onIssued(sold.pack, sold.message, person.value)} />;
   if (adding) return <PackPanel onClose={() => setAdding(false)} onSaved={(saved) => { setAdding(false); load(saved.id); }} />;
   if (isOverall) {
     return (

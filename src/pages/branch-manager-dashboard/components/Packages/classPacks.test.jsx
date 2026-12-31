@@ -16,7 +16,7 @@ vi.mock('../../../../contexts/BranchContext', () => ({ useBranch: () => ({ branc
 vi.mock('../../../../contexts/AuthContext', () => ({ useAuth: () => ({ profile: { id: 'u1', role: 'admin' } }), useOptionalAuth: () => ({ profile: { id: 'u1', role: 'admin' } }) }));
 const org = vi.hoisted(() => ({ orgId: 'o1', orgName: 'ZZ Studio', industryType: 'fitness', paymentMethods: [{ name: 'Cash' }, { name: 'Esewa' }] }));
 vi.mock('../../../../contexts/OrgContext', () => ({ useOrg: () => org }));
-vi.mock('../../../../components/ui/Bill/BillActions', () => ({ BillDocBody: ({ state }) => <div>{state.bill.number} {state.bill.dateWord}</div>, PrintMenu: () => null }));
+vi.mock('../../../../components/ui/Bill/BillActions', () => ({ BillDocBody: ({ state }) => <div>{state.bill.number} {state.bill.dateWord}</div>, PRINT_CHOICES: [] }));
 
 import NewPackagePanel from './NewPackagePanel';
 import PackageTypePanel from './PackageTypePanel';
@@ -132,7 +132,7 @@ describe('payments of a pack', () => {
     render(<PackPayments pkg={pkg} />);
     const box = await screen.findByRole('region', { name: 'Payments from Sita Rai' });
     expect(box.textContent).toMatch(/taken by Mina.*taken by Ravi.*Left to payNPR 3,500.*Responsible: Hari/);
-    fireEvent.click(btn('View receipt'));
+    fireEvent.click(btn('View or print receipt'));
     expect(await screen.findByText('PKG-AB12CD34 Sold')).toBeTruthy();
   });
   it('the receipt adds up', () => {
